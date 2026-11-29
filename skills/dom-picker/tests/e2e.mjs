@@ -292,6 +292,21 @@ const CHROME_ATTEMPTS = 3;
 let chromeProcess = null;
 let chromeExited = Promise.resolve();
 
+// Killing the browser process leaves its helpers (crashpad, utility processes) writing into
+// the profile for a few seconds after; rmSync's own retries (about 1.5 s) ran out on CI.
+async function removeTree(path, deadlineMs = 15000) {
+  const until = Date.now() + deadlineMs;
+  for (;;) {
+    try {
+      rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      return;
+    } catch (error) {
+      if (Date.now() > until) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
 function stopChrome() {
   if (!chromeProcess || chromeProcess.exitCode !== null || chromeProcess.signalCode !== null) return chromeExited;
   try { chromeProcess.kill("SIGKILL"); } catch { /* already stopped */ }
@@ -301,7 +316,7 @@ function stopChrome() {
 async function launchChrome() {
   const failures = [];
   for (let attempt = 1; attempt <= CHROME_ATTEMPTS; attempt += 1) {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await removeTree(profile);
     mkdirSync(profile, { recursive: true, mode: 0o700 });
     const logPath = join(temporaryRoot, `chrome-${attempt}.log`);
     const log = openSync(logPath, "w");
@@ -855,5 +870,5 @@ try {
   // first raced it and failed with ENOTEMPTY on CI.
   await stopChrome();
   await new Promise((resolve) => server.close(resolve));
-  rmSync(temporaryRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTree(temporaryRoot);
 }
