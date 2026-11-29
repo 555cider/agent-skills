@@ -117,14 +117,29 @@ def staleness(
 ) -> dict[str, dict[str, object]]:
     """Per-plan scope churn since the plan file itself last changed."""
     dirty = set(dirty_paths)
+    # One call for every plan file: which of them git tracks now (None: git failed).
+    # (plans outside the repository stay unknown and would make git refuse the whole list)
+    inside = sorted(
+        {
+            relative
+            for plan in plans.values()
+            if not Path(relative := repo_relative(root, plan.path)).is_absolute()
+        }
+    )
+    listed = _git_stdout(root, ["ls-files", "-z", "--", *inside]) if inside else ""
+    tracked = None if listed is None else {item for item in listed.split("\0") if item}
     return {
-        plan_id: _plan_staleness(root, plan, dirty, stale_after)
+        plan_id: _plan_staleness(root, plan, dirty, stale_after, tracked)
         for plan_id, plan in plans.items()
     }
 
 
 def _plan_staleness(
-    root: Path, plan: Plan, dirty: set[str], stale_after: int
+    root: Path,
+    plan: Plan,
+    dirty: set[str],
+    stale_after: int,
+    tracked: set[str] | None = None,
 ) -> dict[str, object]:
     dirty_scope = sum(
         1
@@ -141,11 +156,33 @@ def _plan_staleness(
         return {**report, "state": "fresh", "commits_since_plan_update": 0}
     if not plan.scope:
         return report
-    anchor = _git_stdout(root, ["log", "-1", "--format=%H", "--", repo_relative(root, plan.path)])
-    if not anchor:
+    relative = repo_relative(root, plan.path)
+    if Path(relative).is_absolute():
+        # outside the repository: git has nothing to say about it
         return report
+    # Only a file git tracks now: one untracked later (ignored after a commit) would keep the old
+    # anchor forever and age with every scope commit, however often it is rewritten.
+    if tracked is None:
+        listed = _git_stdout(root, ["ls-files", "-z", "--", relative]) or ""
+        tracked = {item for item in listed.split("\0") if item}
+    anchor = (
+        _git_stdout(root, ["log", "-1", "--format=%H", "--", relative]) if relative in tracked else None
+    )
     pathspecs = [f":(glob){pattern}" for pattern in plan.scope]
-    counted = _git_stdout(root, ["rev-list", "--count", f"{anchor}..HEAD", "--", *pathspecs])
+    if anchor:
+        counted = _git_stdout(root, ["rev-list", "--count", f"{anchor}..HEAD", "--", *pathspecs])
+    else:
+        # A plan file git does not track (ignored or never committed plans): its
+        # last write time stands in for the commit that last changed it.
+        try:
+            since = int(plan.path.stat().st_mtime)
+        except OSError:
+            return report
+        counted = _git_stdout(root, ["rev-list", "--count", f"--since=@{since}", "HEAD", "--", *pathspecs])
+        if counted is None:
+            return report
+        anchor = _git_stdout(root, ["rev-list", "-1", f"--before=@{since}", "HEAD"]) or None
+        report["anchored_by"] = "file_mtime"
     try:
         count = int(counted) if counted is not None else None
     except ValueError:
@@ -154,6 +191,7 @@ def _plan_staleness(
         return report
     state = "stale" if count >= stale_after else "aging" if count else "fresh"
     return {
+        **report,
         "state": state,
         "commits_since_plan_update": count,
         "dirty_scope_paths": dirty_scope,

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -354,6 +355,62 @@ x
         self.assertEqual(staleness["commits_since_plan_update"], 5)
         # Text output used to drop the staleness that JSON carried.
         self.assertIn("Staleness: stale", self.run_text("context", "--plan", "core"))
+
+    def test_ignored_plan_is_aged_from_its_file_time(self) -> None:
+        # Plans kept out of git (.gitignore) have no commit to anchor on: the file's
+        # write time does, so churn after the last write still reads as stale.
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "Test")
+        (self.root / ".gitignore").write_text("/.agents/plans/\n", encoding="utf-8")
+        self.create("core", scopes=("apps/core/**",), tags=("core",))
+        plan = next((self.root / ".agents" / "plans").glob("core.md"))
+        target = self.root / "apps" / "core" / "engine.py"
+        target.parent.mkdir(parents=True)
+        target.write_text("seed\n", encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-qm", "seed")
+        written = int(time.time()) - 3600
+        os.utime(plan, (written, written))
+        env = {**os.environ, "GIT_COMMITTER_DATE": f"@{written - 60} +0000"}
+        subprocess.run(["git", "-C", str(self.root), "commit", "-q", "--amend", "--no-edit"], check=True, env=env)
+        for index in range(5):
+            target.write_text(f"rev {index}\n", encoding="utf-8")
+            self.git("commit", "-aqm", f"churn {index}")
+        payload, _ = self.run_cli("doctor")
+        stale = [item for item in payload["diagnostics"] if item["code"] == "stale_plan"]
+        self.assertEqual([item["plan"] for item in stale], ["core"])
+        context, _ = self.run_cli("context", "--plan", "core")
+        staleness = context["data"]["decision_pack"][0]["staleness"]
+        self.assertEqual(staleness["commits_since_plan_update"], 5)
+        self.assertEqual(staleness["anchored_by"], "file_mtime")
+        self.assertTrue(staleness["anchor"])
+        # rewritten after the last commit: nothing after it (a later second, so the
+        # churn commit's own second does not count)
+        later = int(time.time()) + 2
+        os.utime(plan, (later, later))
+        fresh, _ = self.run_cli("context", "--plan", "core")
+        self.assertEqual(fresh["data"]["decision_pack"][0]["staleness"]["state"], "fresh")
+
+    def test_plan_untracked_after_a_commit_is_aged_from_its_file_time(self) -> None:
+        # A plan committed once and then dropped from git (rm --cached, .gitignore) has
+        # a log entry; its anchor must still be the file time, not that old commit.
+        self.churned_repo(commits=0)
+        (self.root / ".gitignore").write_text("/.agents/plans/\n", encoding="utf-8")
+        self.git("rm", "-rq", "--cached", ".agents/plans")
+        self.git("add", ".gitignore")
+        self.git("commit", "-qm", "untrack plans")
+        target = self.root / "apps" / "core" / "engine.py"
+        for index in range(5):
+            target.write_text(f"rev {index}\n", encoding="utf-8")
+            self.git("commit", "-aqm", f"churn {index}")
+        plan = self.root / ".agents" / "plans" / "core.md"
+        later = int(time.time()) + 2
+        os.utime(plan, (later, later))
+        context, _ = self.run_cli("context", "--plan", "core")
+        staleness = context["data"]["decision_pack"][0]["staleness"]
+        self.assertEqual(staleness["state"], "fresh")
+        self.assertEqual(staleness["anchored_by"], "file_mtime")
 
     def test_non_ascii_repository_path_is_discovered_and_aged(self) -> None:
         # git prints the toplevel as UTF-8; decoding it with the locale codec (cp949 on
