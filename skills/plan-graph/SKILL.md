@@ -130,7 +130,8 @@ never persisted. Each one requires a concrete response, not acknowledgement:
 - `stale_plan` warning (active plans only), or `staleness.state` of `stale` on a
   pack item (`Staleness:` line in text output): the
   plan's scope changed in that many commits since the plan file itself last
-  changed. Read the scope diff since `staleness.anchor`, then continue, revise,
+  changed (an ignored plan file: since its last write, `anchored_by:
+  file_mtime`). Read the scope diff since `staleness.anchor`, then continue, revise,
   reopen, or replace — do not act on the plan text unread.
 - `scope_overlap` warning or an `overlapping` pack entry: another active plan
   owns the same files with no declared ordering. Read that plan before editing

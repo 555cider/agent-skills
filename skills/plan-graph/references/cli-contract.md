@@ -125,7 +125,10 @@ These six top-level keys are stable across commands.
 - `close.data` adds `unblocked` (dependents whose readiness flipped
   waiting→ready) and `retained` (target kept for active dependents).
 - A `staleness` object is `{"state": "fresh"|"aging"|"stale"|"unknown",
-  "commits_since_plan_update", "dirty_scope_paths", "anchor"}`.
+  "commits_since_plan_update", "dirty_scope_paths", "anchor"}`. A plan file with
+  no git history (ignored or never committed) counts scope commits since the
+  file's modification time and adds `"anchored_by": "file_mtime"`; `anchor` is
+  then the newest commit before that time.
 
 Additions to `data` keys are backward compatible; the six top-level envelope
 keys and the exit codes are stable.
