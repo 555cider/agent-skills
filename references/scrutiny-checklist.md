@@ -37,7 +37,7 @@ Always do **Triage the measured findings**, then read only the sections the surf
 | Operational, admin, or CRUD screen | Density appropriateness · Tables (when it has one) |
 | Empty, error, loading, stale, or partial data states | Data feedback |
 | Icons or icon-only controls | Icon consistency |
-| Hover, motion, inline edit, show/hide panels | Motion & affordance nuance |
+| Hover, motion, inline edit, show/hide panels, selecting or stepping through items | Motion & affordance nuance |
 | Tabs, dialogs, forms, menus, badges, carousels, steppers, search | Widget grammar & information scent |
 | Charts, KPIs, canvas visualizations | Charts & metrics interpretability |
 | Data tables and lists with columns | Tables: column hierarchy |
@@ -275,6 +275,12 @@ states are *meaningfully distinct* is judgment.
   actions, sort, filters, search, or paging, check whether its sibling lists need the
   same, and whether paging uses one style everywhere. `Risk` when a missing capability
   forces a one-at-a-time workflow.
+- **[visual]** Chrome stays neutral; hue is spent on data and state. Page and panel
+  backgrounds, borders, selected rows and tabs, and secondary buttons read as white or a
+  neutral gray, not a blue-gray or brand tint. A selected item marked by a solid teal or
+  brand-colored fill competes with the data it frames; mark it with a neutral fill plus an
+  outline, a left bar, or a check. `Polish`; `Risk` when the tinted chrome is louder than
+  the status colors on the same screen.
 
 ## Motion & affordance nuance  *([visual], not measured)*
 
@@ -299,6 +305,14 @@ states are *meaningfully distinct* is judgment.
   closing a side panel, or toggling a section should leave the row and screen height
   unchanged. Measure the height before and after; the delta should be 0. `Polish`; `Risk`
   when content jumps under the pointer.
+- **[hybrid]** Selecting an item, stepping through items (prev/next, autoplay) or pinning
+  a baseline must not move anything around it. Drive at least two different selections
+  (the shortest and the longest content) and compare the boundingBox of the caption/detail
+  panel, the controls row and the chart below; every delta should be 0. Usual causes:
+  caption or detail sized to its content (give it the height of the longest case), a
+  toggle label whose width changes (Play ↔ Pause: fix the width), a button that appears
+  only in some states (keep its box with `visibility`), selection shown by bolder text,
+  auto `scrollIntoView` on every pick. `Risk`: the user loses their place on each click.
 - **[visual]** Multi-line inputs that grow with their content read better than a fixed box
   with a drag-resize handle. `Polish`.
 - **[visual]** A button whose effect is unclear or duplicated ("Check" when Save already
@@ -430,6 +444,10 @@ predict what happens next. Do not re-eyeball the measured ones.
   wrapping unpredictably → `Risk` unless intentional.
 - **[hybrid]** Proportions hold across zero / one / many / filtered / selected / expanded
   rows. (Render those states; the audit only sees the rows present.)
+- **[visual]** Cells shaded by their value (heat-map backgrounds on a plain table) turn
+  every row into a color patch and fight the status colors. Show magnitude with sort
+  order, right-aligned numbers, or an inline bar; keep cell backgrounds neutral. `Polish`;
+  `Risk` when the shading drowns a status color or fails contrast in one theme.
 
 ## Key/value sheets: inspectors, property panels, detail views  *([visual]/[hybrid])*
 
@@ -438,7 +456,7 @@ down the value column with the name column as the index. Judge it as a table wit
 not as a list of labelled fields.
 
 - **[visual]** What separates a name from its value should be a surface, not a line. A tinted
-  name column (one muted fill, a hairline to its right) lets the eye find values without
+  name column (one neutral gray fill, a hairline to its right) lets the eye find values without
   reading names; the same rows drawn as two-tone text with a hairline *between rows* read as
   one undifferentiated list, because the strongest line is now the one that separates
   neighbours, not the one that separates key from value. `Polish`; `Risk` when the sheet is
