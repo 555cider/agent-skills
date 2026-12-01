@@ -30,8 +30,10 @@ demoted before writing.
 `memories` contains current state. Every create or state transition writes a
 complete immutable `memory_revisions` snapshot. An explicit correction retracts
 the old record and adds a `supersedes` edge; `remember` lists every record it
-retracted this way in `superseded`. Ambiguous inferred conflicts make
-both sides disputed. Neither retracted nor disputed state is actionable.
+retracted this way in `superseded`. A contradiction is a same-kind record
+sharing at least half of its words (Jaccard, concept aliases excluded) with
+opposite negation; a correction that names `--replaces` retracts only that
+record. Ambiguous inferred conflicts make both sides disputed. Neither retracted nor disputed state is actionable.
 
 Current prompts always outrank stored memory. Negation, replacement, and forget
 language forces maintenance mode before ranking; all matching old records are

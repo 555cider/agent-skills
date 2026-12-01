@@ -41,6 +41,7 @@ from .providers import NullProvider, Provider, ProviderError, provider_from_env
 from .redaction import redact_text, redact_value
 from .util import (
     MemoryError,
+    base_tokens,
     digest_text,
     head_tail,
     jsonable_row,
@@ -757,6 +758,10 @@ class MemoryService:
             return "active", "verified", max(candidate.confidence, 0.8)
         return "provisional", candidate.authority, candidate.confidence
 
+    _NEGATION_RE = re.compile(
+        r"\b(?:not|never|don't|dont|avoid|stop)\b|말고|하지\s*(?:않|말)|않|금지|중단"
+    )
+
     @staticmethod
     def _subject_tokens(statement: str) -> set[str]:
         stop = {
@@ -764,24 +769,27 @@ class MemoryService:
             "dont", "don't", "never", "always", "project", "prefer", "instead", "please",
             "은", "는", "이", "가", "을", "를", "에", "로", "사용", "하지", "말고", "선호",
         }
-        return {token for token in semantic_tokens(statement) if token not in stop and len(token) > 1}
+        # Concept aliases are recall expansion: two unrelated statements that both
+        # mention a worktree share a dozen alias tokens and looked like one subject.
+        return {
+            token
+            for token in base_tokens(statement, parts=False)
+            if token not in stop and len(token) > 1 and not MemoryService._NEGATION_RE.search(token)
+        }
 
     @classmethod
     def _contradicts(cls, left: str, right: str) -> bool:
         a = cls._subject_tokens(left)
         b = cls._subject_tokens(right)
-        if not a or not b:
+        shared = len(a & b)
+        if shared < 2:
             return False
-        overlap = len(a & b) / max(1, min(len(a), len(b)))
-        def negation(value: str) -> bool:
-            return bool(
-                re.search(
-                    r"\b(?:not|never|don't|avoid|stop)\b|말고|하지|금지|중단",
-                    normalize_text(value),
-                )
-            )
-
-        return overlap >= 0.55 and negation(left) != negation(right)
+        # Jaccard, not overlap-over-the-smaller-set: a short statement wholly inside a
+        # long multi-fact one is not the same claim.
+        if shared / len(a | b) < 0.5:
+            return False
+        negated = cls._NEGATION_RE.search
+        return bool(negated(normalize_text(left))) != bool(negated(normalize_text(right)))
 
     def _snapshot(self, memory_id: str, reason: str) -> None:
         row = self.db.conn.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
@@ -950,7 +958,9 @@ class MemoryService:
                 semantic_tokens(candidate.statement + " " + " ".join(candidate.conditions)),
             )
 
-            peers = self.db.conn.execute(
+            # A named replacement is the caller's whole answer to "what does this
+            # supersede"; guessing more on top retracted unrelated records.
+            peers = [] if replaces_id else self.db.conn.execute(
                 "SELECT id,statement,state,authority FROM memories WHERE id!=? AND kind=? AND scope=? "
                 "AND coalesce(repo_key,'')=coalesce(?,'') AND state IN ('active','provisional','disputed')",
                 (memory_id, candidate.kind, candidate.scope, target_project),

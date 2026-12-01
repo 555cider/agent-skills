@@ -95,8 +95,9 @@ statement), `unmatched_same_hash`, and the `backup` path when applied. It moves
 `remember` still stores a statement over 500 characters but prints a `WARN=`
 line to stderr suggesting it be split or kept in the repository with a pointer.
 `--replaces ID` retracts that record even when the statement already exists.
-Every record the call retracted — the `--replaces` target or an older record
-judged contradictory — is listed in the output's `superseded`. `feedback` takes
+Every record the call retracted — the `--replaces` target or, without
+`--replaces`, an older record judged contradictory — is listed in the output's
+`superseded`. With `--replaces` only that record is retracted. `feedback` takes
 every id it is given in one transaction: if any id was not exposed by that
 query, nothing is recorded.
 Statements/prompts may come from stdin when omitted. `forget --all-projects`

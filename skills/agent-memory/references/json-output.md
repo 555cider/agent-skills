@@ -86,7 +86,8 @@ nothing is not logged, so its `query_id` has no feedback targets.
 
 - `remember`: one complete `memory.record.v2` plus `superseded`, the records
   this call retracted: `id`, `statement`, and `reason` (`replaces` for the
-  `--replaces` target, `contradiction` for an older record it contradicts).
+  `--replaces` target, `contradiction` for an older record it contradicts;
+  a call with `--replaces` has no `contradiction` entries).
 - `forget`: `removed`, `total`, `tombstone_days`, and `deletion_scope`:
   `structured_memory` is `deleted` or `no_matches`; `events` is
   `retained_until_ttl`; `managed_backups` and `external_exports` are
