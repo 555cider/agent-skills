@@ -71,6 +71,8 @@
   // -------------------------------- defaults --------------------------------
   var DEFAULTS = {
     contrast: { normal: 4.5, large: 3.0, nonText: 3.0, colorCue: 3.0 },
+    // chroma = max(r,g,b) - min(r,g,b) of the composited fill, 0-255
+    color: { selectionChromaMin: 40, cellChromaMin: 12 },
     tap: { fail: 24, risk: 44, crowdGap: 8 },     // CSS px (WCAG 2.5.8 = 24, comfortable = 44)
     overflowTolerancePx: 1,
     collapsePx: 3,
@@ -132,6 +134,8 @@
     ruleDef('targetSizeMinimum', ruleTapTarget, 'document', 'accessibility', 'WCAG 2.5.8'),
     ruleDef('disabledLookingPrimary', rulePrimaryAffordance, 'document', 'affordance'),
     ruleDef('selectedStateAmbiguity', ruleSelectedState, 'document', 'state'),
+    ruleDef('chromaticSelectionFill', ruleChromaticSelectionFill, 'document', 'state'),
+    ruleDef('valueShadedCells', ruleValueShadedCells, 'document', 'heuristic'),
     ruleDef('authModeNavConflict', ruleAuthConflict, 'document', 'state'),
     ruleDef('brokenOrDistortedMedia', ruleMedia, 'document', 'media'),
     ruleDef('uninspectedSurface', ruleUninspectedSurface, 'document', 'coverage'),
@@ -872,6 +876,84 @@
             'Make the selected item the most prominent; keep unselected items legible but clearly secondary.'));
         }
       });
+    });
+  }
+
+  function chromaOf(rgb) { return Math.max(rgb[0], rgb[1], rgb[2]) - Math.min(rgb[0], rgb[1], rgb[2]); }
+
+  // The cell's or item's own fill, composited over what sits behind it. Null when the
+  // element paints no fill of its own (it shows its ancestor's background).
+  function ownFill(el) {
+    var c = parseColor(getComputedStyle(el).backgroundColor);
+    if (!c || c[3] < 0.05) return null;
+    var behind = effectiveBg(el.parentElement || document.body).rgb;
+    return c[3] >= 0.999 ? c.slice(0, 3) : composite(c, behind);
+  }
+
+  function ruleChromaticSelectionFill(ctx) {
+    // Selection marked by a saturated brand/teal fill: the frame competes with the data it
+    // frames. A neutral fill plus an outline, bar, or check carries the same state.
+    var SELECTED = '[aria-selected=true],[aria-current]:not([aria-current=false]),[aria-pressed=true],[aria-checked=true]';
+    qsa(SELECTED).forEach(function (el) {
+      if (!isVisible(el) || isExempt(el)) return;
+      if (el.matches('input,html,body,main,[role=main]')) return;
+      var fill = ownFill(el);
+      if (!fill) return;
+      var behind = effectiveBg(el.parentElement || document.body).rgb;
+      var chroma = chromaOf(fill);
+      if (chroma < ctx.cfg.color.selectionChromaMin) return;
+      if (contrast(fill, behind) < 1.1 && chromaOf(behind) >= chroma - 10) return; // same fill as its surroundings
+      // Siblings painted with the same hue while unselected: the hue is the item's own
+      // color (a status chip, a category swatch), not the selection marker.
+      var peers = Array.prototype.filter.call((el.parentElement || document.body).children, function (s) {
+        return s !== el && s.tagName === el.tagName && !s.matches(SELECTED) && isVisible(s);
+      });
+      var peerSameHue = peers.some(function (s) {
+        var f = ownFill(s);
+        return f && chromaOf(f) >= ctx.cfg.color.selectionChromaMin && hueBucket(f) === hueBucket(fill);
+      });
+      if (peerSameHue) return;
+      ctx.findings.push(mk('chromaticSelectionFill', 'Polish', 'auto-measured', cssPath(el),
+        'Selected item "' + labelText(el).slice(0, 24) + '" is marked by a saturated fill (' + rgbStr(fill) + '). Colored chrome competes with the data and status colors it frames.',
+        { fill: rgbStr(fill), chroma: Math.round(chroma), behind: rgbStr(behind) }, { chromaMax: ctx.cfg.color.selectionChromaMin },
+        rectOf(el),
+        'Keep the selected fill neutral (a gray step from its surroundings) and carry the state with an outline, a leading bar, or a check icon; spend hue on data and status.'));
+    });
+  }
+
+  function ruleValueShadedCells(ctx) {
+    // A plain data table whose cells are tinted by their value (a heat-map background).
+    // Magnitude reads better as sort order, aligned numbers, or an inline bar, and the
+    // tint fights status colors. A real heat map is a baseline entry for this rule only;
+    // a whitelist selector would also silence contrast checks on the tinted cells.
+    dataTables().forEach(function (table) {
+      var rows = bodyRows(table);
+      if (rows.length < 3) return;
+      var tableBg = effectiveBg(table).rgb;
+      var columns = rows[0].cells.length;
+      for (var index = 0; index < columns; index++) {
+        var shaded = [];
+        var distinct = {};
+        rows.forEach(function (row) {
+          var cell = row.cells[index];
+          if (!cell || cell.tagName !== 'TD' || !isVisible(cell) || isExempt(cell)) return;
+          var text = (cell.innerText || cell.textContent || '').trim();
+          if (!/\d/.test(text) || (text.match(/\p{L}/gu) || []).length > 3) return;
+          var fill = ownFill(cell);
+          if (!fill || chromaOf(fill) < ctx.cfg.color.cellChromaMin || contrast(fill, tableBg) < 1.03) return;
+          shaded.push(cell);
+          distinct[rgbStr(fill)] = true;
+        });
+        var fills = Object.keys(distinct);
+        if (shaded.length < 3 || fills.length < 3) continue;
+        var headerRow = qsa('thead tr', table)[0] || qsa('tr', table).filter(function (r) { return r.querySelector('th'); })[0];
+        var header = headerRow && headerRow.cells[index];
+        ctx.findings.push(mk('valueShadedCells', 'Polish', 'auto-measured', cssPath(header || shaded[0]),
+          'Numeric column paints ' + shaded.length + ' cells in ' + fills.length + ' different tints by value. Every row becomes a color patch and the tints compete with status colors.',
+          { column: index + 1, header: header ? labelText(header) : null, shadedCells: shaded.length, distinctFills: fills.slice(0, 6) },
+          { distinctFillsMax: 2 }, rectOf(shaded[0]),
+          'Keep cell backgrounds neutral and show magnitude with sort order, end-aligned numbers, or an inline bar. For a deliberate heat map, add a baseline entry with this rule and selector.'));
+      }
     });
   }
 

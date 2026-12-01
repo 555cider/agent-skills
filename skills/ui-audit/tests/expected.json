@@ -541,6 +541,21 @@
       "mustNotAdvise": [{ "rule": "koreanButtonVerbForm", "note": "the default respects Korean verb labels; the noun convention is opt-in" }]
     },
     {
+      "file": "color-chrome.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustAdvise": [
+        { "rule": "chromaticSelectionFill", "matches": "Overview", "review": "optional", "note": "selected tab painted solid teal" },
+        { "rule": "valueShadedCells", "matches": "Error rate", "review": "optional", "note": "numeric column tinted in four shades by value" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "chromaticSelectionFill", "matches": "Summary", "note": "neutral fill plus outline and bar" },
+        { "rule": "chromaticSelectionFill", "matches": "Passing", "note": "unselected peer chips share the green: the hue is the chip's, not the selection's" },
+        { "rule": "valueShadedCells", "matches": "Status", "note": "status text cells colored by state, not by magnitude" },
+        { "rule": "valueShadedCells", "matches": "Open issues", "note": "gray zebra stripes and one picked row" }
+      ]
+    },
+    {
       "file": "clean.html",
       "viewport": { "width": 390, "height": 844, "isMobile": true },
       "theme": "dark",

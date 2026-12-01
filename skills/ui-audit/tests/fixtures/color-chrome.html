@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Color chrome</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #1f2328; background: #fff; }
+  [role=tablist] { display: flex; gap: 4px; margin-bottom: 24px; }
+  [role=tab] { font: inherit; padding: 10px 16px; min-height: 44px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; color: #1f2328; }
+  #teal-tabs [aria-selected=true] { background: #0d9488; color: #fff; border-color: #0d9488; }
+  #neutral-tabs [aria-selected=true] { background: #eaeef2; border-color: #1f2328; box-shadow: inset 0 -3px 0 #1f2328; }
+  .chips { display: flex; gap: 8px; margin-bottom: 24px; }
+  .chips button { font: inherit; padding: 10px 14px; min-height: 44px; border: 0; border-radius: 16px; background: #dcfce7; color: #14532d; }
+  .chips button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #14532d; }
+  table { border-collapse: collapse; margin-bottom: 24px; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid #d0d7de; }
+  td.num { text-align: right; }
+  tbody tr:nth-child(even) td { background: #f6f8fa; }
+  .h1 { background: #fef2f2 !important; } .h2 { background: #fecaca !important; }
+  .h3 { background: #f87171 !important; } .h4 { background: #dc2626 !important; color: #fff; }
+  .ok { background: #dcfce7 !important; } .bad { background: #fee2e2 !important; }
+  tr.picked td { background: #dbeafe !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Color chrome</h1>
+
+  <div role="tablist" id="teal-tabs" aria-label="Teal tabs">
+    <button role="tab" aria-selected="true">Overview</button>
+    <button role="tab" aria-selected="false">Activity</button>
+    <button role="tab" aria-selected="false">Settings</button>
+  </div>
+
+  <div role="tablist" id="neutral-tabs" aria-label="Neutral tabs">
+    <button role="tab" aria-selected="true">Summary</button>
+    <button role="tab" aria-selected="false">History</button>
+  </div>
+
+  <div class="chips" aria-label="Status filters">
+    <button aria-pressed="true">Passing</button>
+    <button aria-pressed="false">Flaky</button>
+  </div>
+
+  <table id="heat">
+    <thead><tr><th>Region</th><th>Status</th><th>Error rate</th></tr></thead>
+    <tbody>
+      <tr><td>North</td><td class="ok">Healthy</td><td class="num h1">0.4%</td></tr>
+      <tr><td>South</td><td class="bad">Degraded</td><td class="num h2">2.1%</td></tr>
+      <tr class="picked"><td>East</td><td class="ok">Healthy</td><td class="num">1.0%</td></tr>
+      <tr><td>West</td><td class="bad">Degraded</td><td class="num h3">5.8%</td></tr>
+      <tr><td>Central</td><td class="bad">Degraded</td><td class="num h4">9.3%</td></tr>
+    </tbody>
+  </table>
+
+  <table id="plain">
+    <thead><tr><th>Team</th><th>Open issues</th></tr></thead>
+    <tbody>
+      <tr><td>Core</td><td class="num">12</td></tr>
+      <tr><td>Web</td><td class="num">7</td></tr>
+      <tr class="picked"><td>Mobile</td><td class="num">31</td></tr>
+      <tr><td>Infra</td><td class="num">4</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

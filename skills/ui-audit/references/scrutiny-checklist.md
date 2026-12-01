@@ -275,12 +275,13 @@ states are *meaningfully distinct* is judgment.
   actions, sort, filters, search, or paging, check whether its sibling lists need the
   same, and whether paging uses one style everywhere. `Risk` when a missing capability
   forces a one-at-a-time workflow.
-- **[visual]** Chrome stays neutral; hue is spent on data and state. Page and panel
+- **[hybrid]** Chrome stays neutral; hue is spent on data and state. Page and panel
   backgrounds, borders, selected rows and tabs, and secondary buttons read as white or a
-  neutral gray, not a blue-gray or brand tint. A selected item marked by a solid teal or
-  brand-colored fill competes with the data it frames; mark it with a neutral fill plus an
-  outline, a left bar, or a check. `Polish`; `Risk` when the tinted chrome is louder than
-  the status colors on the same screen.
+  neutral gray, not a blue-gray or brand tint. A selected item with ARIA state painted in a
+  saturated fill is measured as `chromaticSelectionFill`; mark it with a neutral fill plus
+  an outline, a left bar, or a check. Judge the rest here: tinted page and panel
+  backgrounds, selection shown only by a class. `Polish`; `Risk` when the tinted chrome is
+  louder than the status colors on the same screen.
 
 ## Motion & affordance nuance  *([visual], not measured)*
 
@@ -444,10 +445,12 @@ predict what happens next. Do not re-eyeball the measured ones.
   wrapping unpredictably → `Risk` unless intentional.
 - **[hybrid]** Proportions hold across zero / one / many / filtered / selected / expanded
   rows. (Render those states; the audit only sees the rows present.)
-- **[visual]** Cells shaded by their value (heat-map backgrounds on a plain table) turn
-  every row into a color patch and fight the status colors. Show magnitude with sort
-  order, right-aligned numbers, or an inline bar; keep cell backgrounds neutral. `Polish`;
-  `Risk` when the shading drowns a status color or fails contrast in one theme.
+- **[hybrid]** Cells shaded by their value (heat-map backgrounds on a plain table) turn
+  every row into a color patch and fight the status colors. Numeric `td` columns are
+  measured as `valueShadedCells`; confirm grid and list layouts built from `div`s here.
+  Show magnitude with sort order, right-aligned numbers, or an inline bar; keep cell
+  backgrounds neutral. `Polish`; `Risk` when the shading drowns a status color or fails
+  contrast in one theme.
 
 ## Key/value sheets: inspectors, property panels, detail views  *([visual]/[hybrid])*
 
