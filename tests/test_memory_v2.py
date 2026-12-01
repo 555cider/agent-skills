@@ -291,6 +291,45 @@ def test_explicit_correction_retracts_old_revision_and_relates(memory):
     ).fetchone()[0] == "supersedes"
 
 
+def test_korean_negated_restatement_retracts_the_old_one(memory):
+    db, service, project = memory
+    old = service.create_memory(candidate("push 전에 사용자에게 묻는다", kind="constraint"), project=project)
+    service.create_memory(candidate("push 전에 사용자에게 묻지 않는다", kind="constraint"), project=project)
+    assert db.conn.execute("SELECT state FROM memories WHERE id=?", (old["id"],)).fetchone()[0] == "retracted"
+
+
+def test_unrelated_statements_on_one_topic_do_not_retract_each_other(memory):
+    # Both mention a worktree and only one has a negation; concept aliases used to
+    # make them look like one subject and the new record retracted the old one.
+    db, service, project = memory
+    old = service.create_memory(
+        candidate("워크트리 화면 데이터는 db:migrate 뒤 seed 를 돌려야 뜸, 안 하면 500", kind="caveat"),
+        project=project,
+    )
+    new = service.create_memory(
+        candidate("워크트리 프론트는 pnpm install 로 자체 node_modules, junction 금지", kind="caveat"),
+        project=project,
+    )
+    assert new["superseded"] == []
+    assert db.conn.execute("SELECT state FROM memories WHERE id=?", (old["id"],)).fetchone()[0] == "active"
+
+
+def test_named_replacement_retracts_only_that_record(memory):
+    db, service, project = memory
+    target = service.create_memory(candidate("Lint with eslint.", kind="constraint"), project=project)
+    bystander = service.create_memory(
+        candidate("Use pnpm for package installs.", kind="constraint"), project=project
+    )
+    new = service.create_memory(
+        candidate("Do not use pnpm for package installs.", kind="constraint"),
+        project=project,
+        explicit_override=True,
+        replaces_id=target["id"],
+    )
+    assert [item["id"] for item in new["superseded"]] == [target["id"]]
+    assert db.conn.execute("SELECT state FROM memories WHERE id=?", (bystander["id"],)).fetchone()[0] == "active"
+
+
 def test_disputed_and_provisional_never_actionable(memory):
     db, service, project = memory
     provisional = service.create_memory(
