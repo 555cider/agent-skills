@@ -191,6 +191,31 @@ Segmented/tab/radio groups where the wrong item looks active.
   programmatic selection (`aria-selected/current/checked`/active class) yet one item stands
   out (max prominence `> 1.6`).
 
+## chromaticSelectionFill — `Polish` — auto-measured
+A selected item marked by a saturated fill: colored chrome competes with the data and status
+colors it frames.
+- **Method:** every visible `[aria-selected=true]`, `[aria-current]` (not `false`),
+  `[aria-pressed=true]`, `[aria-checked=true]` element that paints its own fill. The fill is
+  composited over what sits behind it; chroma = `max(r,g,b) − min(r,g,b)` on 0–255.
+- **Threshold:** chroma `≥ color.selectionChromaMin` (default `40`). A teal-600 or blue-700 fill
+  and a teal-100 tint fire; gray steps and a blue-100 tint (chroma 35) stay quiet.
+- **FP guards:** unselected siblings of the same tag painted in the same 30° hue bucket mean
+  the hue belongs to the item (a status chip, a category swatch), not to the selection. A fill
+  equal to its surroundings is skipped. Inputs are skipped; their checked mark is native.
+
+## valueShadedCells — `Polish` — auto-measured
+A plain data table whose numeric cells are tinted by value (heat-map background).
+- **Method:** per column of a data table with three or more body rows, take `td` cells whose
+  text holds a digit and at most three letters (numbers with units). A cell is shaded when its
+  own fill has chroma `≥ color.cellChromaMin` (default `12`) and differs from the table
+  background.
+- **Threshold:** at least three shaded cells in at least three distinct fills. Anchored on the
+  header cell.
+- **FP guards:** gray zebra stripes have no chroma; one picked row is one fill; status text
+  cells (`Healthy`, `Degraded`) fail the numeric test. A deliberate heat map is recorded as a
+  `baseline` entry (`rule` + the reported `selector`), not a `whitelist` selector: the
+  whitelist would also silence contrast checks on those tinted cells.
+
 ## authModeNavConflict — `Risk` — visual-judgment
 - **Method:** auth context (visible `input[type=password]`, route `/login|/signup|/auth`, or
   a mode selector with 로그인/회원가입/login/signup) co-present with a persistent app nav

@@ -1071,6 +1071,11 @@ try {
       // metrics keep `mobile: false` (see deviceMetrics), so innerHeight stays the viewport height.
       // Each cell gets a fresh target, so a desktop cell never inherits it.
       if (vp.isMobile) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, sessionId);
+      // Without emulation Chrome reports the host's touch points, and some Windows PCs with
+      // no touchscreen still report them (virtual HID drivers). A desktop cell stands for a
+      // mouse-only device on every host.
+      else await cdp.send('Page.addScriptToEvaluateOnNewDocument',
+        { source: 'Object.defineProperty(Navigator.prototype,"maxTouchPoints",{get:function(){return 0},configurable:true});' }, sessionId);
       await cdp.send('Emulation.setEmulatedMedia',
         { features: [{ name: 'prefers-color-scheme', value: theme }] }, sessionId);
       cell.themeDriver = themeInitScripts[theme] ? 'init-script' : 'media';

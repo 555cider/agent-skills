@@ -43,6 +43,7 @@ contract checks measured findings and review advisories independently.
 | `state-and-reach.html` | form attributes and a control cut by its scroller | `invalidAriaState`, `controlCutByScroller`, `readonlyLooksEditable` |
 | `whitelist.html` / `adbanners.html` | low-contrast controls under a whitelisted selector (run.sh only) | every matching instance and its subtree suppressed |
 | `runner-input.html` | input emulation and key presses (run.sh only) | phone cells report touch/coarse pointer at the configured `innerHeight`; `press` Enter activates a button; a full-page screenshot |
+| `color-chrome.html` | teal selected tab, heat-shaded numeric column | `chromaticSelectionFill`, `valueShadedCells`; neutral selected tab, same-hue chips, status cells, zebra stripes stay quiet |
 | `clean.html` | a well-built version of the same screens | **nothing** (zero findings) |
 
 `expected.json` uses `mustHit`, `mustNotHit`, `mustAdvise`, and `mustNotAdvise`, plus
@@ -78,4 +79,6 @@ incomplete-probe coverage.
 Do **not** create a mobile context with `is_mobile=True` + `device_scale_factor>1` — Chromium
 then reports a bogus `innerHeight` (`height × (dpr+1)`), silently breaking every geometry
 rule. The runner keeps CDP `mobile:false`, turns on touch emulation for `isMobile` cells, and
-passes `isMobile` to the audit config instead.
+passes `isMobile` to the audit config instead. Desktop cells pin `navigator.maxTouchPoints` to
+0: some Windows hosts with no touchscreen report touch points, and the desktop cell would
+otherwise inherit them.
