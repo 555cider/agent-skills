@@ -20,7 +20,7 @@ from .model import (
     replace_title,
     unfilled_sections,
 )
-from .routing import build_context, build_status, build_tree, readiness
+from .routing import build_context, build_status, build_tree, is_unexpanded, readiness
 from .store import (
     Store,
     active_children,
@@ -83,7 +83,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="repository path to check (default: this worktree's changes since its base)",
     )
 
-    subparsers.add_parser("status", parents=[common], help="show ready, waiting, and retained plans")
+    subparsers.add_parser(
+        "status", parents=[common], help="show ready, unexpanded, waiting, and retained plans"
+    )
 
     tree = subparsers.add_parser(
         "tree", parents=[common], help="show plans as a parent/child tree"
@@ -238,7 +240,13 @@ def _emit(
                     print(f"  {change['action']}: {target}{detail}")
                 unblocked = (data or {}).get("unblocked") or []
                 if unblocked:
-                    print("  unblocked: " + ", ".join(unblocked))
+                    pending = set((data or {}).get("unblocked_unexpanded") or [])
+                    print(
+                        "  unblocked: "
+                        + ", ".join(f"{p} (unexpanded)" if p in pending else p for p in unblocked)
+                    )
+                    if pending:
+                        print("  unexpanded: " + UNEXPANDED_HINT)
                 if (data or {}).get("retained"):
                     print("  retained: still required by active plans")
                 if (data or {}).get("recovery_directory"):
@@ -292,7 +300,8 @@ def _print_context(data: dict[str, object]) -> None:
     if candidates:
         print("\nNo plan matched; active candidates:")
         for item in candidates:
-            print(f"  - {item['id']} ({item['readiness']}): {item['title']}")
+            state = str(item["readiness"]) + (", unexpanded" if item.get("unexpanded") else "")
+            print(f"  - {item['id']} ({state}): {item['title']}")
     elif not selected:
         print("\nNo active plans matched.")
 
@@ -381,10 +390,23 @@ def _print_why(data: dict[str, object]) -> None:
         print("  unfilled sections: " + ", ".join(unfilled))
 
 
+UNEXPANDED_HINT = "write Implementation or add children before starting"
+
+
 def _print_status(data: dict[str, object]) -> None:
     print("Plan Status")
-    for key, label in (("ready", "Ready"), ("waiting", "Waiting"), ("retained_done", "Retained done")):
+    groups = (
+        ("ready", "Ready"),
+        ("unexpanded", "Unexpanded"),
+        ("waiting", "Waiting"),
+        ("retained_done", "Retained done"),
+    )
+    for key, label in groups:
         items = data.get(key, [])
+        if key == "unexpanded":
+            if not items:
+                continue
+            label += f" ({UNEXPANDED_HINT})"
         print(f"\n{label}:")
         if not items:
             print("  none")
@@ -392,6 +414,8 @@ def _print_status(data: dict[str, object]) -> None:
             suffix = f"; blockers={','.join(item['blockers'])}" if item.get("blockers") else ""
             if item.get("active_children"):
                 suffix += f"; children={','.join(item['active_children'])}"
+            if key == "waiting" and item.get("unexpanded"):
+                suffix += "; unexpanded"
             if item.get("kind") == "loose":
                 line = str(item.get("status_line") or "")
                 line = line if len(line) <= 80 else line[:79] + "…"
@@ -898,7 +922,7 @@ def _handle_close(args: argparse.Namespace, root: Path, store: Store) -> int:
             command="close", root=root, before=store.plans, after=after,
             changes=[{"action": "abandon", "plan": args.id}, *tail],
             dry_run=args.dry_run, json_mode=args.json,
-            data={"abandoned": True, "unblocked": [], "retained": False},
+            data={"abandoned": True, "unblocked": [], "unblocked_unexpanded": [], "retained": False},
             extra_diagnostics=[Diagnostic("warning", "forced_close", "abandoned without completing", args.id)],
         )
     extra: list[Diagnostic] = []
@@ -933,6 +957,8 @@ def _handle_close(args: argparse.Namespace, root: Path, store: Store) -> int:
         and readiness(store.plans, plan_id) == "waiting"
         and readiness(after, plan_id) == "ready"
     )
+    # Unblocked but never written: not ready to start until it is expanded.
+    unblocked_unexpanded = [plan_id for plan_id in unblocked if is_unexpanded(after, plan_id)]
     changes: list[dict[str, object]] = [{"action": "close", "plan": args.id}]
     changes.extend({"action": "prune", "plan": plan_id} for plan_id in pruned)
     return _finish_mutation(
@@ -943,7 +969,11 @@ def _handle_close(args: argparse.Namespace, root: Path, store: Store) -> int:
         changes=changes,
         dry_run=args.dry_run,
         json_mode=args.json,
-        data={"unblocked": unblocked, "retained": args.id in after},
+        data={
+            "unblocked": unblocked,
+            "unblocked_unexpanded": unblocked_unexpanded,
+            "retained": args.id in after,
+        },
         extra_diagnostics=extra,
     )
 

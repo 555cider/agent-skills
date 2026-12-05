@@ -15,7 +15,7 @@ Coverage includes:
 - strict JSON frontmatter and required decision sections;
 - path, Unicode query, prerequisite, and reverse-impact routing;
 - Git-root discovery and dirty-worktree selection without nested stores;
-- ready/waiting status and long iterative DAG traversal;
+- ready/unexpanded/waiting status and long iterative DAG traversal;
 - create, update, rename, replace, reopen, close, drop, and garbage collection;
 - ID tombstones, active-dependent refusal, dry-run, locks, rollback, and path
   or symlink escape prevention;

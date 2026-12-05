@@ -168,7 +168,8 @@ and the file's Git history when available.
 For `A requires B`, B is read and completed before A becomes ready.
 
 - An active plan with no active prerequisite in its transitive closure is
-  `ready`.
+  `ready`. `status` still lists it apart, under `unexpanded`, while it has no
+  children and its Implementation is `TBD`: it is not written enough to start.
 - An active plan with any active prerequisite is `waiting`; those active
   prerequisites are its blockers.
 - A done plan is retained only when it is in the transitive prerequisite
