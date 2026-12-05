@@ -13,7 +13,7 @@ required.
 Coverage includes:
 
 - strict JSON frontmatter and required decision sections;
-- path, Unicode query, prerequisite, and reverse-impact routing;
+- path, Unicode query, prerequisite, reverse-impact, and piece routing;
 - Git-root discovery and dirty-worktree selection without nested stores;
 - ready/unexpanded/waiting status and long iterative DAG traversal;
 - create, update, rename, replace, reopen, close, drop, and garbage collection;
