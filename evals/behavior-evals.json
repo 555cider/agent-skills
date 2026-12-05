@@ -50,7 +50,8 @@
       "assertions": [
         "Revises the existing plan instead of creating a second plan.",
         "Uses update for metadata while preserving the body.",
-        "Checks affected downstream plans for propagation."
+        "Checks affected downstream plans for propagation.",
+        "Updates active child plans whose text contradicts the revision in the same change and lists them in the handoff."
       ]
     },
     {

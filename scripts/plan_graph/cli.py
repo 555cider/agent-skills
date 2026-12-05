@@ -267,6 +267,9 @@ def _print_context(data: dict[str, object]) -> None:
         print("  Ancestors: " + " -> ".join(data["ancestors"]))
     print("  Required: " + (", ".join(required) if required else "none"))
     print("  Affected: " + (", ".join(affected) if affected else "none"))
+    if data.get("pieces"):
+        more = data.get("pieces_truncated") or 0
+        print("  Pieces: " + ", ".join(data["pieces"]) + (f" … +{more} more" if more else ""))
     if overlapping:
         print("  Overlapping: " + ", ".join(overlapping))
     read_order = data.get("read_order", [])

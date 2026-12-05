@@ -212,10 +212,13 @@ Selection is deterministic and read-only:
    from Outcome and Decisions. Query-only matches require a title/tag/scope hit
    or at least two body tokens; at most the top three are selected.
 4. The router adds the selected plans' ancestors as `ancestor`, transitive
-   prerequisites as `required`, and active reverse dependents as `affected`.
+   prerequisites as `required`, active reverse dependents as `affected`, and
+   active plans below a selected plan as `piece`.
 5. The decision pack lists ancestors first (root first), then the rest
-   prerequisite-first, and includes Outcome,
+   prerequisite-first, then pieces parent-first, and includes Outcome,
    Decisions, and Acceptance excerpts capped at 1,200 characters per section.
+   Pieces deeper than a direct child carry no excerpts and stop at 30,
+   counted in `pieces_truncated`.
 
 Routing never changes `requires`. A matched plan is related context, not proof
 of a dependency.

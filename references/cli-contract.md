@@ -89,12 +89,16 @@ These six top-level keys are stable across commands.
   changes.
 - `context.data` contains `selectors`, `selected`, `ancestors` (the selected
   plans' ancestors that are not selected themselves, root first), `required`,
-  `affected`, `overlapping`, `read_order` (ancestors first), `decision_pack`,
+  `affected`, `pieces` (active plans below a selected plan, parent-first),
+  `overlapping`, `read_order` (ancestors first, pieces last), `decision_pack`,
   fallback `candidates`, and `near_misses` (query-only sub-threshold matches, at
   most three). Pack, status, and candidate items carry `parent` (null when
   top-level), `active_children` (active plans anywhere below it), and
   `unexpanded`. Fallback `candidates` prefer ready, expanded plans. An
-  ancestor's pack role is `ancestor`. Pack
+  ancestor's pack role is `ancestor`, a piece's `piece`; only direct children
+  of a selected plan carry section excerpts, deeper pieces omit them. Every
+  direct child is listed; deeper pieces stop at 30 (parent-first) and
+  `pieces_truncated` counts the ones left out (0 when none). Pack
   items carry a `staleness` object, `kind` (`graph` or `loose`), `status_line` for a
   loose plan, and, when `replaces` is non-empty, `lineage`. Overlapping items
   omit section excerpts. `other_worktrees` lists overlap entries as in

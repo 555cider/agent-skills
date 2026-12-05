@@ -94,6 +94,8 @@ The decision pack separates:
 - `ancestors`: the plans a selected plan is a piece of, read first, root first;
 - `required`: transitive prerequisite decisions to read first;
 - `affected`: active downstream plans that may need propagation review;
+- `pieces`: active plans below a selected plan, parent-first (direct children
+  with excerpts, deeper ones without, at most 30);
 - `overlapping`: active plans that currently match the same concrete files as a
   selected plan without any `requires` ordering.
 
@@ -118,6 +120,10 @@ After reviewing the routed plans, choose the smallest truthful action:
 - Replace a plan when its conclusion is wrong. A replacement starts fresh and
   does not require the plan it replaces.
 - Skip persistent plan changes for a one-off task that needs no future context.
+
+After changing a plan's Outcome, Decisions, Acceptance, or interfaces, review
+every `affected` and `pieces` plan and, in the same change, update those whose
+text now contradicts it.
 
 The router never infers or writes dependency edges. This avoids turning shared
 vocabulary into false ordering constraints.
@@ -268,7 +274,7 @@ In the final response, state only the useful handoff:
 - context reviewed and the chosen action;
 - other worktrees that overlap (branch, shared files, plan), or none;
 - plans and `requires` relationships changed;
-- downstream plans reviewed or updated;
+- dependents and pieces reviewed, and those updated;
 - files pruned, if any;
 - validation run and any remaining blocker.
 

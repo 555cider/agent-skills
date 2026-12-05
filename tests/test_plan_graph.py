@@ -1179,6 +1179,63 @@ class PlanTreeTests(unittest.TestCase):
         leaf, _ = self.run_cli("why", "invoice-mail")
         self.assertTrue(leaf["data"]["unexpanded"])
 
+    def test_context_lists_active_pieces_below_the_selected_plan(self) -> None:
+        self.create("product", tags=("product",))
+        self.create("billing", tags=("billing",), parent="product")
+        self.create("invoice", tags=("invoice",), parent="billing")
+        self.create("invoice-mail", tags=("mail",), parent="invoice")
+        self.create("refund", tags=("refund",), parent="billing")
+        self.create("refund-audit", tags=("audit",), parent="refund")
+        self.create("ledger", tags=("ledger",), requires=("billing",), parent="product")
+        self.fill_sections("refund-audit")
+        self.run_cli("close", "refund-audit")
+        self.fill_sections("refund")
+        self.run_cli("close", "refund")
+        self.create("refund-retry", tags=("retry",), parent="refund")
+        context, _ = self.run_cli("context", "--plan", "billing")
+        data = context["data"]
+        # Active pieces only, parent-first; a done child's active pieces still count.
+        self.assertEqual(data["pieces"], ["invoice", "invoice-mail", "refund-retry"])
+        self.assertEqual(data["affected"], ["ledger"])
+        self.assertEqual(data["read_order"][-3:], ["invoice", "invoice-mail", "refund-retry"])
+        pack = {item["id"]: item for item in data["decision_pack"]}
+        self.assertEqual(pack["invoice"]["role"], "piece")
+        self.assertIn("outcome", pack["invoice"])
+        # Deeper pieces are listed without excerpts to keep the pack bounded.
+        self.assertNotIn("outcome", pack["invoice-mail"])
+        self.assertNotIn("outcome", pack["refund-retry"])
+        self.assertNotIn("refund", pack)
+        self.assertIn("Pieces: invoice, invoice-mail, refund-retry", self.run_text("context", "--plan", "billing"))
+        # A selected piece keeps its role and is not listed again.
+        both, _ = self.run_cli("context", "--plan", "billing", "--plan", "invoice")
+        self.assertEqual(both["data"]["pieces"], ["invoice-mail", "refund-retry"])
+        self.assertIn("outcome", {i["id"]: i for i in both["data"]["decision_pack"]}["invoice-mail"])
+        leaf, _ = self.run_cli("context", "--plan", "invoice-mail")
+        self.assertEqual(leaf["data"]["pieces"], [])
+        self.assertEqual(leaf["data"]["pieces_truncated"], 0)
+
+    def test_context_caps_deep_pieces_but_keeps_every_child(self) -> None:
+        self.create("root-plan", tags=("root",))
+        self.create("child-a", tags=("a",), parent="root-plan")
+        self.create("child-b", tags=("b",), parent="root-plan")
+        self.create("deep-00", tags=("deep",), parent="child-a")
+        # Clone the deep piece on disk: 34 CLI creates would dominate the test time.
+        template = self.plan_file("deep-00").read_text(encoding="utf-8")
+        for index in range(1, 34):
+            plan_id = f"deep-{index:02d}"
+            parent = "child-a" if index < 20 else "child-b"
+            content = template.replace('"deep-00"', f'"{plan_id}"').replace(
+                '"child-a"', f'"{parent}"'
+            )
+            self.plan_file(plan_id).write_text(content, encoding="utf-8")
+        context, _ = self.run_cli("context", "--plan", "root-plan")
+        data = context["data"]
+        self.assertEqual(data["pieces"][:2], ["child-a", "child-b"])
+        self.assertEqual(len(data["pieces"]), 32)
+        self.assertEqual(data["pieces"][2:5], ["deep-00", "deep-01", "deep-02"])
+        self.assertEqual(data["pieces_truncated"], 4)
+        self.assertIn("… +4 more", self.run_text("context", "--plan", "root-plan"))
+
     def test_create_and_update_parent_validation(self) -> None:
         self.create("top", tags=("top",))
         self.create("mid", tags=("mid",), parent="top")

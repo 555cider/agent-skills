@@ -198,6 +198,7 @@ def _plan_item(
 
 
 OVERLAP_SAMPLE_REASONS = 3
+DEEP_PIECES_CAP = 30
 
 
 def build_context(
@@ -278,7 +279,39 @@ def build_context(
     affected = (
         reverse_dependents(plans, selected, active_only=True) - selected - required - ancestor_set
     )
+    # Active pieces below a selected plan: a change to the parent's Outcome, Decisions,
+    # or interfaces usually reaches them. Direct children carry excerpts; deeper ones
+    # are listed without excerpts and capped at DEEP_PIECES_CAP, parent-first.
     included = selected | required | affected | ancestor_set
+    piece_order: list[str] = []
+    direct_pieces: set[str] = set()
+    deep_kept = 0
+    pieces_truncated = 0
+    children = children_index(plans)
+    frontier = topological_order(plans, selected)
+    seen = set(frontier)
+    depth = 0
+    while frontier:
+        depth += 1
+        next_frontier: list[str] = []
+        for parent_id in frontier:
+            for child in children.get(parent_id, ()):
+                if child in seen:
+                    continue
+                seen.add(child)
+                next_frontier.append(child)
+                if child in included or plans[child].status != "active":
+                    continue
+                if depth == 1:
+                    direct_pieces.add(child)
+                elif deep_kept >= DEEP_PIECES_CAP:
+                    pieces_truncated += 1
+                    continue
+                else:
+                    deep_kept += 1
+                piece_order.append(child)
+        frontier = next_frontier
+    pieces = set(piece_order)
     overlapping: set[str] = set()
     if index and selected:
         selected_files: set[str] = set()
@@ -302,12 +335,14 @@ def build_context(
                     match_reasons[plan_id].append(f"overlap:{sample}")
     order = [plan_id for plan_id in ancestor_order if plan_id in included]
     order += [plan_id for plan_id in topological_order(plans, included) if plan_id not in order]
+    order += piece_order
     overlap_order = sorted(overlapping)
     role_order = {
         "ancestors": [plan_id for plan_id in ancestor_order if plan_id in ancestor_set],
         "required": [plan_id for plan_id in order if plan_id in required],
         "selected": [plan_id for plan_id in order if plan_id in selected],
         "affected": [plan_id for plan_id in order if plan_id in affected],
+        "pieces": piece_order,
         "overlapping": overlap_order,
     }
     decision_pack = [
@@ -323,9 +358,11 @@ def build_context(
                 else "required"
                 if plan_id in required
                 else "affected"
+                if plan_id in affected
+                else "piece"
             ),
             matches=match_reasons.get(plan_id),
-            include_sections=True,
+            include_sections=plan_id not in pieces or plan_id in direct_pieces,
         )
         for plan_id in order
     ]
@@ -368,6 +405,8 @@ def build_context(
         "ancestors": role_order["ancestors"],
         "required": role_order["required"],
         "affected": role_order["affected"],
+        "pieces": role_order["pieces"],
+        "pieces_truncated": pieces_truncated,
         "overlapping": role_order["overlapping"],
         "read_order": order,
         "decision_pack": decision_pack,
