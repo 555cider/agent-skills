@@ -196,7 +196,9 @@ ancestor:
   the pieces, then fill and close the parent.
 - `tree [<id>]` shows the tree with readiness and marks `unexpanded` plans: no
   children and Implementation still `TBD`. Split those further or implement
-  them.
+  them. `status` keeps a dependency-ready unexpanded plan out of `Ready` and
+  lists it under `Unexpanded`; write its Implementation or add children before
+  starting it.
 - `update --parent ID` moves a plan; `update --clear-parent` makes it top-level.
 - When a parent's design turns out wrong, `replace OLD NEW --subtree` deletes
   it and every piece under it (saved to the recovery directory) and puts NEW in
@@ -231,8 +233,8 @@ its directory's README says.
   template (`unverified_completion`): fill them with what actually happened
   first. `--force` abandons and removes the plan; it refuses active dependents
   and never satisfies their prerequisites. Revise dependencies explicitly first.
-  A successful close reports `unblocked` dependents and whether the plan was
-  `retained` for active dependents.
+  A successful close reports `unblocked` dependents (marking the unexpanded
+  ones) and whether the plan was `retained` for active dependents.
 - `close` marks the target done, then removes every done plan that is not a
   prerequisite, ancestor, or descendant of an active plan. Closed pieces of a
   tree stay until its active ancestors close.

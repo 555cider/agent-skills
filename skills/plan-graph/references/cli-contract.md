@@ -15,7 +15,7 @@ Without `--root`, the CLI uses `git rev-parse --show-toplevel`.
 |---|---|
 | `context [--plan ID] [--path PATH] [--query TEXT] [--worktree] [--no-other-worktrees]` | Select context and produce a decision pack, plus the other worktrees touching the routed paths. No selectors means this worktree's changes: uncommitted, and committed since its base. Explicit selectors include those changes only with `--worktree`. `--no-other-worktrees` skips reading other worktrees; the default selection then holds only uncommitted paths. A relative `--path` is read from the working directory when that is inside the root, else from the root; a directory (existing, or written with a trailing `/`) selects every scope that reaches into it. |
 | `overlap [--path PATH]` | Other worktrees of the repository that changed, or plan to change, the given paths (default: this worktree's changes since its base). Reads their ignored plan directories too. Never fails on another worktree's state. |
-| `status` | List ready, waiting, retained-done plans, `requires` edges, and the longest active chain. A parent waiting on active children shows `children=a,b`. |
+| `status` | List ready, unexpanded (ready by dependencies but no children and Implementation `TBD`; not startable), waiting, retained-done plans, `requires` edges, and the longest active chain. A parent waiting on active children shows `children=a,b`. |
 | `tree [ID]` | Plans as a parent/child tree from the roots (plans without `parent`), siblings in `requires` order, each with title, status or readiness, and an `unexpanded` mark. `ID` shows only that subtree. Plans whose parent is missing or on a parent cycle follow under a `Detached` heading. |
 | `why ID` | Aggregate every signal about one plan: readiness, blockers, parent and ancestors, children, dependents, staleness, overlaps, lineage, prunability, unfilled sections. |
 | `doctor [--stale-after N] [--structural-only]` | Return all format, graph, safety, nested-store, legacy-store, and pruning diagnostics plus advisory warnings. `--stale-after` sets the stale commit threshold (default 5); `--structural-only` skips git/filesystem-backed advisory checks. |
@@ -92,7 +92,8 @@ These six top-level keys are stable across commands.
   `affected`, `overlapping`, `read_order` (ancestors first), `decision_pack`,
   fallback `candidates`, and `near_misses` (query-only sub-threshold matches, at
   most three). Pack, status, and candidate items carry `parent` (null when
-  top-level) and `active_children` (active plans anywhere below it); an
+  top-level), `active_children` (active plans anywhere below it), and
+  `unexpanded`. Fallback `candidates` prefer ready, expanded plans. An
   ancestor's pack role is `ancestor`. Pack
   items carry a `staleness` object, `kind` (`graph` or `loose`), `status_line` for a
   loose plan, and, when `replaces` is non-empty, `lineage`. Overlapping items
@@ -108,7 +109,8 @@ These six top-level keys are stable across commands.
   "changed", "area"}`.
 - `doctor.data` contains `counts` (`plans`, `active`, `done`, `loose`) and
   `dirs`, the plan directories read.
-- `status.data` contains `ready`, `waiting`, `retained_done`, `critical_path`
+- `status.data` contains `ready` (expanded only), `unexpanded` (ready by
+  dependencies but unexpanded), `waiting`, `retained_done`, `critical_path`
   (a parent counts its children as prerequisites), and `edges` (`{"from", "to",
   "kind": "requires"}`).
 - `why.data` contains `plan` (its summary includes `parent`), `readiness`,
@@ -123,7 +125,8 @@ These six top-level keys are stable across commands.
 - Mutations deleting files add `data.recovery_directory` after saving their exact
   pre-mutation bytes. Text output prints the same location. Dry-run creates no copy.
 - `close.data` adds `unblocked` (dependents whose readiness flipped
-  waiting→ready) and `retained` (target kept for active dependents).
+  waiting→ready), `unblocked_unexpanded` (those of them still unexpanded, not
+  startable yet), and `retained` (target kept for active dependents).
 - A `staleness` object is `{"state": "fresh"|"aging"|"stale"|"unknown",
   "commits_since_plan_update", "dirty_scope_paths", "anchor"}`. A plan file with
   no git history (ignored or never committed) counts scope commits since the

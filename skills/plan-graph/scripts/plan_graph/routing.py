@@ -88,6 +88,15 @@ def readiness(plans: dict[str, Plan], plan_id: str) -> str:
     return "ready"
 
 
+def is_unexpanded(plans: dict[str, Plan], plan_id: str) -> bool:
+    return unexpanded(plans[plan_id], any(p.parent == plan_id for p in plans.values()))
+
+
+def startable(plans: dict[str, Plan], plan_id: str) -> bool:
+    """Ready by dependencies and written enough to implement (not unexpanded)."""
+    return readiness(plans, plan_id) == "ready" and not is_unexpanded(plans, plan_id)
+
+
 def _excerpt(value: str, limit: int = 1200) -> str:
     compact = value.strip()
     if len(compact) <= limit:
@@ -162,6 +171,7 @@ def _plan_item(
         "readiness": readiness(plans, plan_id),
         "blockers": blockers(plans, plan_id),
         "active_children": active_children(plans, plan_id),
+        "unexpanded": is_unexpanded(plans, plan_id),
         "parent": plan.parent,
         "requires": list(plan.requires),
         "replaces": list(plan.replaces),
@@ -336,7 +346,11 @@ def build_context(
         active_order = topological_order(
             plans, [plan_id for plan_id, plan in plans.items() if plan.status == "active"]
         )
-        candidate_ids = [plan_id for plan_id in active_order if readiness(plans, plan_id) == "ready"]
+        candidate_ids = [plan_id for plan_id in active_order if startable(plans, plan_id)]
+        if not candidate_ids:
+            candidate_ids = [
+                plan_id for plan_id in active_order if readiness(plans, plan_id) == "ready"
+            ]
         if not candidate_ids:
             candidate_ids = active_order
         candidates = [
@@ -410,7 +424,11 @@ def critical_path(plans: dict[str, Plan]) -> list[str]:
 
 def build_status(root: Path, plans: dict[str, Plan]) -> dict[str, object]:
     ordered = topological_order(plans)
-    ready = [plan_id for plan_id in ordered if readiness(plans, plan_id) == "ready"]
+    dependency_ready = [plan_id for plan_id in ordered if readiness(plans, plan_id) == "ready"]
+    # Ready by dependencies but never written (no children, Implementation TBD) is not
+    # startable: it needs expanding first, so it gets its own group.
+    unexpanded_ready = [plan_id for plan_id in dependency_ready if is_unexpanded(plans, plan_id)]
+    ready = [plan_id for plan_id in dependency_ready if plan_id not in unexpanded_ready]
     waiting = [plan_id for plan_id in ordered if readiness(plans, plan_id) == "waiting"]
     retained = retained_closure(plans)
     retained_done = [
@@ -422,6 +440,10 @@ def build_status(root: Path, plans: dict[str, Plan]) -> dict[str, object]:
         "ready": [
             _plan_item(root, plans, plan_id, role="ready", include_sections=False)
             for plan_id in ready
+        ],
+        "unexpanded": [
+            _plan_item(root, plans, plan_id, role="unexpanded", include_sections=False)
+            for plan_id in unexpanded_ready
         ],
         "waiting": [
             _plan_item(root, plans, plan_id, role="waiting", include_sections=False)

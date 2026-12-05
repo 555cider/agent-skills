@@ -263,10 +263,50 @@ x
         self.create("base", tags=("base",))
         self.create("middle", tags=("middle",), requires=("base",))
         self.create("leaf", tags=("leaf",), requires=("middle",))
+        self.fill_sections("base", "Implementation")
         payload, _ = self.run_cli("status")
         self.assertEqual([item["id"] for item in payload["data"]["ready"]], ["base"])
+        self.assertEqual(payload["data"]["unexpanded"], [])
+        self.assertNotIn("Unexpanded", self.run_text("status"))
         self.assertEqual([item["id"] for item in payload["data"]["waiting"]], ["middle", "leaf"])
         self.assertEqual(payload["data"]["critical_path"], ["base", "middle", "leaf"])
+
+    def test_status_keeps_unexpanded_plans_out_of_ready(self) -> None:
+        # Ready by dependencies but Implementation still TBD and no children: not
+        # written yet, so a session reading Ready must not pick it.
+        self.create("base", tags=("base",))
+        self.create("sketch", tags=("sketch",))
+        self.create("leaf", tags=("leaf",), requires=("base",))
+        self.fill_sections("base", "Implementation")
+        payload, _ = self.run_cli("status")
+        self.assertEqual([item["id"] for item in payload["data"]["ready"]], ["base"])
+        self.assertEqual([item["id"] for item in payload["data"]["unexpanded"]], ["sketch"])
+        self.assertTrue(payload["data"]["unexpanded"][0]["unexpanded"])
+        self.assertEqual(payload["data"]["unexpanded"][0]["readiness"], "ready")
+        self.assertEqual([item["id"] for item in payload["data"]["waiting"]], ["leaf"])
+        text = self.run_text("status")
+        self.assertIn(
+            "Unexpanded (write Implementation or add children before starting):\n"
+            "  - sketch: Sketch\n",
+            text,
+        )
+        self.assertIn("  - leaf: Leaf; blockers=base; unexpanded", text)
+        # The no-match context fallback offers expanded ready plans first.
+        context, _ = self.run_cli("context", "--query", "zzz nothing")
+        self.assertEqual([item["id"] for item in context["data"]["candidates"]], ["base"])
+        # Closing base unblocks leaf, but leaf is still unexpanded.
+        self.fill_sections("base")
+        closed, _ = self.run_cli("close", "base", "--dry-run")
+        self.assertEqual(closed["data"]["unblocked"], ["leaf"])
+        self.assertEqual(closed["data"]["unblocked_unexpanded"], ["leaf"])
+        text = self.run_text("close", "base")
+        self.assertIn("  unblocked: leaf (unexpanded)", text)
+        self.assertIn("  unexpanded: write Implementation or add children before starting", text)
+        payload, _ = self.run_cli("status")
+        self.assertEqual(payload["data"]["ready"], [])
+        self.assertEqual(
+            [item["id"] for item in payload["data"]["unexpanded"]], ["leaf", "sketch"]
+        )
 
     def test_update_preserves_body_and_rejects_cycle(self) -> None:
         self.create("base", tags=("base",))
@@ -859,6 +899,7 @@ class PlanTreeTests(unittest.TestCase):
         self.create("app", tags=("app",))
         self.create("app-auth", tags=("auth",), parent="app")
         self.create("app-ui", tags=("ui",), parent="app", requires=("app-auth",))
+        self.fill_sections("app-auth", "Implementation")
         status, _ = self.run_cli("status")
         waiting = {item["id"]: item for item in status["data"]["waiting"]}
         self.assertEqual(set(waiting), {"app", "app-ui"})
@@ -877,6 +918,7 @@ class PlanTreeTests(unittest.TestCase):
         self.run_cli("close", "app-auth")
         closed, _ = self.run_cli("close", "app-ui")
         self.assertEqual(closed["data"]["unblocked"], ["app"])
+        self.assertEqual(closed["data"]["unblocked_unexpanded"], [])
         # Done children no longer hold the parent, but stay under it until it closes,
         # so the parent is not read as unexpanded again.
         self.assertEqual(set(load_store(self.root).plans), {"app", "app-auth", "app-ui"})
