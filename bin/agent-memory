@@ -61,11 +61,28 @@ sys.exit(1)
 PY
 }
 
+# The hook's clock starts here: `hook` gives up on recall within its budget
+# (AGENT_MEMORY_HOOK_BUDGET) counted from this moment, so the host's timeout
+# never discards the answer. Empty on bash before 5.
+export AGENT_MEMORY_HOOK_STARTED="${EPOCHREALTIME:-}"
+
+# Every subshell and external command costs a process start: in Git Bash on a
+# loaded Windows machine 0.3-1 s each, and hooks run on every prompt. Plugin
+# hooks call this launcher by its absolute path, so its skill is found with
+# parameter expansion alone; anything else takes the `cd`/`pwd` route.
 skill_root=""
-self_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || self_root=""
+self_root=""
+self_path="${BASH_SOURCE[0]}"
+case "$self_path" in
+  /*/bin/agent-memory | [A-Za-z]:*/bin/agent-memory) self_root="${self_path%/bin/agent-memory}" ;;
+esac
 [ -n "$self_root" ] && [ -f "$self_root/scripts/memory.py" ] || self_root=""
+if [ -z "$self_root" ]; then
+  self_root="$(cd "$(dirname "$self_path")/.." 2>/dev/null && pwd)" || self_root=""
+  [ -n "$self_root" ] && [ -f "$self_root/scripts/memory.py" ] || self_root=""
+fi
 case "$self_root" in
-  */plugins/cache/*) skill_root="$self_root" ;;
+  *[/\\]plugins[/\\]cache[/\\]*) skill_root="$self_root" ;;
 esac
 if [ -z "$skill_root" ] && [ -f "$HOME/.agents/skills/agent-memory/scripts/memory.py" ]; then
   skill_root="$HOME/.agents/skills/agent-memory"
@@ -93,8 +110,13 @@ fi
 script="$skill_root/scripts/memory.py"
 # Git Bash rewrites a `/c/...` argument for a Windows program, unless
 # MSYS_NO_PATHCONV=1 is set; then Windows Python opens `C:\c\...`. Hand it the
-# Windows form either way.
+# Windows form either way. A drive path is rewritten in place; only other MSYS
+# paths need cygpath and its process start.
 if command -v cygpath >/dev/null 2>&1; then
-  script="$(cygpath -w "$script")"
+  case "$script" in
+    [A-Za-z]:*) ;;
+    /[A-Za-z]/*) script="${script:1:1}:/${script:3}" ;;
+    *) script="$(cygpath -w "$script")" ;;
+  esac
 fi
 exec "$python_bin" "$script" "$@"

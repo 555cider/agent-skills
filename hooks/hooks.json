@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/bin/agent-memory\" hook --harness claude --event user_prompt",
-            "timeout": 10,
+            "timeout": 15,
             "statusMessage": "Agent Memory user_prompt"
           }
         ]

@@ -68,6 +68,12 @@ and visibility fields for OpenCode and diagnostics. A prompt the hook itself
 acted on ("remember …", "forget …") is always material: the context says what
 was stored, superseded, or forgotten (json-output.md).
 
+A prompt hook still working 8 s after the launcher started
+(`AGENT_MEMORY_HOOK_BUDGET` seconds) emits `{}` and exits, so the host's
+15 s timeout does not discard the answer and log an error. The repository key is
+read from `.git` files; git itself runs only for layouts that reader does not
+follow (`GIT_DIR` and similar overrides, config includes, quoted values).
+
 Other hooks emit `{}`. Stop/session-end hooks enqueue work and launch a detached
 `worker --once`; the host does not wait for model consolidation. Set
 `AGENT_MEMORY_SYNC_WORKER=1` only in deterministic tests.

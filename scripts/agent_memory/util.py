@@ -94,6 +94,106 @@ def _git_value(cwd: Path, *args: str) -> str:
         return ""
 
 
+# Read from the environment by git's own discovery; when any is set, git answers.
+_GIT_LAYOUT_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+)
+_UNSURE = object()
+_SECTION_RE = re.compile(r'^\[\s*([A-Za-z0-9.-]+)(?:\s+"([^"\\]*)")?\s*\]\s*(?:[#;].*)?$')
+_KEY_RE = re.compile(r"^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$")
+
+
+def _git_layout(cwd: Path) -> Any:
+    """`(toplevel, common git dir)` read from the files git itself reads.
+
+    Hooks look the repository up on every prompt, and starting `git` costs
+    0.2-1 s per call on a loaded Windows machine. None outside a repository;
+    `_UNSURE` for a layout this reader does not follow (environment overrides,
+    a `.git` file it cannot parse), where the caller asks git instead.
+    """
+
+    if any(os.environ.get(name) for name in _GIT_LAYOUT_ENV):
+        return _UNSURE
+    try:
+        start = cwd.resolve()
+    except OSError:
+        return _UNSURE
+    if ".git" in start.parts:
+        return _UNSURE
+    for directory in (start, *start.parents):
+        dot = directory / ".git"
+        try:
+            if dot.is_dir():
+                git_dir = dot
+            elif dot.is_file():
+                text = dot.read_text(encoding="utf-8").strip()
+                if not text.startswith("gitdir:"):
+                    return _UNSURE
+                git_dir = (directory / text[len("gitdir:") :].strip()).resolve()
+            else:
+                continue
+            if not (git_dir / "HEAD").is_file():
+                return _UNSURE
+            common = git_dir
+            pointer = git_dir / "commondir"
+            if pointer.is_file():
+                common = (git_dir / pointer.read_text(encoding="utf-8").strip()).resolve()
+            return directory, common
+        except (OSError, UnicodeDecodeError):
+            return _UNSURE
+    return None
+
+
+def _config_origin(config: Path) -> Any:
+    """`remote.origin.url` from a repository config, as `git config --get` prints it.
+
+    `_UNSURE` for anything git would read differently from this line reader:
+    includes, a `core.worktree`, quoting, escapes, continuation lines.
+    """
+
+    try:
+        text = config.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+    except (OSError, UnicodeDecodeError):
+        return _UNSURE
+    section = ""
+    origin = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("["):
+            match = _SECTION_RE.match(line)
+            if match is None:
+                return _UNSURE
+            name, sub = match.group(1).casefold(), match.group(2)
+            if name.startswith(("include", "includeif")):
+                return _UNSURE
+            if sub is None and "." in name:
+                # Deprecated `[remote.origin]`: the subsection is case-insensitive.
+                name, _, sub = name.partition(".")
+            section = f"{name}.{sub}" if sub is not None else name
+            continue
+        match = _KEY_RE.match(line)
+        if match is None:
+            return _UNSURE
+        key, value = match.group(1).casefold(), match.group(2) or ""
+        if section == "core" and key == "worktree":
+            return _UNSURE
+        if section == "remote.origin" and key == "url":
+            if '"' in value or "\\" in value:
+                return _UNSURE
+            origin = re.split(r"[#;]", value, maxsplit=1)[0].strip()
+    return origin
+
+
 def repo_root(cwd: Path) -> Path:
     """The directory that names a repository: its main worktree, not the one `cwd` is in.
 
@@ -107,13 +207,20 @@ def repo_root(cwd: Path) -> Path:
     `.git/modules/` -- keeps the toplevel, which is what it was keyed on before.
     """
 
-    # One git for both answers: starting a process is the expensive part on
-    # Windows (~0.2 s under load), and hooks pay it on every prompt.
-    lines = _git_value(cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir").splitlines()
-    top = lines[0].strip() if lines else ""
-    if not top:
+    layout = _git_layout(cwd)
+    if layout is None:
         return cwd.resolve()
-    common = lines[1].strip() if len(lines) > 1 else ""
+    if layout is not _UNSURE:
+        top, common = layout
+    else:
+        # One git for both answers.
+        lines = _git_value(
+            cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"
+        ).splitlines()
+        top = lines[0].strip() if lines else ""
+        if not top:
+            return cwd.resolve()
+        common = lines[1].strip() if len(lines) > 1 else ""
     if common:
         common_path = Path(common).resolve()
         if common_path.name == ".git":
@@ -122,7 +229,15 @@ def repo_root(cwd: Path) -> Path:
 
 
 def root_identity(root: Path) -> str:
-    origin = _git_value(root, "config", "--get", "remote.origin.url")
+    layout = _git_layout(root)
+    if layout is None:
+        origin: Any = ""
+    elif layout is _UNSURE:
+        origin = _UNSURE
+    else:
+        origin = _config_origin(layout[1] / "config")
+    if origin is _UNSURE:
+        origin = _git_value(root, "config", "--get", "remote.origin.url")
     if origin:
         # Strip URL credentials without retaining a reversible local path.
         origin = re.sub(r"(?i)(https?://)[^/@]+@", r"\1", origin)
@@ -143,6 +258,11 @@ def git_root(cwd: Path) -> Path | None:
     and wrong for a path parsed out of someone's notes: a directory that merely
     exists should not mint a project key.
     """
+    layout = _git_layout(cwd)
+    if layout is None:
+        return None
+    if layout is not _UNSURE:
+        return layout[0].resolve()
     top = _git_value(cwd, "rev-parse", "--show-toplevel")
     return Path(top).resolve() if top else None
 

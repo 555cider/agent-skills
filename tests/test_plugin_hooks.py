@@ -418,3 +418,108 @@ def test_launcher_hands_windows_python_a_windows_path_under_msys_no_pathconv(tmp
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip()
+
+
+def _any_bash() -> str | None:
+    return _git_bash() if sys.platform == "win32" else shutil.which("bash")
+
+
+@pytest.mark.skipif(_any_bash() is None, reason="bash")
+@pytest.mark.parametrize("posix_form", [False, True])
+def test_plugin_launcher_starts_no_helper_process(tmp_path, posix_form):
+    # Each subshell or helper costs a process start, 0.3-1 s apiece in Git Bash
+    # on a loaded Windows machine, paid on every prompt. A plugin hook names the
+    # launcher by its absolute path, so the skill is found without them.
+    if posix_form and sys.platform != "win32":
+        pytest.skip("the /c/... form is Git Bash's")
+    skill = tmp_path / "plugins" / "cache" / "m" / "agent-skills" / "1.0.0" / "skills" / "agent-memory"
+    (skill / "bin").mkdir(parents=True)
+    shutil.copy2(SKILL_ROOT / "bin" / "agent-memory", skill / "bin" / "agent-memory")
+    shutil.copytree(SKILL_ROOT / "scripts", skill / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    log = tmp_path / "helpers.log"
+    # cygpath only exists under MSYS; elsewhere the launcher never asks for it.
+    for helper in ("dirname", "cygpath") if sys.platform == "win32" else ("dirname",):
+        (shim / helper).write_text(f'#!/bin/sh\necho {helper} >> "{log.as_posix()}"\nexit 1\n', newline="\n")
+        (shim / helper).chmod(0o755)
+    (shim / "python3").write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n', newline="\n")
+    (shim / "python3").chmod(0o755)
+    env = dict(os.environ, HOME=str(tmp_path / "home"), AGENT_MEMORY_HOME=str(tmp_path / "memory"))
+    launcher = (skill / "bin" / "agent-memory").as_posix()
+    if sys.platform == "win32":
+        shim_dir = f'"$(cygpath -u "{shim}")"'
+        if posix_form:
+            launcher = f"/{launcher[0].lower()}{launcher[2:]}"
+    else:
+        shim_dir = f'"{shim}"'
+    script = f'export PATH={shim_dir}:"$PATH"; exec bash "{launcher}" --version'
+
+    result = subprocess.run([_any_bash(), "-c", script], text=True, capture_output=True, env=env, timeout=60)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip()
+    assert not log.exists(), log.read_text()
+
+
+def _hook_with_slow_recall(tmp_path: Path, extra_env: dict[str, str]) -> tuple[subprocess.CompletedProcess, float]:
+    code = (
+        "import sys, time\n"
+        "from agent_memory import cli, retrieval\n"
+        "retrieval.Retriever.recall = lambda *a, **k: time.sleep(30)\n"
+        "sys.exit(cli.main(['hook', '--harness', 'claude', '--event', 'user_prompt']))\n"
+    )
+    env = dict(
+        os.environ,
+        PYTHONPATH=str(SKILL_ROOT / "scripts"),
+        HOME=str(tmp_path / "home"),
+        AGENT_MEMORY_HOME=str(tmp_path / "memory"),
+        AGENT_MEMORY_SYNC_WORKER="1",
+        **extra_env,
+    )
+    payload = json.dumps({"session_id": "s", "prompt": "what did we decide", "cwd": str(tmp_path)})
+    import time
+
+    started = time.monotonic()
+    result = subprocess.run(
+        [sys.executable, "-c", code], input=payload, text=True, capture_output=True, env=env, timeout=60
+    )
+    return result, time.monotonic() - started
+
+
+def test_prompt_hook_answers_empty_within_its_budget(tmp_path):
+    result, elapsed = _hook_with_slow_recall(tmp_path, {"AGENT_MEMORY_HOOK_BUDGET": "2"})
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "{}\n"
+    assert elapsed < 20
+    # The prompt itself was still recorded before recall ran out of time.
+    db = sqlite3.connect(tmp_path / "memory" / "agent-memory.sqlite3")
+    try:
+        assert db.execute("SELECT kind FROM events").fetchall() == [("user_prompt",)]
+    finally:
+        db.close()
+
+
+def test_prompt_hook_budget_counts_from_the_launcher_start(tmp_path):
+    import time
+
+    # The launcher started 5 s ago (bash and python were slow to start); of a
+    # 6 s budget about 1 s is left.
+    result, elapsed = _hook_with_slow_recall(
+        tmp_path,
+        {"AGENT_MEMORY_HOOK_BUDGET": "6", "AGENT_MEMORY_HOOK_STARTED": f"{time.time() - 5:.6f}"},
+    )
+
+    assert (result.returncode, result.stdout) == (0, "{}\n")
+    assert elapsed < 5
+
+
+def test_hook_answer_is_written_once(capsys):
+    from agent_memory.cli import _HookAnswer
+
+    answer = _HookAnswer()
+    answer.write('{"context": "x"}')
+    answer.write("{}")
+
+    assert capsys.readouterr().out == '{"context": "x"}\n'

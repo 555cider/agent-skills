@@ -7,6 +7,8 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -18,6 +20,7 @@ from .constants import (
     DEFAULT_TOKEN_BUDGET,
     HARNESSES,
     HOOK_BUSY_TIMEOUT_MS,
+    HOOK_PROMPT_BUDGET_SECONDS,
     MEMORY_KINDS,
     MEMORY_STATES,
     SCOPES,
@@ -700,18 +703,91 @@ def hook_change_lines(capture: dict[str, Any]) -> list[str]:
     return lines
 
 
+HOOK_STARTED_ENV = "AGENT_MEMORY_HOOK_STARTED"
+HOOK_BUDGET_ENV = "AGENT_MEMORY_HOOK_BUDGET"
+
+
+class _HookAnswer:
+    """The prompt hook's one line of stdout, written once: the answer or `{}`.
+
+    A timer gives up at the budget: it prints `{}` and ends the process, so the
+    host gets an empty answer in time instead of killing the hook and logging a
+    timeout. SQLite's journal keeps a write cut short this way consistent.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._done = False
+        self._timer: threading.Timer | None = None
+
+    def arm(self, started: float, budget: float) -> None:
+        remaining = started + budget - time.time()
+        self._timer = threading.Timer(max(remaining, 0.0), self._give_up)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def write(self, text: str) -> None:
+        with self._lock:
+            if self._done:
+                return
+            self._done = True
+            if self._timer is not None:
+                self._timer.cancel()
+            sys.stdout.write(text + "\n")
+            sys.stdout.flush()
+
+    def _give_up(self) -> None:
+        with self._lock:
+            if self._done:
+                return
+            self._done = True
+            try:
+                sys.stdout.write("{}\n")
+                sys.stdout.flush()
+            finally:
+                os._exit(0)
+
+
+def _hook_clock() -> tuple[float, float]:
+    """When the launcher started and how long the prompt hook may take.
+
+    The start is taken from the environment once and removed, so the worker
+    and deferred capture this hook spawns do not inherit an old clock.
+    """
+
+    started = time.time()
+    raw = os.environ.pop(HOOK_STARTED_ENV, "").replace(",", ".")
+    try:
+        value = float(raw)
+        # A clock from another moment (a stale export) is ignored.
+        if started - 60 < value <= started:
+            started = value
+    except ValueError:
+        pass
+    budget = HOOK_PROMPT_BUDGET_SECONDS
+    try:
+        budget = float(os.environ.get(HOOK_BUDGET_ENV) or budget)
+    except ValueError:
+        pass
+    return started, budget
+
+
 def command_hook(args: argparse.Namespace) -> int:
     # Hooks are a fail-open isolation boundary. Never block a host prompt.
+    started, budget = _hook_clock()
+    answer = _HookAnswer()
     try:
         data = _read_hook_input(args)
         if args.harness == "auto":
             args.harness = detect_hook_harness(data)
         event_name = args.event or str(data.get("hook_event_name") or data.get("event") or "")
         kind = MemoryService.normalize_hook_kind(event_name)
-        cwd = resolve_cwd(str(data.get("cwd") or args.cwd or os.getcwd()))
         # The background run `_defer_capture` starts: capture only, waiting on
         # the lock as long as any command does, and never deferring again.
         deferred = os.environ.get(DEFERRED_CAPTURE_ENV) == "1"
+        if kind == "user_prompt" and not deferred and budget > 0:
+            answer.arm(started, budget)
+        cwd = resolve_cwd(str(data.get("cwd") or args.cwd or os.getcwd()))
         # A hook blocks the host's prompt loop, so it waits on the shared store's
         # write lock for a bounded moment and then gives up — see
         # HOOK_BUSY_TIMEOUT_MS.
@@ -746,7 +822,7 @@ def command_hook(args: argparse.Namespace) -> int:
                     "repo_key": project,
                 }
             if deferred:
-                print("{}")
+                answer.write("{}")
             elif kind == "user_prompt" and not capture.get("paused"):
                 prompt = str(data.get("prompt") or data.get("user_prompt") or data.get("message") or "")
                 if isinstance(data.get("message"), dict):
@@ -765,7 +841,7 @@ def command_hook(args: argparse.Namespace) -> int:
                 )
                 context = packet["context"]
                 if context:
-                    print(
+                    answer.write(
                         json.dumps(
                             {
                                 "hookSpecificOutput": {
@@ -780,15 +856,15 @@ def command_hook(args: argparse.Namespace) -> int:
                         )
                     )
                 else:
-                    print("{}")
+                    answer.write("{}")
             else:
-                print("{}")
+                answer.write("{}")
         finally:
             db.close()
         if capture.get("queued"):
             _launch_worker(args)
     except Exception:
-        print("{}")
+        answer.write("{}")
     return 0
 
 
