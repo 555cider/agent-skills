@@ -9,6 +9,7 @@ the same trap: on one real store a single caveat existed in seven copies across 
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -191,3 +192,67 @@ def test_repo_policy_applies_from_a_subdirectory(tmp_path):
     assert _repo_global_ceiling(root / "pkg" / "deep") == set()
     assert _repo_global_ceiling(tmp_path) is None
 
+
+
+def _git_answers(cwd: Path) -> tuple[Path, str, Path | None]:
+    """What `git` itself says, the way the lookups asked it before reading files."""
+
+    from agent_memory.util import _git_value
+
+    lines = _git_value(cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir").splitlines()
+    if lines:
+        common = Path(lines[1]).resolve()
+        root = common.parent if common.name == ".git" else Path(lines[0]).resolve()
+    else:
+        root = cwd.resolve()
+    origin = _git_value(root, "config", "--get", "remote.origin.url")
+    top = _git_value(cwd, "rev-parse", "--show-toplevel")
+    return root, origin, Path(top).resolve() if top else None
+
+
+def test_repository_lookup_reads_files_and_agrees_with_git(tmp_path, monkeypatch):
+    from agent_memory import util
+
+    root = _repo(tmp_path / "widget", origin="https://user:token@example.invalid/team/Widget.git")
+    worktree = _worktree(root, "feature-x")
+    (worktree / "pkg").mkdir()
+    sub = _repo(root / "vendor" / "lib", origin="git@example.invalid:team/lib.git")
+    legacy = _repo(tmp_path / "legacy")
+    # The deprecated section form and a trailing comment, as git still reads them.
+    with (legacy / ".git" / "config").open("a", encoding="utf-8") as handle:
+        handle.write("[remote.origin]\n\turl = https://example.invalid/legacy.git ; old\n")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    cases = [root, root / ".worktrees", worktree, worktree / "pkg", sub, legacy, plain]
+    expected = {cwd: _git_answers(cwd) for cwd in cases}
+
+    def no_git(*args, **kwargs):
+        raise AssertionError(f"started a process: {args}")
+
+    monkeypatch.setattr(util.subprocess, "run", no_git)
+    for cwd in cases:
+        root_dir, origin, top = expected[cwd]
+        assert util.repo_root(cwd) == root_dir, cwd
+        assert util.git_root(cwd) == top, cwd
+        identity = util.root_identity(root_dir)
+        if origin:
+            assert identity == "origin:" + re.sub(r"(?i)(https?://)[^/@]+@", r"\1", origin).removesuffix(".git").casefold()
+        else:
+            assert identity == f"path:{root_dir}"
+    assert util.repo_key(worktree / "pkg") == util.repo_key(root)
+
+
+def test_repository_lookup_asks_git_for_what_it_does_not_read(tmp_path, monkeypatch):
+    from agent_memory import util
+
+    root = _repo(tmp_path / "widget")
+    (root / ".git" / "origin.inc").write_text('[remote "origin"]\n\turl = https://example.invalid/inc.git\n')
+    _git(root, "config", "include.path", "origin.inc")
+    assert util.root_identity(root) == "origin:https://example.invalid/inc"
+
+    monkeypatch.setenv("GIT_DIR", str(root / ".git"))
+    calls = []
+    real_run = util.subprocess.run
+    monkeypatch.setattr(util.subprocess, "run", lambda *a, **k: calls.append(a) or real_run(*a, **k))
+    util.git_root(root)
+    assert calls

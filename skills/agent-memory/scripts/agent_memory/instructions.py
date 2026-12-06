@@ -10,6 +10,7 @@ the project's auto-memory folder are skipped for Claude Code the same way.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 from pathlib import Path
@@ -175,8 +176,12 @@ def loaded_rules(
     return rules
 
 
-def _words(text: str) -> set[str]:
-    return {word for word in base_tokens(text) if len(word) >= 2 and word not in _UNIT_STOP}
+# Recall checks every candidate against every loaded rule; each rule's words are
+# worked out once per process, not once per candidate (0.4 s per prompt on a
+# 130-rule profile).
+@functools.lru_cache(maxsize=4096)
+def _words(text: str) -> frozenset[str]:
+    return frozenset(word for word in base_tokens(text) if len(word) >= 2 and word not in _UNIT_STOP)
 
 
 def mirrored(statement: str, rules: Sequence[str]) -> bool:

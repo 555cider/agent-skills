@@ -76,6 +76,13 @@ BUSY_TIMEOUT_MS = 5000
 # `UserPromptSubmit` averaged 3,380ms against its own 5s hook timeout, and 16 runs
 # in six days hit that timeout — spending the full wait AND losing the injection.
 HOOK_BUSY_TIMEOUT_MS = 1000
+# Seconds the prompt hook may take, from the launcher's start, before it answers
+# `{}` and exits on its own. The host kills a hook at its timeout (15 s in the
+# shipped hook files) and discards the output, logging an error each prompt; on a
+# machine busy compiling, bash and python alone took 5-6 s to start. The gap
+# leaves room for bash's own start, which the launcher cannot time.
+# AGENT_MEMORY_HOOK_BUDGET overrides it.
+HOOK_PROMPT_BUDGET_SECONDS = 8.0
 
 DEFAULT_OPENAI_MODEL = "gpt-5.6-luna"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
