@@ -60,7 +60,10 @@ landed yet). Then:
   holds it.
 - A matching plan: read it before writing a plan of your own; continue or
   coordinate instead of filing the same work twice.
-- Nothing: proceed. The check is advice and never blocks.
+- Nothing: proceed. The check is advice and never blocks. It cannot see a
+  session that has written nothing yet or keeps its plan outside the
+  repository (plan mode, chat), so "none" right after starting is not proof
+  that no one else is on the same topic.
 
 worktree-cycle's `start` and `finish` run the same file-level check without
 plan-graph installed.
@@ -106,6 +109,11 @@ before changing assumptions. The compact Outcome, Decisions, and Acceptance
 excerpts are routing aids, not a substitute for the source documents when
 editing them.
 
+When you pick the topic yourself, `create` the plan as soon as the topic is
+fixed, before research or approval, and fill the sections afterwards: a plan
+file in the checkout is the only signal other sessions can see. If the work
+will run in a new worktree, start the worktree first and `create` inside it.
+
 ## Decide the plan action
 
 After reviewing the routed plans, choose the smallest truthful action:
@@ -114,9 +122,11 @@ After reviewing the routed plans, choose the smallest truthful action:
 - Revise it in place when the same outcome remains valid but decisions changed.
 - Create a new plan only for distinct work that should persist across sessions.
 - Add `requires` only when the new plan genuinely relies on another plan's
-  outcome. Scope or keyword similarity is never a dependency.
+  outcome. Scope or keyword similarity is never a dependency, and plans you
+  start in parallel do not require each other.
 - Split a plan too large for one session into child plans (`--parent`, below)
-  instead of growing one document.
+  instead of growing one document. Work that one session finishes and lands
+  as one change stays one plan.
 - Replace a plan when its conclusion is wrong. A replacement starts fresh and
   does not require the plan it replaces.
 - Skip persistent plan changes for a one-off task that needs no future context.
@@ -211,7 +221,8 @@ ancestor:
   its place. Without `--subtree`, `replace` refuses a plan with active children.
 
 Do not hand-edit frontmatter when a CLI operation exists. Directly edit the
-Markdown body for evidence, decisions, implementation, and acceptance details.
+Markdown body for evidence, decisions, implementation, and acceptance details,
+one section at a time with a file-edit tool; do not rewrite the whole file.
 Do not add frontmatter to a loose document to make the CLI manage it unless the
 repository adopts plan-graph for that directory; follow its own convention.
 
@@ -234,6 +245,10 @@ Before a command that can delete files, inspect its exact change set:
 Apply the same dry-run-first pattern to `drop` and `gc`. Loose plans are never
 closed or pruned by the CLI: when one is finished, update or delete it the way
 its directory's README says.
+
+Fill Completion when the work lands. Until it closes, `status` lists the plan
+under `Implemented`, not `Ready`, so no session builds it again. Close it once
+the remaining checks pass, or move what stays open into a new plan and close.
 
 - `close` refuses while Outcome, Decisions, or Completion still hold the `TBD`
   template (`unverified_completion`): fill them with what actually happened
@@ -267,7 +282,8 @@ cycles, nested stores, and closed
 plans ready for pruning, lists the plan directories it read (`dirs`) and how
 many loose documents they hold, plus the advisory checks above (staleness, scope
 overlap, near-duplicates; tune with `--stale-after N`, skip with
-`--structural-only`). Fix errors before trusting `context` or `status`.
+`--structural-only`). Fix errors before trusting `context` or `status`; an
+error in a plan another session owns is reported to it, not edited.
 
 In the final response, state only the useful handoff:
 

@@ -271,6 +271,27 @@ x
         self.assertEqual([item["id"] for item in payload["data"]["waiting"]], ["middle", "leaf"])
         self.assertEqual(payload["data"]["critical_path"], ["base", "middle", "leaf"])
 
+    def test_status_keeps_implemented_plans_out_of_ready(self) -> None:
+        # Completion written but not closed (landed, verification pending): the next
+        # session reading Ready must not implement it again.
+        self.create("built", tags=("built",))
+        self.create("todo", tags=("todo",))
+        self.fill_sections("built", "Implementation", "Completion")
+        self.fill_sections("todo", "Implementation")
+        payload, _ = self.run_cli("status")
+        self.assertEqual([item["id"] for item in payload["data"]["ready"]], ["todo"])
+        self.assertEqual([item["id"] for item in payload["data"]["implemented"]], ["built"])
+        self.assertTrue(payload["data"]["implemented"][0]["implemented"])
+        self.assertIn(
+            "Implemented (Completion is written; verify what it leaves open, then close):\n"
+            "  - built: Built\n",
+            self.run_text("status"),
+        )
+        self.assertIn("implemented: Completion is written", self.run_text("why", "built"))
+        self.assertIn("[ready, implemented]", self.run_text("tree"))
+        context, _ = self.run_cli("context", "--query", "zzz nothing")
+        self.assertEqual([item["id"] for item in context["data"]["candidates"]], ["todo"])
+
     def test_status_keeps_unexpanded_plans_out_of_ready(self) -> None:
         # Ready by dependencies but Implementation still TBD and no children: not
         # written yet, so a session reading Ready must not pick it.
@@ -906,7 +927,7 @@ class PlanTreeTests(unittest.TestCase):
         self.assertEqual(waiting["app"]["active_children"], ["app-auth", "app-ui"])
         self.assertEqual(waiting["app"]["blockers"], [])
         self.assertEqual([item["id"] for item in status["data"]["ready"]], ["app-auth"])
-        self.assertIn("app: App; children=app-auth,app-ui", self.run_text("status"))
+        self.assertIn("app: App; active children=2", self.run_text("status"))
         failed, _ = self.run_cli("close", "app", expect=1)
         self.assertEqual(failed["diagnostics"][0]["code"], "active_children")
         forced, _ = self.run_cli("close", "app", "--force", expect=1)

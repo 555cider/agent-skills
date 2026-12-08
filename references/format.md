@@ -170,6 +170,8 @@ For `A requires B`, B is read and completed before A becomes ready.
 - An active plan with no active prerequisite in its transitive closure is
   `ready`. `status` still lists it apart, under `unexpanded`, while it has no
   children and its Implementation is `TBD`: it is not written enough to start.
+  It lists one under `implemented` while its Completion is no longer `TBD`: the
+  work has landed and only verification or `close` remains.
 - An active plan with any active prerequisite is `waiting`; those active
   prerequisites are its blockers.
 - A done plan is retained only when it is in the transitive prerequisite
@@ -183,7 +185,7 @@ For `A requires B`, B is read and completed before A becomes ready.
 
 - Active children are implicit prerequisites: P is `waiting` while any plan
   below it is active (an active piece under a done child counts too), and
-  `status` lists them as `active_children` (`children=a,b` in text).
+  `status` lists them as `active_children` (`active children=N` in text).
   They are not `blockers`, which stay the active `requires` closure.
 - `requires` between siblings orders the pieces. A parent listing its own child
   in `requires` is redundant (`redundant_parent_require` warning). A child

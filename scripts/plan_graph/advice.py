@@ -15,6 +15,7 @@ from .model import (
     Diagnostic,
     Plan,
     compile_scope,
+    implemented,
     recover_command,
     repo_relative,
     scope_matches,
@@ -295,6 +296,7 @@ def explain_plan(
             "done": [c for c in children if c in plans and plans[c].status == "done"],
         },
         "unexpanded": unexpanded(plan, bool(children)),
+        "implemented": implemented(plan),
         "dependents": {
             "active": sorted(d for d in dependents if plans[d].status == "active"),
             "done": sorted(d for d in dependents if plans[d].status == "done"),
