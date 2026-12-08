@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
 
-from .model import Plan, recover_command, scope_matches, unexpanded
+from .model import Plan, implemented, recover_command, scope_matches, unexpanded
 from .store import (
     active_children,
     ancestors,
@@ -93,8 +93,12 @@ def is_unexpanded(plans: dict[str, Plan], plan_id: str) -> bool:
 
 
 def startable(plans: dict[str, Plan], plan_id: str) -> bool:
-    """Ready by dependencies and written enough to implement (not unexpanded)."""
-    return readiness(plans, plan_id) == "ready" and not is_unexpanded(plans, plan_id)
+    """Ready by dependencies, written enough to implement, and not already implemented."""
+    return (
+        readiness(plans, plan_id) == "ready"
+        and not is_unexpanded(plans, plan_id)
+        and not implemented(plans[plan_id])
+    )
 
 
 def _excerpt(value: str, limit: int = 1200) -> str:
@@ -172,6 +176,7 @@ def _plan_item(
         "blockers": blockers(plans, plan_id),
         "active_children": active_children(plans, plan_id),
         "unexpanded": is_unexpanded(plans, plan_id),
+        "implemented": implemented(plan),
         "parent": plan.parent,
         "requires": list(plan.requires),
         "replaces": list(plan.replaces),
@@ -467,7 +472,18 @@ def build_status(root: Path, plans: dict[str, Plan]) -> dict[str, object]:
     # Ready by dependencies but never written (no children, Implementation TBD) is not
     # startable: it needs expanding first, so it gets its own group.
     unexpanded_ready = [plan_id for plan_id in dependency_ready if is_unexpanded(plans, plan_id)]
-    ready = [plan_id for plan_id in dependency_ready if plan_id not in unexpanded_ready]
+    # Completion already written: the work landed and only verification or close remains,
+    # so it must not read as startable to the next session.
+    implemented_ready = [
+        plan_id
+        for plan_id in dependency_ready
+        if plan_id not in unexpanded_ready and implemented(plans[plan_id])
+    ]
+    ready = [
+        plan_id
+        for plan_id in dependency_ready
+        if plan_id not in unexpanded_ready and plan_id not in implemented_ready
+    ]
     waiting = [plan_id for plan_id in ordered if readiness(plans, plan_id) == "waiting"]
     retained = retained_closure(plans)
     retained_done = [
@@ -479,6 +495,10 @@ def build_status(root: Path, plans: dict[str, Plan]) -> dict[str, object]:
         "ready": [
             _plan_item(root, plans, plan_id, role="ready", include_sections=False)
             for plan_id in ready
+        ],
+        "implemented": [
+            _plan_item(root, plans, plan_id, role="implemented", include_sections=False)
+            for plan_id in implemented_ready
         ],
         "unexpanded": [
             _plan_item(root, plans, plan_id, role="unexpanded", include_sections=False)
@@ -533,6 +553,7 @@ def build_tree(plans: dict[str, Plan], top: str | None = None) -> dict[str, obje
                 "kind": plan.kind,
                 "readiness": readiness(plans, plan_id),
                 "unexpanded": unexpanded(plan, bool(kids)),
+                "implemented": implemented(plan),
                 "depth": depth,
                 "parent": plan.parent,
                 "children": kids,

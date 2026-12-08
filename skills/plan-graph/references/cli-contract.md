@@ -15,8 +15,8 @@ Without `--root`, the CLI uses `git rev-parse --show-toplevel`.
 |---|---|
 | `context [--plan ID] [--path PATH] [--query TEXT] [--worktree] [--no-other-worktrees]` | Select context and produce a decision pack, plus the other worktrees touching the routed paths. No selectors means this worktree's changes: uncommitted, and committed since its base. Explicit selectors include those changes only with `--worktree`. `--no-other-worktrees` skips reading other worktrees; the default selection then holds only uncommitted paths. A relative `--path` is read from the working directory when that is inside the root, else from the root; a directory (existing, or written with a trailing `/`) selects every scope that reaches into it. |
 | `overlap [--path PATH]` | Other worktrees of the repository that changed, or plan to change, the given paths (default: this worktree's changes since its base). Reads their ignored plan directories too. Never fails on another worktree's state. |
-| `status` | List ready, unexpanded (ready by dependencies but no children and Implementation `TBD`; not startable), waiting, retained-done plans, `requires` edges, and the longest active chain. A parent waiting on active children shows `children=a,b`. |
-| `tree [ID]` | Plans as a parent/child tree from the roots (plans without `parent`), siblings in `requires` order, each with title, status or readiness, and an `unexpanded` mark. `ID` shows only that subtree. Plans whose parent is missing or on a parent cycle follow under a `Detached` heading. |
+| `status` | List ready, implemented (ready by dependencies, Completion written, not closed; not startable), unexpanded (ready by dependencies but no children and Implementation `TBD`; not startable), waiting, retained-done plans, `requires` edges, and the longest active chain. Text output shows a waiting parent's active child count (`active children=N`) and at most four blockers (`+N more`); JSON keeps the full lists. |
+| `tree [ID]` | Plans as a parent/child tree from the roots (plans without `parent`), siblings in `requires` order, each with title, status or readiness, and `unexpanded` and `implemented` marks. `ID` shows only that subtree. Plans whose parent is missing or on a parent cycle follow under a `Detached` heading. |
 | `why ID` | Aggregate every signal about one plan: readiness, blockers, parent and ancestors, children, dependents, staleness, overlaps, lineage, prunability, unfilled sections. |
 | `doctor [--stale-after N] [--structural-only]` | Return all format, graph, safety, nested-store, legacy-store, and pruning diagnostics plus advisory warnings. `--stale-after` sets the stale commit threshold (default 5); `--structural-only` skips git/filesystem-backed advisory checks. |
 
@@ -93,8 +93,9 @@ These six top-level keys are stable across commands.
   `overlapping`, `read_order` (ancestors first, pieces last), `decision_pack`,
   fallback `candidates`, and `near_misses` (query-only sub-threshold matches, at
   most three). Pack, status, and candidate items carry `parent` (null when
-  top-level), `active_children` (active plans anywhere below it), and
-  `unexpanded`. Fallback `candidates` prefer ready, expanded plans. An
+  top-level), `active_children` (active plans anywhere below it),
+  `unexpanded`, and `implemented`. Fallback `candidates` prefer ready,
+  expanded, not yet implemented plans. An
   ancestor's pack role is `ancestor`, a piece's `piece`; only direct children
   of a selected plan carry section excerpts, deeper pieces omit them. Every
   direct child is listed; deeper pieces stop at 30 (parent-first) and
@@ -113,18 +114,19 @@ These six top-level keys are stable across commands.
   "changed", "area"}`.
 - `doctor.data` contains `counts` (`plans`, `active`, `done`, `loose`) and
   `dirs`, the plan directories read.
-- `status.data` contains `ready` (expanded only), `unexpanded` (ready by
+- `status.data` contains `ready` (expanded, not implemented), `implemented`
+  (ready by dependencies with Completion written), `unexpanded` (ready by
   dependencies but unexpanded), `waiting`, `retained_done`, `critical_path`
   (a parent counts its children as prerequisites), and `edges` (`{"from", "to",
   "kind": "requires"}`).
 - `why.data` contains `plan` (its summary includes `parent`), `readiness`,
   `blockers`, `parent`, `ancestors` (root first), `children`
-  (`active`/`done`), `unexpanded`, `dependents` (`active`/`done`), `staleness`,
+  (`active`/`done`), `unexpanded`, `implemented`, `dependents` (`active`/`done`), `staleness`,
   `overlaps`, `lineage`, `prunable`, and `unfilled_sections`.
 - `tree.data` contains `top` (the `ID` argument or null), `ancestors` of `top`
   (root first), `counts` (`plans`, `unexpanded`, `detached`), and `nodes`, a flat
   list in display order: `{"id", "title", "status", "kind", "readiness",
-  "unexpanded", "depth", "parent", "children"}` plus `detached`
+  "unexpanded", "implemented", "depth", "parent", "children"}` plus `detached`
   (`missing_parent` or `parent_cycle`) on the first node of a detached branch.
 - Mutations deleting files add `data.recovery_directory` after saving their exact
   pre-mutation bytes. Text output prints the same location. Dry-run creates no copy.

@@ -304,6 +304,7 @@ def _print_context(data: dict[str, object]) -> None:
         print("\nNo plan matched; active candidates:")
         for item in candidates:
             state = str(item["readiness"]) + (", unexpanded" if item.get("unexpanded") else "")
+            state += ", implemented" if item.get("implemented") else ""
             print(f"  - {item['id']} ({state}): {item['title']}")
     elif not selected:
         print("\nNo active plans matched.")
@@ -374,6 +375,8 @@ def _print_why(data: dict[str, object]) -> None:
             print(f"  {kind} children: " + ", ".join(children[kind]))
     if data.get("unexpanded"):
         print("  unexpanded: no children and Implementation is TBD")
+    if data.get("implemented"):
+        print(f"  implemented: {IMPLEMENTED_HINT}")
     dependents = data.get("dependents", {})
     for kind in ("active", "done"):
         if dependents.get(kind):
@@ -394,29 +397,38 @@ def _print_why(data: dict[str, object]) -> None:
 
 
 UNEXPANDED_HINT = "write Implementation or add children before starting"
+IMPLEMENTED_HINT = "Completion is written; verify what it leaves open, then close"
+STATUS_LIST_LIMIT = 4
+
+
+def _short_list(ids: list[str]) -> str:
+    if len(ids) <= STATUS_LIST_LIMIT:
+        return ",".join(ids)
+    return ",".join(ids[:STATUS_LIST_LIMIT]) + f",+{len(ids) - STATUS_LIST_LIMIT} more"
 
 
 def _print_status(data: dict[str, object]) -> None:
     print("Plan Status")
     groups = (
         ("ready", "Ready"),
+        ("implemented", "Implemented"),
         ("unexpanded", "Unexpanded"),
         ("waiting", "Waiting"),
         ("retained_done", "Retained done"),
     )
     for key, label in groups:
         items = data.get(key, [])
-        if key == "unexpanded":
+        if key in ("unexpanded", "implemented"):
             if not items:
                 continue
-            label += f" ({UNEXPANDED_HINT})"
+            label += f" ({UNEXPANDED_HINT if key == 'unexpanded' else IMPLEMENTED_HINT})"
         print(f"\n{label}:")
         if not items:
             print("  none")
         for item in items:
-            suffix = f"; blockers={','.join(item['blockers'])}" if item.get("blockers") else ""
+            suffix = f"; blockers={_short_list(item['blockers'])}" if item.get("blockers") else ""
             if item.get("active_children"):
-                suffix += f"; children={','.join(item['active_children'])}"
+                suffix += f"; active children={len(item['active_children'])}"
             if key == "waiting" and item.get("unexpanded"):
                 suffix += "; unexpanded"
             if item.get("kind") == "loose":
@@ -446,6 +458,8 @@ def _print_tree(data: dict[str, object]) -> None:
         marks = [state]
         if node.get("unexpanded"):
             marks.append("unexpanded")
+        if node.get("implemented"):
+            marks.append("implemented")
         if node.get("detached"):
             marks.append(f"{node['detached']}: {node.get('parent')}")
         indent = "  " * (int(node["depth"]) + 1)

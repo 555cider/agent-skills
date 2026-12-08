@@ -629,6 +629,17 @@ def unexpanded(plan: Plan, has_children: bool) -> bool:
     )
 
 
+def implemented(plan: Plan) -> bool:
+    """An active CLI plan whose Completion is written: built, awaiting verification or close."""
+    completion = plan.sections.get("Completion", "").strip()
+    return (
+        not plan.is_loose
+        and plan.status == "active"
+        and bool(completion)
+        and completion != TBD_MARKER
+    )
+
+
 def replace_title(plan: Plan, title: str) -> Plan:
     matches = heading_matches(H1_RE, plan.body)
     match = matches[0] if matches else None
