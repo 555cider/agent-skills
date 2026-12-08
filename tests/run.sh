@@ -225,7 +225,12 @@ for index, (key, fixtures) in enumerate(groups.items()):
     advisories = advisories_doc["advisories"]
     bad_cells = [c for c in coverage.get("matrix", []) if c.get("status") != "checked"]
     if bad_cells:
-        errors.append(f"{names}: unverified coverage cells {bad_cells!r}")
+        # The whole cell is long enough to be cut off in the log; name the cause first.
+        brief = [{k: c.get(k) for k in ("route", "theme", "status", "error", "reason", "rulesSkipped") if c.get(k) is not None}
+                 | {probe: c[probe] for probe in ("hoverProbe", "keyboardProbe", "reducedMotionProbe", "escapeProbe", "stateSetup")
+                    if isinstance(c.get(probe), dict) and c[probe].get("status") not in ("checked", "not-applicable", "not-configured")}
+                 for c in bad_cells]
+        errors.append(f"{names}: unverified coverage cells {brief!r}")
     for cell in coverage.get("matrix", []):
         reports = cell.get("ruleCoverage") or []
         if [report.get("scroll") for report in reports] != config["scrollPositions"]:

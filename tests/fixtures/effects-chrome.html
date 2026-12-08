@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Effects and chrome colour</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #1f2328; background: #fff; }
+  header { padding: 12px 24px; border-bottom: 1px solid #c7d2fe; }
+  footer { padding: 12px 24px; border-top: 1px solid #d4d4d4; }
+  main { padding: 24px; }
+  h2 { font-size: 18px; margin: 24px 0 8px; }
+  button { font: inherit; min-height: 40px; padding: 8px 16px; border: 1px solid #d4d4d4; border-radius: 6px; background: #fff; color: #1f2328; }
+  .row { display: flex; gap: 16px; align-items: flex-start; }
+  .card { width: 220px; padding: 16px; border-radius: 8px; background: #fff; }
+
+  /* decorativeShadow */
+  #glow-cta { background: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 0 16px rgba(37, 99, 235, .6); }
+  #elevated-cta { background: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+  #sticker { width: 220px; padding: 16px; border: 2px solid #111; background: #fff; box-shadow: 6px 6px 0 #111; }
+  #soft-card { box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+  .halo-card { border: 1px solid #e5e7eb; box-shadow: 0 8px 40px rgba(0, 0, 0, .12); }
+  .plain-card { border: 1px solid #e5e7eb; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+  #focus-field { width: 240px; min-height: 40px; padding: 8px; border: 1px solid #8c959f; border-radius: 6px; font: inherit; }
+  #focus-field:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .35), 0 0 14px rgba(37, 99, 235, .6); }
+
+  /* motionAtRest */
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+  @keyframes rise { from { transform: translateY(6px); } to { transform: none; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes fade { from { opacity: .9; } to { opacity: 1; } }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #16a34a; }
+  #live-dot { animation: pulse 1.5s ease-in-out infinite; }
+  #bouncy-note { display: inline-block; animation: rise 60s cubic-bezier(.34, 1.56, .64, 1) both; }
+  #calm-note { display: inline-block; animation: fade 60s ease-out both; }
+  #loading-spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid #d4d4d4; border-top-color: #525252; border-radius: 50%; animation: spin 1s linear infinite; }
+
+  /* transitionScope */
+  #t-all { transition: all .2s ease; }
+  #t-slow { transition: background-color 450ms ease; }
+  #t-ok { transition: transform 150ms ease-out, opacity 150ms ease-out; }
+  #t-drawer { width: 240px; height: 60px; padding: 8px; background: #f5f5f5; transition: width 200ms ease; }
+
+  /* tintedChrome */
+  .panel { width: 600px; height: 220px; padding: 16px; margin-bottom: 16px; border-radius: 8px; }
+  #tinted-panel { background: #eef2ff; }
+  #cream-panel { background: #fbf8f3; }
+  #neutral-panel { background: #f5f5f5; border: 1px solid #d4d4d4; }
+  [role=toolbar] { display: flex; gap: 8px; margin-bottom: 12px; }
+  .primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .tinted-secondary { background: #dbeafe; border-color: #93c5fd; color: #1e3a8a; }
+  .pass { background: #dcfce7; color: #14532d; }
+  .fail { background: #fee2e2; color: #7f1d1d; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header id="tinted-header">Effects and chrome colour</header>
+<main>
+  <h2>Shadows</h2>
+  <div class="row">
+    <button id="glow-cta" type="button">Glowing action</button>
+    <button id="elevated-cta" type="button">Elevated action</button>
+  </div>
+  <div class="row" style="margin-top: 16px">
+    <div id="sticker">Sticker card</div>
+    <div class="card" id="soft-card">Soft card</div>
+  </div>
+  <div class="row" id="halo-row" style="margin-top: 16px">
+    <div class="card halo-card">Halo one</div>
+    <div class="card halo-card">Halo two</div>
+    <div class="card halo-card">Halo three</div>
+  </div>
+  <div class="row" id="plain-row" style="margin-top: 16px">
+    <div class="card plain-card">Plain one</div>
+    <div class="card plain-card">Plain two</div>
+    <div class="card plain-card">Plain three</div>
+  </div>
+  <p><label for="focus-field">Search</label><br><input id="focus-field" type="text" autofocus></p>
+
+  <h2>Motion</h2>
+  <p><span class="dot" id="live-dot"></span> Live</p>
+  <p><span id="bouncy-note">Saved to the list</span> <span id="calm-note">Synced a moment ago</span></p>
+  <div id="loading-region" aria-busy="true"><span id="loading-spinner"></span> Loading rows</div>
+
+  <h2>Transitions</h2>
+  <div class="row">
+    <button id="t-all" type="button">All props</button>
+    <button id="t-slow" type="button">Slow fill</button>
+    <button id="t-ok" type="button">Quick press</button>
+  </div>
+  <aside id="t-drawer" aria-label="Drawer">Drawer</aside>
+
+  <h2>Chrome colour</h2>
+  <section class="panel" id="tinted-panel" aria-label="Tinted panel">Tinted panel</section>
+  <section class="panel" id="cream-panel" aria-label="Cream panel">Cream panel</section>
+  <section class="panel" id="neutral-panel" aria-label="Neutral panel">Neutral panel</section>
+
+  <div role="toolbar" id="tinted-toolbar" aria-label="Tinted toolbar">
+    <button class="primary" type="button">Save</button>
+    <button class="tinted-secondary" id="tinted-export" type="button">Export</button>
+    <button type="button">Cancel</button>
+  </div>
+  <div role="toolbar" id="neutral-toolbar" aria-label="Neutral toolbar">
+    <button class="primary" type="button">Publish</button>
+    <button type="button">Preview</button>
+    <button type="button">Discard</button>
+  </div>
+  <div role="toolbar" id="filter-toolbar" aria-label="Filters">
+    <button class="pass" type="button">Passing</button>
+    <button class="fail" type="button">Failing</button>
+  </div>
+  <p>Build 41 <span class="badge pass">Passing</span> · Build 42 <span class="badge fail">Failing</span></p>
+</main>
+<footer id="neutral-footer">Footer</footer>
+</body>
+</html>

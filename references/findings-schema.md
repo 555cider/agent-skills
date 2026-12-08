@@ -157,7 +157,7 @@ Leave the pending cell unverified when the mutation cannot be held deterministic
 }
 ```
 
-The first scroll position runs all rules. Later positions run only `phase: viewport` rules, currently the scroll-dependent sticky/occlusion checks. `rulesExpected` is the applicable rule manifest for that invocation. Every report must provide array-valued `rulesExpected`, `rulesRun`, and `rulesSkipped`; the expected manifest must be non-empty. The runner validates every invocation independently before aggregating it into a cell, so a rule reported at the top cannot mask its omission from a later viewport report. Whitelist and baseline suppression happen before per-rule and advisory caps.
+The first scroll position runs all rules. Later positions run only `phase: viewport` rules, currently the scroll-dependent sticky/occlusion checks. `rulesExpected` is the applicable rule manifest for that invocation. Every report must provide array-valued `rulesExpected`, `rulesRun`, and `rulesSkipped`; the expected manifest must be non-empty. The runner validates every invocation independently before aggregating it into a cell, so a rule reported at the top cannot mask its omission from a later viewport report. Whitelist and baseline suppression happen before per-rule and advisory caps. `maxPolish` keeps optional advisories round-robin by rule, rarest rule first, so when more rules fire than the cap holds, the rules repeating most lose their tail and each rule with a single signal keeps it; the rest are counted in `suppressed.advisoryCap` and `byRule`.
 
 ## Signal shape
 
@@ -243,7 +243,9 @@ Unless `--no-screenshots` is passed, each cell writes `screens/<route>_<viewport
     "stateSetup": { "status": "not-configured", "actions": 0, "assertions": 0 },
     "keyboardProbe": { "status": "checked", "expected": 8, "visited": 8, "maxSteps": 120 },
     "hoverProbe": { "status": "not-applicable", "expected": 0, "checked": 0, "missing": 0 },
+    "reducedMotionProbe": { "status": "checked", "running": 2, "reported": 1 },
     "escapeProbe": { "status": "checked", "dialogs": 1, "modalSelector": "div#confirm", "probed": 1, "closed": 1 },
+    "scriptErrors": { "status": "checked", "uncaught": 0, "reported": 0 },
     "rulesExpected": ["effectiveContrast", "stickyOverlapContent"],
     "rulesRun": ["effectiveContrast", "stickyOverlapContent"],
     "ruleCoverage": [{
@@ -260,7 +262,7 @@ Unless `--no-screenshots` is passed, each cell writes `screens/<route>_<viewport
     "suppressed": { "whitelist": 0, "baseline": 0, "perRuleCap": 0, "advisoryCap": 0, "byRule": {} },
     "counts": { "Fail": 0, "Risk": 0, "Polish": 0 },
     "advisoryTotals": { "required": 0, "optional": 0 },
-    "timings": { "navigationMs": 800, "stateSetupMs": 0, "detectMs": 80, "keyboardMs": 300, "pointerMs": 0, "escapeMs": 10, "screenshotMs": 20, "totalMs": 1250 },
+    "timings": { "navigationMs": 800, "stateSetupMs": 0, "detectMs": 80, "keyboardMs": 300, "pointerMs": 0, "motionMs": 90, "escapeMs": 10, "screenshotMs": 20, "totalMs": 1250 },
     "status": "checked"
   }],
   "totals": { "Fail": 0, "Risk": 0, "Polish": 0 },
@@ -275,6 +277,8 @@ Cells are sorted by configuration index even when workers run concurrently. Fres
 `ruleCoverage[]` preserves the manifest proof for each `window.__uiAudit()` invocation in configured scroll order. Each entry records `scroll`, `phase`, `rulesExpected`, `rulesRun`, `rulesMissing`, `rulesSkipped`, and `checked | error`; error entries also include `error`. Missing/non-array manifest fields, an empty expected manifest, skipped rules, or expected rules absent from that report's run list are errors. The cell-level `rulesExpected`, `rulesRun`, `rulesMissing`, and `rulesSkipped` fields remain aggregate compatibility evidence, not the completeness decision. Any error entry makes the cell an error even when the cell-level unions look complete.
 
 `escapeProbe` records the trusted-Escape contract for the topmost modal in the cell: `checked` with `closed: 1` when the dialog dismissed, `checked` with `closed: 0` alongside a `modalEscapeUnhandled` Fail when it did not, and `not-applicable` when no modal was open or the dialog carried a non-empty `data-ui-audit-escape-exempt` reason. The probe is destructive — it closes dialogs — so the runner fires it last in the cell and reads no further evidence from the DOM afterwards. Any other status makes the cell an error.
+
+`hoverProbe` covers `missingHoverFeedback` and the hover-state rules (`hoverLayoutShift`, `hoverStateContrast`, `iconButtonNoTooltip`, `tooltipVerbose`); it adds `tooltipWait` when the per-target tooltip wait was shortened after three icon buttons showed none, and `covered`/`coveredTargets` (first five, with the covering element) for controls skipped because another layer covered every reachable point; half or more covered makes it `incomplete`. `tooltipUnchecked` counts icon buttons left unchecked after the cell's 15s tooltip budget, which also makes it `incomplete`. `reducedMotionProbe` counts long or endless animations still running under emulated `prefers-reduced-motion: reduce` (`running`) and how many elements were reported (`reported`); it runs in every `adaptation: none` cell, after screenshots and before Escape, waits up to 1s after restoring the preference for entry animations it restarted, and an error status makes the cell an error. `scriptErrors` counts uncaught exceptions and promise rejections from load to the end of the cell (`uncaught`) and the distinct messages reported as `scriptError` (`reported`). These runner rules are not part of `rulesExpected`/`rulesRun`; their probe objects are the coverage proof.
 
 `interceptions` remains the schema-v2 aggregate match count for existing consumers. New consumers should use `stateMock.rules[]` to prove each declared rule. Each rule object retains `pattern`, normalized `method`, `minMatches`, observed `matches`, held-request count, and `checked | not-forced` status.
 

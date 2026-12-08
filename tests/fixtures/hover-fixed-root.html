@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hover probe in a full-screen app shell</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{overflow:hidden;background:#fff;color:#17202a;font:16px/1.5 system-ui,sans-serif}
+  #app{position:fixed;inset:0;padding:32px}
+  .row{display:flex;align-items:center;gap:12px;margin:0 0 24px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 14px;border:1px solid #5b6570;border-radius:6px;background:#fff;color:#17202a;font:inherit;cursor:pointer}
+  .btn:hover{background:#eceff2}
+  .badge{display:inline-block;height:12px;width:12px;border-radius:6px;background:#5b6570}
+  @media (prefers-reduced-motion: no-preference){
+    #live-badge{animation:breathe 900ms ease-in-out infinite alternate}
+  }
+  @keyframes breathe{from{width:12px}to{width:28px}}
+</style></head>
+<body>
+<div id="app">
+  <h1>Project</h1>
+  <div class="row" id="text-row">
+    <button class="btn" id="save-text" type="button">Save</button>
+    <button class="btn" id="share-text" type="button">Share</button>
+  </div>
+  <div class="row" id="pulse-row">
+    <span class="badge" id="live-badge" aria-hidden="true"></span>
+    <button class="btn" id="after-pulse" type="button">Sync now</button>
+  </div>
+</div>
+</body></html>

@@ -102,8 +102,8 @@
       "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
       "theme": "light",
       "mustHit": [],
-      "mustNotHit": ["multiRowTabs", "placeholderAsOnlyLabel", "singleRadioInGroup", "toggleInsideSubmitForm", "orphanedFieldError", "stackedDialogs", "modalEscapeUnhandled", "skipLinkMissing", "imageMissingAlt", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "popupExceedsViewport", "navCurrentUnmarked"],
-      "mustNotAdvise": ["desktopHiddenNav", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "emptyDataCell", "numericColumnAlignment", "unlinkedContactInfo"],
+      "mustNotHit": ["multiRowTabs", "placeholderAsOnlyLabel", "singleRadioInGroup", "toggleInsideSubmitForm", "orphanedFieldError", "stackedDialogs", "modalEscapeUnhandled", "skipLinkMissing", "imageMissingAlt", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "popupExceedsViewport", "navCurrentUnmarked", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
+      "mustNotAdvise": ["desktopHiddenNav", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "emptyDataCell", "numericColumnAlignment", "unlinkedContactInfo", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
       "note": "Precision gate: the same widgets built to contract must produce no widget-contract signal at all. A <main> landmark is the bypass mechanism skipLinkMissing looks for."
     },
     {
@@ -305,8 +305,65 @@
       "viewport": { "width": 1280, "height": 800, "isMobile": false, "dpr": 1 },
       "theme": "light",
       "mustHit": [],
-      "mustNotAdvise": ["missingHoverFeedback"],
-      "note": "Background, underline, child-icon, and tooltip hover treatments all count as visible feedback."
+      "mustNotAdvise": ["missingHoverFeedback", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast"],
+      "note": "Background, underline, child-icon, and tooltip hover treatments all count as visible feedback; a child icon that moves does not move the hovered box.",
+      "mustNotHit": ["hoverStateContrast", "reducedMotionIgnored", "scriptError"]
+    },
+    {
+      "file": "hover-fixed-root.html",
+      "viewport": { "width": 1280, "height": 800, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustHit": [],
+      "mustNotHit": [],
+      "mustNotAdvise": [
+        { "rule": "iconButtonNoTooltip", "matches": "save-text", "note": "body overflow:hidden above a fixed app root does not hide button text" },
+        { "rule": "iconButtonNoTooltip", "matches": "share-text" },
+        { "rule": "hoverLayoutShift", "matches": "after-pulse", "note": "a neighbour's own animation moves the control, not the hover" },
+        { "rule": "missingHoverFeedback" }
+      ]
+    },
+    {
+      "file": "hover-motion.html",
+      "viewport": { "width": 1280, "height": 800, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustHit": [
+        { "rule": "hoverStateContrast", "matches": "fade-link", "severity": "Fail", "confidence": "auto-measured", "note": "Link fades to 1.85:1 on hover" },
+        { "rule": "hoverStateContrast", "matches": "row-edit", "severity": "Fail", "note": "The hovered row's 0.4s background transition is finished before reading: dark text on a dark row" },
+        { "rule": "reducedMotionIgnored", "matches": "spin-forever", "severity": "Risk", "confidence": "auto-measured", "note": "Infinite spin keeps running under reduced motion" },
+        { "rule": "scriptError", "matches": "fixture boom", "severity": "Risk", "note": "Uncaught exception, reported once although thrown twice" },
+        { "rule": "scriptError", "matches": "fixture rejection", "severity": "Risk", "note": "Unhandled promise rejection" }
+      ],
+      "mustNotHit": [
+        { "rule": "hoverStateContrast", "matches": "dark-link" },
+        { "rule": "reducedMotionIgnored", "matches": "pulse-reduced" },
+        { "rule": "reducedMotionIgnored", "matches": "busy-spinner" },
+        { "rule": "scriptError", "matches": "Unexpected end of JSON" }
+      ],
+      "mustAdvise": [
+        { "rule": "hoverLayoutShift", "matches": "grow-hover", "severity": "Polish", "note": "Padding grows on hover and pushes the row" },
+        { "rule": "hoverLayoutShift", "matches": "lift-hover", "severity": "Polish", "note": "translateY lift on hover" },
+        { "rule": "hoverLayoutShift", "matches": "weight-hover", "severity": "Polish", "note": "Bold on hover widens the button" },
+        { "rule": "iconButtonNoTooltip", "matches": "icon-no-tip", "severity": "Polish" },
+        { "rule": "iconButtonNoTooltip", "matches": "icon-sr-only", "severity": "Polish", "note": "sr-only text is not a visible label" },
+        { "rule": "tooltipVerbose", "matches": "icon-wordy-tip", "severity": "Polish", "note": "Three sentences of explanation in an icon button's title" },
+        { "rule": "tooltipVerbose", "matches": "icon-ko-tip", "severity": "Polish", "note": "39 Hangul-dominant characters, over 30" },
+        { "rule": "tooltipVerbose", "matches": "text-wordy-title", "severity": "Polish", "note": "A labelled button's title is read without waiting: two sentences" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "tooltipVerbose", "matches": "icon-delayed-tip" },
+        { "rule": "tooltipVerbose", "matches": "icon-title" },
+        { "rule": "tooltipVerbose", "matches": "icon-hover-card", "note": "A hover card carries an explanation on purpose" },
+        { "rule": "tooltipVerbose", "matches": "text-list-title", "note": "A name plus a shortcut line is a list, not sentences" },
+        { "rule": "hoverLayoutShift", "matches": "\"selector\": \"#color-hover\", \"message\"", "note": "Top-level selector only; a growing sibling re-centres this one in the row" },
+        { "rule": "hoverLayoutShift", "matches": "\"selector\": \"#exempt-lift\", \"message\"", "note": "Top-level selector only; a growing sibling re-centres this one in the row" },
+        { "rule": "iconButtonNoTooltip", "matches": "icon-title" },
+        { "rule": "iconButtonNoTooltip", "matches": "icon-delayed-tip" },
+        { "rule": "iconButtonNoTooltip", "matches": "icon-exempt" },
+        { "rule": "iconButtonNoTooltip", "matches": "icon-hover-card", "note": "A hover card portalled to the body names the control" },
+        { "rule": "iconButtonNoTooltip", "matches": "covered-btn", "note": "A covered control is skipped, not hovered through its cover" },
+        { "rule": "hoverLayoutShift", "matches": "covered-btn" },
+        { "rule": "missingHoverFeedback" }
+      ]
     },
     {
       "file": "target-size.html",
@@ -373,9 +430,11 @@
       "file": "realistic-clean.html",
       "viewport": { "width": 1280, "height": 800, "isMobile": false, "dpr": 1 },
       "theme": "light",
-      "mustAdvise": [{ "rule": "loneNarrowElement", "matches": "Sort", "review": "optional" }],
-      "mustNotAdvise": ["selectedStateAmbiguity", "excessiveButtonsInRow", "unlinkedContactInfo", "emptyDataCell", "numericColumnAlignment", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll"],
-      "mustNotHit": ["skipLinkMissing", "imageMissingAlt", "navCurrentUnmarked", "popupExceedsViewport", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView"],
+      "mustAdvise": [
+        { "rule": "loneNarrowElement", "matches": "Sort", "review": "optional" }
+      ],
+      "mustNotAdvise": ["selectedStateAmbiguity", "excessiveButtonsInRow", "unlinkedContactInfo", "emptyDataCell", "numericColumnAlignment", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
+      "mustNotHit": ["skipLinkMissing", "imageMissingAlt", "navCurrentUnmarked", "popupExceedsViewport", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
       "note": "Anonymized regression for CTA pairs, text descendants, skip links, and valid status tabs."
     },
     {
@@ -556,6 +615,122 @@
       ]
     },
     {
+      "file": "edge-alignment.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustAdvise": [
+        { "rule": "edgeNearMiss", "matches": "#bad-label-email", "severity": "Polish", "confidence": "auto-measured", "review": "optional", "note": "form label 2px right of the column its peers and fields share" },
+        { "rule": "edgeNearMiss", "matches": "#bad-card-mid", "review": "optional", "note": "middle card of a top-aligned row starts 3px lower" },
+        { "rule": "edgeNearMiss", "matches": "#bad-tool-c", "review": "optional", "note": "toolbar button 1px above the shared bottom line" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "edgeNearMiss", "matches": "ok-", "note": "aligned column, indented list, centred group, top-aligned boxes of different heights, lone 2px pair" }
+      ]
+    },
+    {
+      "file": "region-layout.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustHit": [
+        { "rule": "clippedPopup", "matches": "#cp-menu", "severity": "Risk", "confidence": "auto-measured", "note": "menu cut by its overflow:hidden container" }
+      ],
+      "mustNotHit": [
+        { "rule": "clippedPopup", "matches": "#cp-visible-menu", "note": "same menu in an overflow:visible container" },
+        { "rule": "clippedPopup", "matches": "#cp-scroll-list", "note": "listbox owned by a scroller: reachable by scrolling" },
+        { "rule": "clippedPopup", "matches": "#cp-fixed-tip", "note": "fixed tooltip with no transform/filter/contain ancestor escapes the clip" }
+      ],
+      "mustAdvise": [
+        { "rule": "nestedCards", "matches": "#nc-inner", "review": "optional", "note": "bordered box inside a bordered card" },
+        { "rule": "nestedRadiusMismatch", "matches": "#nr-inner", "review": "optional", "note": "12px inner radius 7px inside a 12px frame" },
+        { "rule": "headingRhythm", "matches": "#hr-bad-1", "review": "optional", "note": "4px above, 24px below" },
+        { "rule": "headingRhythm", "matches": "#hr-bad-2", "review": "optional", "note": "role=heading panel title, 4px above, 24px below" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "nestedCards", "matches": "#nc-fill", "note": "fill-only tile inside a card" },
+        { "rule": "nestedCards", "matches": "#nc-field", "note": "field box around a select inside a card" },
+        { "rule": "nestedCards", "matches": "#nc-chip", "note": "pill label inside a card" },
+        { "rule": "nestedRadiusMismatch", "matches": "#nr-ok-inner", "note": "inner radius = outer radius - inset" },
+        { "rule": "headingRhythm", "matches": "#hr-ok", "note": "32px above, 8px below" }
+      ]
+    },
+    {
+      "file": "effects-chrome.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustAdvise": [
+        { "rule": "decorativeShadow", "matches": "#glow-cta", "review": "optional", "note": "blue 16px glow around a resting button" },
+        { "rule": "decorativeShadow", "matches": "#sticker", "review": "optional", "note": "6px hard offset shadow with no blur" },
+        { "rule": "decorativeShadow", "matches": "thin-border-wide-shadow", "note": "three cards each with a hairline border and a 40px halo" },
+        { "rule": "motionAtRest", "matches": "#live-dot", "review": "optional", "note": "infinite pulse outside any loading region" },
+        { "rule": "motionAtRest", "matches": "#bouncy-note", "note": "cubic-bezier with y2 = 1.56 overshoots" },
+        { "rule": "transitionScope", "matches": "#t-all", "note": "transition: all" },
+        { "rule": "transitionScope", "matches": "#t-slow", "note": "450ms on a button" },
+        { "rule": "transitionScope", "matches": "#t-drawer", "note": "width transition on a drawer" },
+        { "rule": "tintedChrome", "matches": "#tinted-panel", "review": "optional", "note": "indigo-50 panel background" },
+        { "rule": "tintedChrome", "matches": "#cream-panel", "note": "cream panel, chroma 8 but warm and light" },
+        { "rule": "tintedChrome", "matches": "#tinted-header", "note": "indigo hairline under the header" },
+        { "rule": "tintedChrome", "matches": "#tinted-export", "note": "light-blue secondary next to the blue primary" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "decorativeShadow", "matches": "#elevated-cta", "note": "neutral low-alpha elevation" },
+        { "rule": "decorativeShadow", "matches": "#soft-card", "note": "soft neutral card shadow" },
+        { "rule": "decorativeShadow", "matches": "#plain-row", "note": "hairline border with a tight shadow" },
+        { "rule": "decorativeShadow", "matches": "#focus-field", "note": "glow ring on the focused (autofocus) field is a focus indicator" },
+        { "rule": "motionAtRest", "matches": "#calm-note", "note": "finite ease-out entrance" },
+        { "rule": "motionAtRest", "matches": "#loading-spinner", "note": "infinite spinner inside aria-busy" },
+        { "rule": "transitionScope", "matches": "#t-ok", "note": "transform and opacity at 150ms" },
+        { "rule": "tintedChrome", "matches": "#neutral-panel", "note": "neutral gray panel and border" },
+        { "rule": "tintedChrome", "matches": "#neutral-toolbar", "note": "one coloured primary in the toolbar" },
+        { "rule": "tintedChrome", "matches": "#neutral-footer", "note": "neutral footer border" },
+        { "rule": "tintedChrome", "matches": "#filter-toolbar", "note": "filter buttons share the hues of the data badges" }
+      ]
+    },
+    {
+      "file": "effects-dark.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "dark",
+      "mustAdvise": [
+        { "rule": "darkThemeNativeControls", "matches": "color-scheme", "review": "optional", "note": "dark app root without color-scheme: dark on html" },
+        { "rule": "darkThemeNativeControls", "matches": "#native-select", "note": "native select left white on the dark page" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "darkThemeNativeControls", "matches": "#themed-field", "note": "field with an explicit dark background" }
+      ]
+    },
+    {
+      "file": "effects-dark-clean.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "dark",
+      "mustNotAdvise": ["darkThemeNativeControls", "tintedChrome", "decorativeShadow", "motionAtRest", "transitionScope"],
+      "note": "Precision gate: color-scheme: dark on html darkens native fields without explicit colours."
+    },
+    {
+      "file": "button-optics.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "auditConfig": { "maxPolish": 100 },
+      "mustAdvise": [
+        { "rule": "glyphAsIcon", "matches": "\"glyph\": \"×\"", "review": "optional", "note": "close button drawn with the multiplication sign" },
+        { "rule": "glyphAsIcon", "matches": "☰", "review": "optional", "note": "menu button drawn with the trigram glyph" },
+        { "rule": "glyphAsIcon", "matches": "⋮", "review": "optional", "note": "more-actions button drawn with vertical ellipsis" },
+        { "rule": "glyphAsIcon", "matches": "a.btn.square", "review": "optional", "note": "next-page link drawn with a single angle quote" },
+        { "rule": "glyphAsIcon", "matches": "\"emoji\": true", "review": "optional", "note": "emoji standing in for a like icon" },
+        { "rule": "glyphAsIcon", "matches": "nth-of-type(5)", "review": "optional", "note": "aria-hidden glyph beside sr-only text still paints a glyph" },
+        { "rule": "glyphAsIcon", "matches": "::before", "review": "optional", "note": "glyph painted by CSS content" },
+        { "rule": "crampedButtonLabel", "matches": "Save draft", "review": "optional", "note": "3px of fill beside the label" },
+        { "rule": "crampedButtonLabel", "matches": "내보내기", "review": "optional", "note": "fixed height but 3px beside the label" },
+        { "rule": "iconLabelMisalign", "matches": "Upload files", "review": "optional", "note": "svg ink drawn in the top of its viewBox" },
+        { "rule": "iconLabelMisalign", "matches": "설정 저장", "review": "optional", "note": "icon pushed down against a Hangul label" },
+        { "rule": "iconLabelMisalign", "matches": "Rename file", "review": "optional", "note": "menu item icon ink in the bottom of its viewBox" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "glyphAsIcon", "matches": "glyph-clean", "note": "svg icon, PUA icon font, ligature icon font, letter B, page numbers" },
+        { "rule": "crampedButtonLabel", "matches": "cramped-clean", "note": "roomy padding, fixed-height centred label, unpainted text button" },
+        { "rule": "crampedButtonLabel", "matches": "glyph-", "note": "square one-letter and icon-font buttons are icon-like keys" },
+        { "rule": "iconLabelMisalign", "matches": "align-clean", "note": "box-centred icons on Latin and Hangul labels, icon centred on a two-line stack" }
+      ]
+    },
+    {
       "file": "clean.html",
       "viewport": { "width": 390, "height": 844, "isMobile": true },
       "theme": "dark",
@@ -577,6 +752,38 @@
         { "rule": "effectiveContrast", "matches": "Readable label", "note": "passing oklch/srgb text must not be flagged — a mangled conversion would" }
       ],
       "note": "Chrome returns modern colour functions verbatim and Tailwind v4 emits oklab for every palette entry; a parser limited to rgb() reports silence, which reads as a clean page."
+    },
+    {
+      "file": "button-craft.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustAdvise": [
+        { "rule": "buttonVariantSprawl", "matches": "looks among labelled buttons", "severity": "Polish", "review": "optional", "note": "seven labelled button looks on one screen" },
+        { "rule": "buttonVariantSprawl", "matches": "toolbar-save", "severity": "Risk", "confidence": "visual-judgment", "review": "required", "note": "toolbar 저장 outlined, form 저장 filled" },
+        { "rule": "duplicateActionInGroup", "matches": "dup-toolbar", "review": "optional", "note": "내보내기 twice in one toolbar, whitespace differs" },
+        { "rule": "duplicateActionInGroup", "matches": "dup-card", "review": "optional", "note": "same filter icon and title twice in one card, aria-labels differ" },
+        { "rule": "selectionWeightShift", "matches": "weight-tabs", "review": "optional", "note": "content-sized tabs with a bold selected tab" },
+        { "rule": "selectionWeightShift", "matches": "glyph-tabs", "review": "optional", "note": "a visible ::before glyph does not reserve the bold width" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "buttonVariantSprawl", "matches": "icon-only", "note": "two icon-only looks stay under the ceiling" },
+        { "rule": "buttonVariantSprawl", "matches": "\"name\": \"삭제\"", "note": "a row's 삭제 is compared with rows, not with the toolbar's bulk 삭제" },
+        { "rule": "duplicateActionInGroup", "matches": "row-table", "note": "each table row owns its 삭제" },
+        { "rule": "duplicateActionInGroup", "matches": "row-list", "note": "each list item owns its 편집" },
+        { "rule": "duplicateActionInGroup", "matches": "cube", "note": "a view cube repeats each corner region on every face that shares it" },
+        { "rule": "selectionWeightShift", "matches": "fixed-tabs", "note": "equal fixed widths hold the bold label" },
+        { "rule": "selectionWeightShift", "matches": "reserve-tabs", "note": "hidden ::after reserves the bold width" },
+        { "rule": "selectionWeightShift", "matches": "color-tabs", "note": "selection by colour and underline, same weight" },
+        { "rule": "selectionWeightShift", "matches": "side-nav", "note": "a stacked nav list does not push neighbours sideways" },
+        { "rule": "selectionWeightShift", "matches": "crumb-nav", "note": "a breadcrumb's current page is a location, not a pick" }
+      ]
+    },
+    {
+      "file": "button-craft-clean.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustNotAdvise": ["buttonVariantSprawl", "duplicateActionInGroup", "selectionWeightShift"],
+      "note": "Precision: three labelled looks and one icon look, 저장 in two cards drawn alike, per-row 열기/삭제, colour-marked tabs, flex-equal bold tabs, and ::after-reserved bold tabs stay quiet."
     }
   ]
 }

@@ -748,3 +748,522 @@ dialog's exact generic words and needs no such guard.
 
 `data-ui-audit-copy-exempt="<reason>"` on an element or ancestor suppresses every rule in this
 copy group; an empty reason does not.
+
+---
+
+## Button craft
+
+Shared candidate set for the two button rules: visible, enabled `button`, `[role=button]`,
+`input[type=button|submit|reset]`, and `a` whose class has a `btn`/`button` token. A control
+with another widget role (tab, menu item, option, switch, checkbox, radio) is that widget,
+not a button. A control nested in another button or link is part of it. Icon-only means no
+visible letter or digit (sr-only text and `aria-hidden` glyphs do not count). The name is the
+simplified accessible name (`aria-label`, `aria-labelledby`, content, `value`, `title`),
+whitespace collapsed and case folded.
+
+## buttonVariantSprawl — `Polish` (count) / `Risk` (same name) — auto-measured / visual-judgment
+Too many button looks on one screen, or one action drawn two ways.
+- **Method:** each candidate gets a signature: height and left/right padding in 2px steps,
+  top-left radius (`pill` when it reaches half the height), own fill composited over what
+  is behind it (`none` when it matches the surface), top border width and colour, label font
+  size and weight (labelled buttons only). Colours are bucketed by 30° hue (gray below
+  chroma 32) and lightness in quarters. Labelled and icon-only buttons are counted apart.
+- **Threshold:** more than `button.maxVariants` (default `5`) distinct signatures of one kind
+  → one `Polish` signal per kind, anchored on `html` (labelled) or `body` (icon-only), with
+  each cluster's representative selector, signature, and count in `measured.clusters`.
+  Two or more buttons with the same name, kind, and context whose look differs (fill, border,
+  pill/rounded/square corners, bold/regular; size ignored) → `Risk` + `visual-judgment`,
+  a required review, anchored on the rarer look.
+- **FP guards:** state-bearing buttons (`aria-pressed`, `aria-selected`, `aria-checked`,
+  `aria-expanded=true`, `aria-current`), buttons inside a selection widget (tablist,
+  radiogroup, listbox, menu, menubar, segmented control), the hovered or focus-visible
+  button, record openers (see `buttonLabelPunctuation`), boxes taller than 80px, unpainted
+  `a` elements, and unpainted labelled buttons that are underlined or have under 4px of side
+  padding (text links in button markup) are left out. Size does not split a name's look:
+  a toolbar and a dialog footer may use different sizes. The same name is compared only
+  within one context: a repeated row (`li`, `tr`, `[role=row|listitem|gridcell]`), a dialog,
+  or the page. A row's 「삭제」 is quieter than the toolbar's bulk 「삭제」 by convention, and a
+  dialog's confirm button outranks the page button that opened it.
+  `data-ui-audit-variant-exempt="<reason>"` on a button or ancestor removes it from both
+  checks; an empty reason does not.
+- **Limits:** a deliberate design system with three variants in three sizes has nine
+  signatures and fires; raise `button.maxVariants` for such a product rather than exempting
+  buttons. Hover and focus colours are not part of the signature.
+- **Source:** Impeccable `skill/reference/distill.md` (three button variants cover 90% of
+  needs) and `operate.md` (same action, same look). Signature and clustering are ours.
+
+## duplicateActionInGroup — `Polish` — auto-measured
+Two controls for the same action in one group.
+- **Method:** candidates are the button set above plus `[role=menuitem]`. Each is assigned to
+  its nearest group, walking up from its parent: a repeated row (`li`, `tr`, `[role=row]`,
+  `[role=listitem]`, `[role=gridcell]`), `[role=toolbar]`, `[role=group]`, `form`, `dialog`,
+  `[role=dialog|alertdialog]`, `[role=menu]`, `article`, or a card (class token `card`, an
+  outer box-shadow, or a visible border on all four sides). The walk stops at `main` and
+  `nav`; a button with no group is skipped. Keys: the name (must hold a letter or digit,
+  `\p{L}`/`\p{N}`, so Korean counts), and the icon (`svg use` href, an icon-font class, or an
+  `img` src) together with `title`.
+- **Threshold:** two or more buttons in one group sharing a key → one signal per key, anchored
+  on the second button, with the group and member selectors. A pair found by both keys is
+  reported once.
+- **FP guards:** buttons on the faces of a CSS 3D widget (an ancestor with `transform-style:
+  preserve-3d`, such as a CAD view cube that repeats each corner on every face sharing it) are
+  one control seen from several sides; every button-craft rule skips them.
+- **FP guards:** the row comes first, so each row's own 「삭제」 is that row's action, not a
+  duplicate. Page-level repeats outside any group (a header and a hero CTA) are not compared.
+  `data-ui-audit-duplicate-exempt="<reason>"` on a button or ancestor.
+- **Limits:** a dialog's header close icon and footer 「닫기」 in one dialog or form share a
+  name and fire; that is the duplicate this rule names. Different names for one action
+  ("Check" when Save already validates) stay a scrutiny-checklist item.
+- **Source:** Impeccable `repeated-container-text` (`crates/core/src/browser/text_collectors.rs`,
+  `crates/core/src/checks/text_rules.rs`), reshaped from repeated container text to button
+  names and icons; the original counts English words only.
+
+## selectionWeightShift — `Polish` — auto-measured
+A selected item drawn in a different font weight than its unselected neighbours. Bold text is
+wider, so each selection change resizes the item and pushes the items beside it.
+- **Method:** groups are `[role=tablist|radiogroup|toolbar|listbox|menubar]`, `nav`,
+  `[data-ui-audit-selection-group]`, and `.segmented-control`/`.segment-control`/`.seg`/
+  `.segmented`. Items are the group's own tabs, radios, options, menu items, buttons, and
+  links (not those of a nested group, not the inner parts of an item) with visible text.
+  Exactly one item must be selected (`aria-selected`, `aria-pressed`, or `aria-checked` =
+  `true`, or a non-`false` `aria-current`). Its peers are the items that share its row
+  (vertical overlap over half the shorter height). Weight is the computed `font-weight` of
+  the element holding the first visible text node.
+- **Threshold:** a peer whose weight differs from the selected item's by 100 or more.
+- **FP guards:** a fixed box: all row items within 1px of the same width and each one sized
+  from outside its label (a `min-width`, a non-`auto` `flex-basis`, `flex-grow`, a grid
+  parent, or an inner box at least 1px wider than its content, which a set `width`
+  produces). A reserved bold width: a non-empty `::after`/`::before` `content` on the item or
+  its text element that is hidden, zero-height, or transparent (the `content: attr(data-label)`
+  trick); an icon glyph or an underline bar in a pseudo-element does not count. A stacked list (a sidebar
+  nav) has no peer on the selected item's row and is skipped. A breadcrumb (`aria-label` or
+  class naming bread/crumb/경로/현재 위치) marks a location, not a pick, and is skipped. `data-ui-audit-weight-exempt=
+  "<reason>"` or `data-ui-audit-layout-exempt=true` on the group.
+- **Limits:** a formatting toolbar whose 「B」 button is bold by design and happens to be the
+  one pressed item fires; exempt that toolbar. Selection marked only by an `active` class is
+  not read.
+- **Source:** user rule (selection by colour and outline, not weight); the
+  scrutiny-checklist "Motion & affordance nuance" selection bullet.
+
+<!-- unit B: glyphAsIcon, crampedButtonLabel, iconLabelMisalign -->
+
+## glyphAsIcon — `Polish` — auto-measured
+A control whose icon is a text glyph or emoji instead of an icon from the icon set. The glyph
+takes its shape, weight, and baseline from whatever font resolves it, so it never matches the
+real icons beside it.
+- **Method:** every visible `button`, `[role=button]`, `a[href]`, `[role=tab]`,
+  `[role=menuitem*]`, `summary` (outermost only) with no visible `svg`/`img` and no CSS
+  `mask-image`/`background-image: url()` icon. The visible text is read from painted text nodes
+  (sr-only text is skipped; an `aria-hidden` glyph still counts because it is painted). When the
+  control has no text, `::before`/`::after` `content` of the control and its first children is
+  read instead.
+- **Threshold:** after removing variation selectors, ZWJ, and skin-tone modifiers, 1–2 code
+  points, every one a Unicode symbol (`\p{S}`: arrows, shapes, `× ✕ ☰ ⋮ ▸ + −`) or an icon-like
+  punctuation mark (`… ‹ › « » · • - – — *`). Emoji count; `measured.emoji` marks them.
+- **FP guards:** any letter or digit (page numbers, `B` for bold, `가`) passes. Private Use Area
+  code points (U+E000–U+F8FF) and fonts whose family names `Material Symbols`,
+  `Material Icons`, or `icon` are icon fonts and pass. Footnote back-references (`sup`,
+  `role=doc-backlink`/`doc-noteref`) pass. `data-ui-audit-glyph-exempt="<reason>"` exempts.
+- Source: Impeccable `skill/reference/craft-floor.md` (skill-ban-glyph-icons).
+
+## crampedButtonLabel — `Polish` — auto-measured
+A painted button whose label nearly touches its own edge.
+- **Method:** every visible `button`, `[role=button]`, and non-inline `a[href]` (outermost) with
+  letter or digit text. The button counts as painted on a side when its fill (alpha > 0.1 and
+  composited ≥ 3 RGB units away from what is behind it) or a visible ≥ 1px border bounds that
+  side; a border-only button needs two such borders. The content box is the union of the label's
+  `Range.getClientRects()` and visible `svg`/`img` boxes; the inset is measured from it to the
+  inside of the border box.
+- **Threshold:** inset beside the label `< max(8px, 0.5 × font-size)` or above/below
+  `< max(4px, 0.3 × font-size)`, and the declared padding on those sides is short too (a line box
+  tighter than the font's ascent+descent pushes the text rect toward an edge whose padding is
+  generous). Horizontal is reported first.
+- **FP guards:** unpainted text buttons and icon-only controls are skipped; label overflow
+  (`scrollWidth > clientWidth`) is `textClip`'s finding and skipped here. The browser's own
+  button (outset border, `1px 6px` padding) is the platform look and skipped. A near-square
+  button (aspect 0.75–1.34) holding one or two characters is an icon-like key and skipped. A
+  full-bleed band is not checked beside the text. `data-ui-audit-padding-exempt="<reason>"`
+  exempts.
+- Unlike the source, buttons of any height are measured; the source skips boxes 30px tall or
+  less because it measures every box, not only buttons.
+- Source: Impeccable `crates/core/src/browser/quality.rs` (cramped-padding).
+
+## iconLabelMisalign — `Polish` — auto-measured
+An icon beside a button, link, or menu label that sits a few pixels above or below the letters.
+Box-centring centres the line box, but the eye compares the icon with the letters.
+- **Method:** in every visible control (`glyphAsIcon`'s set), each top-level `svg` 8–36px or
+  `img` 8–32px with aspect 0.55–1.85 is paired with the nearest text run whose first line is
+  horizontally disjoint (gap −2…18px) and within 6px vertically, at 10–48px font size. Icon ink is
+  `svg.getBBox()` mapped through `getScreenCTM()` and clipped to the svg box; otherwise the box.
+  The label's baseline comes from the Range line rect and canvas `fontBoundingBoxAscent`; the
+  optical band of that line is:
+  - Hangul-dominant label: ink middle of `한` (measured within 0.5px of the cap-height middle
+    and of real labels such as 설정, 저장 at 16px in Segoe UI/Malgun Gothic, so one point is used);
+  - all-caps (`text-transform: uppercase` or every Latin letter upper case) or digits only:
+    cap-height middle of `H`;
+  - mixed case: anywhere from the `x` x-height middle to the cap-height middle.
+- **Threshold:** icon ink centre outside the band by 1.5–5px. Beyond 5px the offset is treated
+  as deliberate.
+- **FP guards:** an icon centred within 2px on a wrapped label or a title+subtitle stack passes.
+  Circular `img` avatars (radius ≥ 45% of the short side), super/subscript icons (≤ 13px with
+  `vertical-align` super/sub/top/text-top), icons with a non-translation `transform` (a rotated
+  chevron), and icons under a running animation are skipped. Icon-font text (ligature names, PUA
+  code points) is an icon, not a label. One finding per control.
+  `data-ui-audit-icon-align-exempt="<reason>"` exempts.
+- **Limit:** `img` ink is its box; a raster icon with uneven padding is judged by its box.
+  Font metrics are read from a canvas with the label's computed font, so a web font that has
+  not loaded yet is judged by its fallback face.
+- Impeccable keeps this as an instrument rather than a defect, so it stays an optional
+  advisory here.
+- Source: Impeccable `crates/core/src/instrument/optical.rs` (optical.icon-text).
+
+## Effects and chrome colour
+
+Rules in this group take a reasoned exemption on the element or an ancestor:
+`data-ui-audit-shadow-exempt` (`decorativeShadow`), `data-ui-audit-motion-exempt` (`motionAtRest`,
+`transitionScope`), `data-ui-audit-chrome-exempt` (`tintedChrome`), `data-ui-audit-theme-exempt`
+(`darkThemeNativeControls`). An empty reason does not exempt.
+
+## decorativeShadow — `Polish` — auto-measured
+A resting shadow used as decoration rather than elevation.
+- **Method:** every visible element with a computed `box-shadow`, parsed per layer (colour, x, y,
+  blur, spread, `inset`). The focused element and its ancestors are skipped, so a focus ring drawn
+  with `box-shadow` never counts. Ink = layer alpha × the element's cumulative opacity.
+- **Threshold:** one of three kinds, reported in `measured.kind`:
+  - `glow`: a layer with offset ≤ 2px, colour chroma ≥ 30, blur × ink ≥ 3px, whose chromatic layers
+    lift the surface behind by ≥ 20 channel units (0.5 × ink × largest channel difference, summed).
+  - `hard-offset`: blur 0, spread ≥ 0, offset ≥ 4px on either axis, ink > 0.1.
+  - `thin-border-wide-shadow`: three or more cards of one row (same parent or grandparent, tops
+    within 8px, sizes within 25%) that each draw a hairline (≤ 1.5px, alpha ≥ 0.28, on two or more
+    sides) plus a halo layer with alpha ≥ 0.12 and blur ≥ 32px (a negative spread pulls the blur in).
+    Reported once per row.
+- **FP guards:** inset layers never count. A glow whose lit area exceeds twice the element's area is
+  the light of an indicator (a status dot), not a surface treatment. Neutral elevation shadows, a
+  single card or popover with border plus halo, and tight resting shadows pass.
+- **Limits:** a black halo on a near-black page still counts toward the hairline-halo kind; the
+  rule reads the shadow, not whether it shows.
+- Source: Impeccable `crates/core/src/checks/rules.rs` (dark-glow), `checks/hard_offset_shadow.rs`,
+  `checks/measures.rs` (gpt-thin-border-wide-shadow).
+
+## motionAtRest — `Polish` — auto-measured
+Motion still running on a resting screen.
+- **Method:** `document.getAnimations()` filtered to `playState === 'running'` on a visible target
+  (pseudo-element targets keep their `::before`/`::after` in the selector).
+- **Threshold:** `infinite` — an infinite iteration count on a target outside
+  `[aria-busy=true]`, `role=progressbar`, `role=status`, or `<progress>`. `overshoot` — any easing
+  of the animation (effect timing, keyframes, or the element's `animation-timing-function` for that
+  name) is a `cubic-bezier` with y1 or y2 outside [−0.1, 1.1] or a `linear()` stop outside [0, 1],
+  or the animation name contains bounce, elastic, wobble, jiggle, or spring.
+- **FP guards:** a finite, non-overshooting entrance animation passes. A loading indicator inside a
+  busy/progress/status region passes; the fix for one outside is to add that role, not to remove it.
+- **Limits:** only animations running at audit time are seen; one that starts on hover or after a
+  delay is out of reach, as are canvas and JS-driven (`requestAnimationFrame`) motion.
+- Source: Impeccable `checks/html_patterns.rs` (bounce-easing), `checks/css_scan.rs`
+  (pulsing-dot), generalised from CSS text to the running DOM state.
+
+## transitionScope — `Polish` — auto-measured
+Transitions that animate too much, the wrong properties, or too slowly.
+- **Method:** computed `transition-property`/`-duration`/`-timing-function` on interactive elements
+  (links, buttons, fields, `summary`, ARIA widget roles, focusable `tabindex`) and panels (`dialog`,
+  `aside`, `nav`, `details`, menu/listbox/tabpanel roles, `*panel*`/`*drawer*`/`*sidebar*`/`*popover*`
+  classes). The lists repeat cyclically as CSS does; a property with 0s duration is ignored.
+- **Threshold:** `all` — `transition-property` includes `all`. `layout` — it names width, height,
+  top, left, right, bottom, `inset*`, `margin*`, or `padding*`. `slow` — an interactive element's
+  longest duration exceeds 300ms. `overshoot` — a transition easing that overshoots (same test as
+  `motionAtRest`).
+- **FP guards:** panel durations are not capped (a drawer may take longer than a press). Elements
+  sharing a tag, class, and transition are reported once with a count.
+- Source: Vercel WIG (Animation: "Never `transition: all`", "Animate `transform`/`opacity` only");
+  Impeccable `skill/reference/operate.md` (150–250ms), `skill/reference/animate.md` (layout-driving
+  properties).
+
+## tintedChrome — `Polish` — auto-measured
+Screen chrome painted with a hue: page ground, landmarks, large panels, their borders, and secondary
+buttons. Hue belongs to data, status, and the one primary action.
+- **Method:** chroma = `max(r,g,b) − min(r,g,b)` (0–255) of the composited colour. Cream = every
+  channel ≥ 209, R ≥ G ≥ B, and R − B ≥ 6. Checked parts:
+  - page ground: `body`'s composited background.
+  - `header`, `nav`, `aside`, `main`, `footer`, `banner`/`navigation`/`complementary`/`toolbar` roles,
+    and any element covering ≥ 10% of the viewport area: its own fill when it differs from what is
+    behind it, otherwise its border sides (≥ 1px, alpha ≥ 0.28).
+  - buttons inside one group (toolbar, form, dialog, `[data-ui-audit-action-group]`, `*card*`,
+    `*toolbar*`) with a hued fill.
+- **Threshold:** chroma ≥ 12 or cream. Buttons: two or more hued buttons in one group; the
+  `[type=submit]` (else the most saturated) is the primary and the others are reported. When all
+  share one fill, the message says none reads as primary.
+- **FP guards:** status and data (`role=status|alert`, `[aria-invalid=true]`, badge/chip/tag/pill
+  classes, `[data-status]`, anything inside `svg`/`canvas`), selected items (covered by
+  `chromaticSelectionFill`), media, form fields, and table internals are skipped. A full-viewport
+  translucent fixed layer is a scrim. A border whose brightest channel is below 64 (gray-900
+  `#111827`) shows no hue at hairline width. Switch, checkbox, radio, tab, and option buttons paint
+  state. A button whose 30° hue bucket also fills or colours a data chip on the screen carries data
+  colour. A red-family button labelled or classed as destructive (delete, remove, danger, 삭제…) is
+  a semantic colour.
+- **Limits:** Tailwind `gray-900` and `slate-200` or darker panels (chroma 14–29) are reported as
+  tinted; that is the intent (neutral means zinc/neutral/stone), so baseline them if the product
+  chose blue-gray.
+  Gradient and image backgrounds are not read.
+- Source: Impeccable `crates/core/src/browser/page_checks.rs` (cream-palette; the cream test is its
+  `is_cream_color` warmth floor of 6, not the looser near-cream 2 used only after a cream body is found).
+
+## darkThemeNativeControls — `Polish` — auto-measured
+A dark page whose native parts stay light.
+- **Method:** the page ground is `body`'s composited background, or, when `body` and `html` paint
+  nothing, the fill of an element within three levels that covers ≥ 90% of the viewport (an SPA
+  root). Dark = relative luminance < 0.2.
+- **Threshold:** `html` computed `color-scheme` lacks `dark` and no `<meta name=color-scheme>`
+  names `dark`; or a visible `select`, `textarea`, or text-like `input` has a composited
+  background with luminance > 0.6.
+- **FP guards:** checkbox, radio, range, colour, file, and button-type inputs are skipped.
+- Source: Vercel WIG (Dark Mode & Theming: `color-scheme: dark` on `<html>`, explicit colours on
+  native `<select>`).
+
+## Region layout
+
+<!-- unit D: nestedCards, nestedRadiusMismatch, headingRhythm, clippedPopup -->
+
+## nestedCards — `Polish` — auto-measured
+A box drawn as a card inside another card: two frames around one group.
+- **Method:** a box is card-like when it is rounded or casts a shadow (alpha ≥ 0.05) and either
+  shows an edge on three or more sides (a border ≥ 0.5px whose colour, composited over the box's
+  fill, is ≥ 8 on one channel away from the surface under it, or an outer shadow reaching ≥ 1px
+  past that side, counting half the blur) or has a fill > 3 on one channel away from that surface
+  (any background image counts as a fill). An inner card is a card-like box that also shows a
+  border or a shadow (a fill alone does not count), holds ≥ 10 characters, is at least 50×30px,
+  and is not `absolute`/`fixed`. The nearest card-like ancestor that is not the page frame is
+  its outer card. Only the innermost flagged box is reported.
+- **Threshold:** any inner card with an outer card.
+- **FP guards:** popups and composite controls (`role=menu|listbox|tablist|radiogroup|toolbar`,
+  `[popover]`, a dropdown/popover/tooltip/menu/modal/dialog class word); pill or one-line label
+  boxes (radius ≥ height/2 − 0.5, or one line of text); a field box around one input/select (plus
+  at most one short button row); a frame whose media covers ≥ 60%; a chart figure (svg/canvas
+  ≥ 40% with a caption ≤ 140 chars); an output block (≥ 60% preformatted text) and a media player;
+  a band touching three of the outer card's inner edges (±1.5px) or a corner tab in a clipped
+  column; a row of three or more links/buttons on one line, or a box inside a horizontal
+  scroller; the dialog itself or the first card inside one; an outer box spanning the viewport
+  width and ≥ 75% of the document height (the page frame). `data-ui-audit-card-exempt="<reason>"` or `data-ui-audit-layout-exempt=true`.
+- **Limit:** product mockups drawn as nested panels report like real cards.
+- Source: Impeccable `crates/core/src/browser/page_checks.rs` (`check_layout`).
+
+## nestedRadiusMismatch — `Polish` — auto-measured
+A rounded box inside a rounded box whose corners are not concentric: the gap bulges at the corner.
+- **Method:** child 24–1280px wide and ≥ 24px tall, largest corner radius ≥ 6px and < 45% of its
+  short side, with a visible boundary (two or more drawn border sides, a framing shadow, a
+  background image, replaced media, or a fill > 16 away from the parent's colour). Parent: one of
+  the three nearest ancestors, at least 6px larger on each axis and containing the child, with a
+  visible boundary and a largest radius ≥ 8px and < 45%. Radii are per corner, scaled like CSS
+  when they overlap; elliptical and non-square percentage corners are skipped, and so are boxes
+  under a non-translation transform. Per corner the inset is `min(dx, dy)` between the two border
+  boxes, used only when 4–24px with `|dx − dy| ≤ 2.5` and ratio ≤ 1.35; expected inner radius =
+  `outer − inset`, excess = `inner − expected`, diagonal ratio = `√2 + ((inner − outer)/inset)(√2 − 1)`.
+- **Threshold:** a corner clashes when `inset ≤ outer − 2` and either (`inner ≥ outer − 0.5` and
+  excess ≥ 3) or (not a small near-pill control, diagonal ratio ≥ 1.28 and excess ≥ 4); a child
+  centred with equal side gaps (≥ 80px wide) also clashes when `inset ≤ outer + 3.5`,
+  `inner ≥ outer − 0.5` and excess ≥ 4. Two or more clashing corners report, once per parent (the
+  worst child), with the fix value `inner = outer − inset`.
+- **FP guards:** a gently stepped radius (excess < 3) and pills/circles (radius ≥ 45% of the short
+  side) stay quiet; a transparent wrapper is not a parent. `data-ui-audit-radius-exempt="<reason>"` or `data-ui-audit-layout-exempt=true`.
+- Source: Impeccable `crates/core/src/instrument/optical.rs` (`nested_radius_pass`).
+
+## headingRhythm — `Polish` — auto-measured
+A section heading sitting closer to the block above than to the content it introduces.
+- **Method:** `h2`–`h4` and `[role=heading]` with `aria-level` 2–4 (default 2), in flow (not
+  absolute/fixed/sticky), ≥ 3 characters, not run-in (`display:inline`), not in a quotation, and
+  not drawing its own top edge. Below = gap to the nearest following block (leaving the heading's
+  box through its bottom padding unless that box ends visibly or is one of a run of like boxes;
+  never into a sibling landmark or out of `main`). Above = gap from the end of the content of the
+  nearest preceding block to the heading cluster; an eyebrow, kicker or touching subtitle above
+  the heading (one line, ≤ 80 chars, smaller, uppercase, tracked, or set apart by colour, italics
+  or a lighter weight) joins the cluster, and a preceding block that paints no bottom edge lends
+  its bottom padding to the gap. Empty spacer boxes count as gap.
+- **Threshold:** below 6–160px, and either crowded (`above < 0.75 × below` and `below − above ≥ 12`)
+  or even under prose (`above ≤ below + 0.5` when the block above ends in running prose: ≥ 80
+  chars on ≥ 2 lines, body-size, at least half the heading's width). Reported only when two or
+  more headings on the page match.
+- **FP guards:** headings inside a card shorter than 200px; a block above that separates itself
+  (an `hr` or a line ≤ 4px, a picture, a full-width bottom border outside a frame, a heading
+  stacked above); a wrapper that draws a top edge between the heading and the block above.
+  `data-ui-audit-heading-exempt="<reason>"` or `data-ui-audit-layout-exempt=true`.
+- **Limit:** a section title that is neither a heading element nor `role=heading` is not seen;
+  content drawn in a shadow root counts as an empty spacer.
+- Source: Impeccable `crates/core/src/browser/page_checks.rs` (`check_heading_rhythm_dom`).
+
+## clippedPopup — `Risk` — auto-measured
+A menu, listbox, tooltip or dialog cut off by an `overflow: hidden|clip` ancestor.
+- **Method:** each visible `absolute`/`fixed` element that is, or holds a visible, `dialog`,
+  `role=menu|listbox|tooltip|dialog|alertdialog` or `[popover]` layer (not `:modal`, not
+  `:popover-open`: the top layer escapes every clip). Walking up from it, a clip applies only once
+  the walk reaches the layer's containing block (a positioned or transformed ancestor for
+  `absolute`; a transform/perspective/filter/backdrop-filter/contain/container/will-change
+  ancestor for `fixed`, so a fixed layer under none of these is never clipped). The nearest
+  ancestor with `overflow-x` or `overflow-y` `hidden|clip` is the clipping container; its clip box
+  is its padding box.
+- **Threshold:** the layer's box passes the clip box by more than 1px on a clipped axis.
+- **FP guards:** a scroller met first (`overflow: auto|scroll`) owns the layer (reachable by
+  scrolling) and stops the walk; a clip that does not cut the layer lets the walk continue to an
+  outer one, so only the nearest cutting clip reports; a page-level clip (`body`, or a box spanning
+  the viewport width and the document height) is the viewport edge that `popupExceedsViewport`
+  measures; carousel/slider/ticker/scroller/viewport names on the container, its children or the
+  layer, `aria-roledescription` carousel/slide, and decorative layers (`aria-hidden`,
+  `role=presentation`, decor/bg/overlay names with no text or control) are skipped.
+  `data-ui-audit-clip-exempt="<reason>"` or `data-ui-audit-layout-exempt=true`.
+- Source: Impeccable `crates/core/src/browser/element_checks.rs` (`check_clipped_overflow`).
+
+<!-- unit E: edgeNearMiss -->
+## edgeNearMiss — `Polish` — auto-measured
+- **Method:** collects measuring units: a text block (the element's own text plus inline phrases,
+  read from `Range.getClientRects()`; its left/right edge and baseline come from the first line
+  box), a picture (`img`/`svg`/`canvas`/`video` border box), a painted box (background, border or
+  shadow; border box) and a form control. Two units are related only inside the same visual
+  container (nearest painted box or `<button>`), the same `header`/`footer`/`aside`, the same
+  table and the same positioned layer, and neither contains the other.
+  - **Column:** vertical gap ≤ `clamp(3×font, 48, 160)`px and horizontal overlap → compares
+    left and right edges.
+  - **Row:** horizontal gap ≤ `clamp(2.5×font, 40, 120)`px and vertical overlap ≥ 40% of the
+    smaller height → box–box top and bottom (height ratio ≤ 2.5, both ≥ 32px; bottom only between
+    the same kind), text–text baseline (both one line, gap ≤ 32px, same font family and size, so
+    the first line box's bottom stands for the baseline).
+  - A pair that meets on any compared edge passes. The element holding fewer others on its line
+    moves (then the smaller, then the later); one finding per element and axis, naming the edge,
+    the offset, the direction and the anchor.
+- **Threshold:** offset `1`–`4`px. A 1-vs-1 pair with no third element on the anchor's line
+  (within `0.5`px, inside a 240px neighbourhood) reports only from `3.5`px. Against an established
+  line a structural box (≥ 120×36, outside tables, not a control or link) reports up to `16`px.
+- **FP guards:** a list item against the text that leads it (the indent is the design); column
+  items centred together (centres within 0.75px, also when only one is centred); boxes side by
+  side whose centres meet; two lines each held by other elements (a stagger is a pattern); a
+  column edge set by a row predecessor (a sibling ≤ 32px before it on its row: always in a flex
+  row or inline flow, in a grid only when no line is established); a painted pill hung left of a text column whose own text sits on that column;
+  ragged right of left-aligned text and either side of centred text (no reading); icon-sized
+  pictures (≤ 32×32), checkboxes, radios, sliders, `position:absolute|fixed`, rotated or scaled
+  elements, inline phrases in prose, left-border-only guide rails, units clipped more than half by
+  a scroller; a vertical offset `misalignedRowItems` already reports (adjacent siblings, centres
+  1.5–6px apart). Exempt with `data-ui-audit-edge-exempt="<reason>"` (an empty reason does not
+  exempt) or `data-ui-audit-layout-exempt=true`.
+- **Limits:** boxes, not glyph ink, so a 1–2px optical side bearing or a round glyph's overshoot
+  is invisible to it; baselines between different font sizes are not compared; Impeccable's
+  page-wide grid-line and column-top passes are not ported.
+- Source: Impeccable `crates/core/src/instrument/align.rs` (Impeccable keeps it as an instrument,
+  not a rule; this port is an optional advisory).
+
+## Runner probes: hover, reduced motion, script errors
+
+<!-- unit H: hoverLayoutShift, hoverStateContrast, iconButtonNoTooltip, tooltipVerbose, reducedMotionIgnored, scriptError -->
+
+These run in `audit-chrome.mjs` with trusted input or CDP emulation, not in `audit.js`, so they
+are absent from `rulesExpected`; the cell's `hoverProbe`, `reducedMotionProbe`, and
+`scriptErrors` objects are their coverage proof. The three hover rules ride on the
+`missingHoverFeedback` pass: same targets, same desktop fine-pointer cells, same whitelist and
+`baseline` (rule + selector) handling. Before reading either side of a hover, the probe finishes
+running CSS transitions, so it compares the rest state with the state the user ends up seeing.
+
+## hoverLayoutShift — `Polish` — auto-measured
+A hovered control that grows, lifts, or pushes its row.
+- **Method:** at rest, record the target's box and computed transform (`transform`,
+  `translate`, `scale`), its parent's box, and the boxes of siblings that share its row
+  (vertical overlap). Hover with the trusted pointer and read them again, corrected for scroll.
+- **Threshold:** target width/height change > 0.5px; a sibling or the parent moving or resizing
+  > 0.5px; the transform translating > 0.5px or scaling by any amount (> 0.001); the target moving
+  > 0.5px without a transform (relative offsets).
+- **FP guards:** a child's transform (an icon nudging inside the button) does not count; an
+  absolutely positioned reveal does not move neighbours. A target or neighbour moved by its own
+  running animation (a pulsing badge, a spinner) is left out of the comparison; CSS transitions
+  are finished only on the target's row and ancestors and the previous target's, so a
+  transition-timed toast or carousel elsewhere keeps its clock. `data-ui-audit-hover-exempt="<reason>"`
+  on the target or an ancestor exempts it; an empty reason does not.
+- **Conflict:** Impeccable `skill/reference/animate.md:65` allows hover motion that keeps the
+  hovered box still and lets a child move; this rule matches that, and goes further by flagging
+  any self-transform (house taste: hover changes colour or outline only). Source of the
+  checklist item: `scrutiny-checklist.md` "Motion & affordance nuance".
+
+## hoverStateContrast — `Fail` — auto-measured
+WCAG 1.4.3 applies to every state, hover included.
+- **Method:** each visible text element inside the target (letters/digits, not sr-only) is
+  measured at rest and while hovered with the `effectiveContrast` formula: foreground composited
+  on the resolved background, 4.5:1 (3:1 for ≥24px or ≥18.66px bold), `auditConfig.contrast`
+  overrides. The probe renders the text and background pixels from the root down, so element and
+  ancestor `opacity` is resolved exactly instead of being sent to review.
+- **Threshold:** hover ratio below the minimum → `Fail`. A hover that adds a background image,
+  filter, backdrop filter, blend mode, or mask → `Risk` + `needs-visual` (required review).
+- **FP guards:** text that `effectiveContrast` already reports at rest (below the minimum or
+  unresolved paint, opacity and inset shadow included) is skipped. A hover inset shadow (a hover
+  ring) is ignored. Text that appears only on hover (a tooltip inside the button) is not measured.
+- Source: Impeccable `crates/core/src/checks/rules.rs` `check_hover_contrast` (static `:hover`
+  cascade); here measured on the real hover.
+
+## iconButtonNoTooltip — `Polish` — auto-measured
+An icon-only button that never says what it does.
+- **Method:** a `button`/`[role=button]` hover target with no visible letter or digit (sr-only
+  text and `aria-label` do not count; a glyph such as `⋯` or `×` is still an icon) is hovered,
+  then polled every 100ms up to 800ms from hover start, covering the usual 300–700ms tooltip delay.
+- **Threshold:** none of: a non-empty `title` on the button, an ancestor, or a descendant
+  (`svg > title` too); an `aria-describedby` target that is visible with text; a `[role=tooltip]`
+  that became visible; a `[popover]` that opened; a floating layer with text that appeared
+  (a Radix/Floating UI/Tippy/Popper portal or a `[role=menu]`, the hover-card and flyout shape
+  that names a toolbar group without `role=tooltip`).
+- **Cost guard:** after three icon buttons in one cell showed nothing for the full 800ms, the rest
+  get a single 100ms poll (`hoverProbe.tooltipWait` records it). The waits in one cell stop at 15s
+  in total; buttons after that are left unchecked, not flagged, and the probe becomes
+  `incomplete` (`hoverProbe.tooltipUnchecked`).
+- **FP guards:** a button that paints nothing (no glyph, element, background image, or
+  pseudo-element content) is left to `emptyInteractiveTarget`.
+  `data-ui-audit-tooltip-exempt="<reason>"`. A custom tooltip without
+  `role=tooltip`, `aria-describedby`, or `popover` is not recognised (limitation); give it
+  `role=tooltip`, which assistive technology needs anyway.
+
+Every hover rule hovers a point of the control that hit-testing reaches (the centre, then a 3x3
+grid inside its box). A control that another layer still covers after three 150ms retries is
+skipped and listed in `hoverProbe.covered`/`coveredTargets` instead of failing the cell: a
+pointer cannot hover what it cannot reach (a view cube's back faces, a closing flyout). When half
+or more of the targets stay covered (an onboarding dim, a cookie wall), the probe is `incomplete`
+with the covering element in its reason, never a silent pass.
+
+## tooltipVerbose — `Polish` — auto-measured
+A tooltip that explains instead of naming.
+- **Method:** the tooltip found for an icon-only button (its `title`, a visible `role=tooltip`,
+  or an `aria-describedby` target), and the `title` of every other hover target, which needs no
+  wait. Rendered tooltips also give a line count (box height over line height).
+- **Threshold:** any of: two or more sentences (a full stop, `!`, `?`, or a Korean sentence
+  ending such as 니다/세요/어요 followed by more text); more than 30 characters when Hangul makes
+  up 30% or more of the letters, otherwise more than 60; more than 2 lines. A line without a
+  sentence ending is a list item, so a name plus a shortcut line passes.
+- **Calibration:** the bimax editor's 332 Korean tooltip and title strings have a median of 5
+  and a 90th percentile of 23 characters; the strings this rule flags (about 5%) are the 2-3
+  sentence explanations of 34-79 characters.
+- **FP guards:** a hover card, popover, or menu (the hover-layer cue) is help opened on
+  purpose, where sentences belong, and is not measured. The same text is reported once per
+  cell. `data-ui-audit-tooltip-exempt="<reason>"`.
+- **Fix:** the action or object name as a noun phrase without a full stop, plus a shortcut;
+  move the explanation to a help popover behind a `?` icon beside the control.
+- Source: Vercel WIG (short, scannable labels); Microsoft and Material tooltip guidance (brief
+  labels, no sentence for a fragment).
+
+## reducedMotionIgnored — `Risk` — auto-measured
+Long or endless motion that keeps running when the user asked the system for less.
+- **Method:** after every rule, probe, and screenshot in an `adaptation: none` cell (before the
+  destructive Escape probe), emulate `prefers-reduced-motion: reduce` alongside the cell's colour
+  scheme, wait two frames + 50ms, then read `document.getAnimations()`. The media is restored
+  before Escape.
+- **Threshold:** a running animation with infinite iterations or an active duration > 5s on a
+  visible element. One finding per element, with animation names, iterations, and animated
+  properties.
+- **FP guards:** busy indicators inside `[aria-busy=true]`, `[role=progressbar]`, or
+  `[role=status]`; paused animations; whitelist; `data-ui-audit-reduced-motion-exempt="<reason>"`.
+  Motion driven by `requestAnimationFrame`, canvas, or video is invisible to `getAnimations()`
+  (limitation).
+- Source: Vercel WIG (Animation: honor `prefers-reduced-motion`; loops > 5s; muted decorative
+  loops stop under reduced motion).
+
+## scriptError — `Risk` — auto-measured
+An uncaught exception or unhandled promise rejection while the cell loaded and was measured.
+- **Method:** CDP `Runtime.exceptionThrown` from navigation to the end of the cell. Message (first
+  line), URL, line, column, count, and whether it came from a promise go in `measured`; the same
+  message is reported once per cell.
+- **Selector:** `uncaught:<message, first 120 chars>`, so a known error can be baselined by
+  rule + selector.
+- **FP guards:** caught errors and `console.error` are not exceptions. React's recoverable
+  hydration errors (#418, #419, #422, #423, #425) and an interrupted media `play()` become an
+  optional `Polish` advisory. Ad-tech vendor errors are not separated, because an app's own
+  bundle often comes from another origin too (a CDN, a dev server beside a backend page)
+  (limitation; suppress a known one with a `baseline` entry).
+- Source: Impeccable `crates/core/src/script_errors.rs`.

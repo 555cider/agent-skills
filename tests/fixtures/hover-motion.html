@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hover state, reduced motion, script errors</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px;background:#fff;color:#17202a;font:16px/1.5 system-ui,sans-serif}
+  section{margin:0 0 28px}
+  .row{display:flex;align-items:center;gap:12px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 14px;border:1px solid #5b6570;border-radius:6px;background:#fff;color:#17202a;font:inherit;cursor:pointer}
+  .btn:hover{background:#eceff2}
+  #grow-hover:hover{padding:12px 20px}
+  #lift-hover{transition:transform 150ms ease-out}
+  #lift-hover:hover{transform:translateY(-2px)}
+  #exempt-lift:hover{transform:scale(1.05)}
+  #weight-hover:hover{font-weight:700}
+  a{color:#1a4d8f;text-decoration:underline}
+  #fade-link:hover{color:#a9c1df}
+  #dark-link:hover{color:#0b2a52}
+  #row-table td{padding:6px 10px;border-bottom:1px solid #d5d9de}
+  #row-table tr{transition:background-color .4s ease}
+  #row-table tr:hover{background:#2a2a2a}
+  .row-action{border:0;background:transparent;color:#222;font:inherit;cursor:pointer;padding:4px 6px}
+  .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid #5b6570;border-radius:6px;background:#fff;color:#17202a;cursor:pointer;position:relative}
+  .icon-btn:hover{background:#eceff2}
+  .icon-btn svg{width:18px;height:18px}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  .tip{position:absolute;top:42px;left:0;padding:4px 8px;border-radius:4px;background:#17202a;color:#fff;font-size:12px;white-space:nowrap}
+  .tip[hidden]{display:none}
+  .cover-host{position:relative;display:inline-block}
+  .cover{position:absolute;inset:-4px;background:#f4f5f7;border:1px solid #c9ced4;border-radius:6px}
+  .dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#5b6570}
+  #spin-forever{animation:spin 1.2s linear infinite}
+  #pulse-reduced{animation:pulse 2s ease-in-out infinite}
+  #busy-spinner{animation:spin 1s linear infinite}
+  @media (prefers-reduced-motion: reduce){#pulse-reduced{animation:none}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{50%{transform:scale(1.3)}}
+</style></head>
+<body>
+  <section aria-label="Hover layout">
+    <div class="row">
+      <button id="color-hover" class="btn" type="button">Colour only</button>
+      <button id="exempt-lift" class="btn" type="button" data-ui-audit-hover-exempt="drag preview">Exempt lift</button>
+      <button id="grow-hover" class="btn" type="button">Grows on hover</button>
+      <button id="lift-hover" class="btn" type="button">Lifts on hover</button>
+      <button id="weight-hover" class="btn" type="button">Bolds on hover</button>
+    </div>
+  </section>
+
+  <section aria-label="Hover contrast">
+    <p><a id="fade-link" href="#fade">Fades on hover</a> and <a id="dark-link" href="#dark">darkens on hover</a>.</p>
+    <p class="row">
+      <button class="btn" id="text-wordy-title" type="button" title="작업이 이 브라우저에만 남습니다. 로그인하면 계정에 저장됩니다">저장</button>
+      <button class="btn" id="text-list-title" type="button" title="벽&#10;Ctrl·Shift+클릭으로 여러 개 선택">벽</button>
+    </p>
+    <table id="row-table"><tbody>
+      <tr><td>Plan A</td><td><button class="row-action" id="row-edit" type="button">Edit</button></td></tr>
+      <tr><td>Plan B</td><td><button class="row-action" id="row-copy" type="button">Copy</button></td></tr>
+    </tbody></table>
+  </section>
+
+  <section aria-label="Icon buttons">
+    <div class="row">
+      <button id="icon-no-tip" class="icon-btn" type="button" aria-label="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M9 6V4h6v2M7 6l1 14h8l1-14" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button id="icon-sr-only" class="icon-btn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg><span class="sr-only">Close</span></button>
+      <button id="icon-title" class="icon-btn" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button id="icon-delayed-tip" class="icon-btn" type="button" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 9l5-5 5 5M5 20h14" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="share-tip" class="tip" role="tooltip" hidden>Share</span></button>
+      <button id="icon-hover-card" class="icon-btn" type="button" aria-label="Wall tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 12h16M12 6v6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <span class="cover-host"><button id="covered-btn" class="icon-btn" type="button" aria-label="Covered" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><span class="cover" aria-hidden="true"></span></span>
+      <button id="icon-wordy-tip" class="icon-btn" type="button" aria-label="Fit to stairs" title="Lowers the wall top to the stair underside. Walls crossing the landing are split there. Press again after editing the stairs."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4v-4h4v-4h4V8h4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button id="icon-ko-tip" class="icon-btn" type="button" aria-label="방위" title="방위 링: 끌면 수평으로 돌고, 누르면 도면의 기본 방향으로 돌아옵니다"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button id="icon-exempt" class="icon-btn" type="button" aria-label="Search" data-ui-audit-tooltip-exempt="search field label beside it"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    </div>
+  </section>
+
+  <section aria-label="Motion">
+    <div class="row">
+      <span id="spin-forever" class="dot" aria-hidden="true"></span>
+      <span id="pulse-reduced" class="dot" aria-hidden="true"></span>
+      <div role="status" aria-label="Loading"><span id="busy-spinner" class="dot"></span></div>
+    </div>
+  </section>
+
+  <script>
+    // A tooltip library shape: opens 400ms after the pointer settles, closes on leave.
+    (function () {
+      var button = document.getElementById('icon-delayed-tip');
+      var tip = document.getElementById('share-tip');
+      var timer = null;
+      button.addEventListener('mouseenter', function () {
+        timer = setTimeout(function () { tip.hidden = false; button.setAttribute('aria-describedby', 'share-tip'); }, 400);
+      });
+      button.addEventListener('mouseleave', function () {
+        clearTimeout(timer); tip.hidden = true; button.removeAttribute('aria-describedby');
+      });
+    })();
+    // A hover card portalled to the body, the way Radix HoverCard and Floating UI render one:
+    // it names the control without role=tooltip.
+    (function () {
+      var button = document.getElementById('icon-hover-card');
+      var card = null;
+      button.addEventListener('mouseenter', function () {
+        card = document.createElement('div');
+        card.setAttribute('data-radix-popper-content-wrapper', '');
+        card.style.cssText = 'position:fixed;left:40px;top:40px;padding:8px 12px;background:#fff;border:1px solid #c9ced4;border-radius:6px';
+        card.textContent = 'Wall tools: wall, curtain wall, railing';
+        document.body.appendChild(card);
+      });
+      button.addEventListener('mouseleave', function () { if (card) card.remove(); card = null; });
+    })();
+    // A caught error is handled; only the uncaught ones are defects.
+    try { JSON.parse('{'); } catch (error) { /* handled */ }
+    setTimeout(function () { throw new Error('hover-motion fixture boom'); }, 0);
+    setTimeout(function () { throw new Error('hover-motion fixture boom'); }, 10);
+    Promise.reject(new TypeError('hover-motion fixture rejection'));
+  </script>
+</body></html>
