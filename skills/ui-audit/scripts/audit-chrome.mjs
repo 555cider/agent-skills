@@ -832,19 +832,24 @@ function hoverProbeSettings(config) {
   return { maxTargets, settle, maxWait, denseGapPx };
 }
 
-async function runPointerProbe(cdp, sessionId, isMobile, settings, whitelist = [], baselineEntries = []) {
+async function runPointerProbe(cdp, sessionId, isMobile, settings, whitelist = [], baselineEntries = [], contrast = {}) {
   const { maxTargets, settle, maxWait, denseGapPx } = settings;
   if (isMobile) return { findings: [], proof: { status: 'not-applicable', expected: 0, checked: 0, missing: 0, maxTargets } };
 
   const whitelistJson = JSON.stringify(whitelist || []);
   const plan = await runtimeJson(cdp, sessionId,
-    `window.__uiAuditPointerProbe.plan(${whitelistJson},${maxTargets},${denseGapPx})`);
+    `window.__uiAuditPointerProbe.plan(${whitelistJson},${maxTargets},${denseGapPx},${JSON.stringify(contrast || {})})`);
   if (!plan.hoverCapable) {
     return { findings: [], proof: { status: 'not-applicable', reason: 'viewport does not expose a fine hover pointer', expected: plan.expected || 0, checked: 0, missing: 0, maxTargets } };
   }
   if (!plan.expected) return { findings: [], proof: { status: 'not-applicable', expected: 0, checked: 0, missing: 0, maxTargets } };
 
   const missingTargets = [];
+  const coveredTargets = [];
+  let stableCovers = 0;
+  const hoverSignals = [];
+  const tooltipWait = { misses: 0, shortened: false, spentMs: 0, unchecked: 0 };
+  const seenTooltips = new Set();
   const initialScroll = await runtimeJson(cdp, sessionId, '({x:window.scrollX,y:window.scrollY})');
   let checked = 0;
   try {
@@ -852,22 +857,51 @@ async function runPointerProbe(cdp, sessionId, isMobile, settings, whitelist = [
       const neutral = await runtimeJson(cdp, sessionId, 'window.__uiAuditPointerProbe.neutralPoint()');
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: neutral.x, y: neutral.y }, sessionId);
       if (settle) await sleep(settle);
-      const prepared = await runtimeJson(cdp, sessionId,
-        `window.__uiAuditPointerProbe.prepare(${JSON.stringify(target.selector)})`);
+      const prepareExpression = `window.__uiAuditPointerProbe.prepare(${JSON.stringify(target.selector)})`;
+      let prepared = await runtimeJson(cdp, sessionId, prepareExpression);
       if (!prepared.ok) throw new Error(`hover target ${target.selector}: ${prepared.reason}`);
+      // A layer over the control is often transient (the previous target's flyout closing);
+      // give it a moment, then skip the control: a pointer cannot hover what it cannot reach.
+      // A cover that stays the same element is part of the layout (a view cube's back faces), not
+      // a closing flyout: stop retrying it, and stop retrying at all once a cell has several.
+      for (let attempt = 0; prepared.covered && attempt < COVER_RETRIES && stableCovers < COVER_STABLE_LIMIT; attempt++) {
+        const before = prepared.coveredBy;
+        await sleep(COVER_RETRY_MS);
+        prepared = await runtimeJson(cdp, sessionId, prepareExpression);
+        if (!prepared.ok) throw new Error(`hover target ${target.selector}: ${prepared.reason}`);
+        if (prepared.covered && prepared.coveredBy === before) { stableCovers++; break; }
+      }
+      if (prepared.covered) {
+        coveredTargets.push({ selector: target.selector, coveredBy: prepared.coveredBy });
+        continue;
+      }
       await cdp.send('Input.dispatchMouseEvent',
         { type: 'mouseMoved', x: prepared.point.x, y: prepared.point.y }, sessionId);
+      const hoveredAt = Date.now();
       if (settle) await sleep(settle); else await nextFrame(cdp, sessionId);
       const inspectExpression = `window.__uiAuditPointerProbe.inspect(${JSON.stringify(target.selector)},${JSON.stringify(prepared.before)},${JSON.stringify(prepared.tooltipsBefore)})`;
       let result = await runtimeJson(cdp, sessionId, inspectExpression);
       if (!result.ok) throw new Error(`hover target ${target.selector}: ${result.reason}`);
-      if (!result.hovered) throw new Error(`hover target ${target.selector}: trusted pointer did not reach the target`);
+      if (!result.hovered) {
+        // Moving onto the control can itself raise a layer over it (a hover card on a neighbour).
+        const hit = await runtimeJson(cdp, sessionId,
+          `window.__uiAuditPointerProbe.hitAt(${JSON.stringify(target.selector)},${prepared.point.x},${prepared.point.y})`);
+        if (!hit.inside) {
+          coveredTargets.push({ selector: target.selector, coveredBy: hit.hit });
+          continue;
+        }
+        throw new Error(`hover target ${target.selector}: trusted pointer did not reach the target`);
+      }
       if (!result.changed && prepared.delayed && maxWait > settle) {
         await sleep(maxWait - settle);
         result = await runtimeJson(cdp, sessionId, inspectExpression);
         if (!result.ok) throw new Error(`hover target ${target.selector}: ${result.reason}`);
         if (!result.hovered) throw new Error(`hover target ${target.selector}: trusted pointer left the target`);
       }
+      if (result.checks.iconOnly && !result.checks.tooltip) {
+        result.checks.tooltip = await waitForTooltip(cdp, sessionId, target.selector, hoveredAt, tooltipWait);
+      }
+      hoverSignals.push(...hoverStateSignals(target, prepared, result, Date.now() - hoveredAt, seenTooltips));
       checked++;
       if (!result.changed && target.sameSemanticGroup && target.groupSelector) {
         missingTargets.push({ ...target, denseGapPx, rect: prepared.rect });
@@ -894,15 +928,221 @@ async function runPointerProbe(cdp, sessionId, isMobile, settings, whitelist = [
     denseGapPx,
     rect: targets[0]?.rect || null
   })).filter(finding => !baselineKeys.has(`${finding.rule}|${finding.selector}`));
+  const stateSignals = hoverSignals.filter(signal => !baselineKeys.has(`${signal.rule}|${signal.selector}`));
+  const mostlyCovered = coveredTargets.length > 0 && coveredTargets.length * 2 >= plan.expected;
   const proof = {
-    status: plan.truncated ? 'incomplete' : 'checked',
+    status: plan.truncated || mostlyCovered || tooltipWait.unchecked ? 'incomplete' : 'checked',
     expected: plan.expected,
     checked,
     missing: clean.length,
     maxTargets
   };
+  if (coveredTargets.length) {
+    proof.covered = coveredTargets.length;
+    proof.coveredTargets = coveredTargets.slice(0, 5);
+  }
+  if (tooltipWait.shortened) proof.tooltipWait = 'shortened after 3 icon buttons showed no tooltip within 800ms';
+  if (tooltipWait.unchecked) proof.tooltipUnchecked = `${tooltipWait.unchecked} icon buttons not waited on after the ${TOOLTIP_BUDGET_MS}ms tooltip budget`;
   if (plan.truncated) proof.reason = `checked ${checked} of ${plan.expected} hover targets before reaching maxTargets`;
-  return { findings: clean, proof };
+  else if (tooltipWait.unchecked) proof.reason = `${tooltipWait.unchecked} icon buttons were not waited on for a tooltip after the ${TOOLTIP_BUDGET_MS}ms cell budget; split the screen into more routes or states so each cell has fewer icon buttons`;
+  else if (mostlyCovered) proof.reason = `${coveredTargets.length} of ${plan.expected} hover targets stayed covered by another layer (first: ${coveredTargets[0].coveredBy}); close the overlay or audit the state behind it`;
+  return { findings: clean.concat(stateSignals), proof };
+}
+
+const COVER_RETRIES = 3;
+const COVER_RETRY_MS = 150;
+const COVER_STABLE_LIMIT = 3;
+
+// ---- (unit H) hover state signals, reduced motion, script errors ----
+const TOOLTIP_WAIT_MS = 800;
+const TOOLTIP_POLL_MS = 100;
+const TOOLTIP_BUDGET_MS = 15000;
+const TOOLTIP_UNCHECKED = 'unchecked';
+
+// Tooltips open after a 300–700ms delay in most libraries. Once three icon buttons in a cell
+// have shown nothing for the full wait, the screen has no hover tooltips, and the rest get one
+// short poll instead of 800ms each.
+// The cell budget caps the total: past it a button is left unchecked (reported in the proof),
+// never flagged on a wait too short for its tooltip delay.
+async function waitForTooltip(cdp, sessionId, selector, hoveredAt, state) {
+  if (state.spentMs >= TOOLTIP_BUDGET_MS) { state.unchecked++; return TOOLTIP_UNCHECKED; }
+  const started = Date.now();
+  const deadline = state.misses >= 3 ? started + TOOLTIP_POLL_MS : hoveredAt + TOOLTIP_WAIT_MS;
+  const expression = `window.__uiAuditPointerProbe.tooltipCue(${JSON.stringify(selector)})`;
+  try {
+    while (Date.now() < deadline) {
+      await sleep(Math.min(TOOLTIP_POLL_MS, Math.max(0, deadline - Date.now())));
+      const cue = await runtimeJson(cdp, sessionId, expression);
+      if (cue) { state.misses = 0; return cue; }
+    }
+  } finally {
+    state.spentMs += Date.now() - started;
+  }
+  if (state.misses >= 3) state.shortened = true;
+  else state.misses++;
+  return null;
+}
+
+// A tooltip names a control; an explanation belongs in a help popover opened on purpose.
+// Thresholds: the bimax editor's 332 Korean tooltip/title strings have a median of 5 and a 90th
+// percentile of 23 characters; the ones read as explanations run 34-79 characters in 2-3
+// sentences. Latin text takes about twice the characters for the same words.
+const TOOLTIP_MAX_CHARS = { hangul: 30, other: 60 };
+const TOOLTIP_MAX_LINES = 2;
+const SENTENCE_END = /(?:[.!?\u3002]|(?:\uB2C8\uB2E4|\uC138\uC694|\uC5B4\uC694|\uC544\uC694|\uD574\uC694|\uB3FC\uC694|\uC608\uC694|\uC5D0\uC694)(?![.!?\u3002]))(?=\s|$)/gu;
+function tooltipWording(raw, renderedLines) {
+  const text = String(raw || '').replace(/[ \t]+/g, ' ').trim();
+  if (!text) return null;
+  const segments = text.split(/\n+/).map(part => part.trim()).filter(Boolean);
+  let sentences = 0;
+  for (const segment of segments) {
+    const ends = [...segment.matchAll(SENTENCE_END)];
+    // A line without a sentence ending is a list item (a name, a shortcut line), not a sentence.
+    if (!ends.length) continue;
+    const tail = segment.slice(ends[ends.length - 1].index + ends[ends.length - 1][0].length).trim();
+    sentences += ends.length + (tail ? 1 : 0);
+  }
+  const flat = segments.join(' ');
+  const letters = (flat.match(/\p{L}/gu) || []).length;
+  const hangul = (flat.match(/[\uAC00-\uD7A3]/gu) || []).length;
+  const script = letters && hangul / letters >= 0.3 ? 'hangul' : 'other';
+  const chars = [...flat].length;
+  const lines = Math.max(renderedLines || 0, segments.length);
+  const reasons = [];
+  if (sentences >= 2) reasons.push(`${sentences} sentences`);
+  if (chars > TOOLTIP_MAX_CHARS[script]) reasons.push(`${chars} characters (> ${TOOLTIP_MAX_CHARS[script]})`);
+  if (lines > TOOLTIP_MAX_LINES) reasons.push(`${lines} lines (> ${TOOLTIP_MAX_LINES})`);
+  return reasons.length ? { text: flat.slice(0, 160), sentences, chars, script, lines, reasons } : null;
+}
+
+function hoverStateSignals(target, prepared, result, hoverMs, seenTooltips = new Set()) {
+  const out = [];
+  const checks = result.checks || {};
+  const tip = checks.tooltip && checks.tooltip.text != null ? checks.tooltip : (checks.titleText ? { kind: 'title', text: checks.titleText } : null);
+  const wording = tip ? tooltipWording(tip.text, tip.lines) : null;
+  if (wording && !seenTooltips.has(wording.text)) {
+    seenTooltips.add(wording.text);
+    out.push(keyboardFinding('tooltipVerbose', target.selector,
+      `Tooltip reads as an explanation, not a name: ${wording.reasons.join(', ')} ("${wording.text}"). A tooltip is read in passing while the pointer rests; a sentence or paragraph there is skimmed or missed.`,
+      { kind: tip.kind, ...wording }, result.rect || prepared.rect,
+      'Keep the tooltip to the action or object name, a noun phrase without a full stop (plus a shortcut if any). Move the explanation to a help popover the user opens on purpose (a ? icon beside the control), where full sentences are fine. Deliberate: data-ui-audit-tooltip-exempt="<reason>".',
+      { severity: 'Polish', category: 'copy', threshold: { maxChars: TOOLTIP_MAX_CHARS, maxSentences: 1, maxLines: TOOLTIP_MAX_LINES } }));
+  }
+  const shift = checks.layoutShift;
+  if (shift) {
+    const what = { size: 'changes size', transform: 'moves or scales itself', moved: 'moves', neighbours: 'pushes neighbouring elements' };
+    out.push(keyboardFinding('hoverLayoutShift', target.selector,
+      `Hover ${shift.kinds.map(kind => what[kind]).join(' and ')}. A hovered control that grows, lifts, or shifts its row slides out from under the pointer and makes the layout twitch; hover should change colour or outline only.`,
+      shift, result.rect || prepared.rect,
+      'Keep the hover state to colour, background, border colour, or outline (reserve border width at rest); if motion is wanted, let a child carry it, not the hovered box. For deliberate motion mark data-ui-audit-hover-exempt="<reason>".',
+      { severity: 'Polish', category: 'heuristic', threshold: { sizePx: 0.5, neighbourPx: 0.5, translatePx: 0.5, scaleDelta: 0.001 } }));
+  }
+  for (const text of checks.stateContrast || []) {
+    const measured = { target: target.selector, text: text.text, hoverRatio: text.ratio, restRatio: text.restRatio,
+      fg: text.fg, bg: text.bg, restFg: text.restFg, restBg: text.restBg, fontPx: text.fontPx, bold: text.bold, large: text.large };
+    if (text.indeterminate) {
+      out.push(keyboardFinding('hoverStateContrast', text.selector,
+        `Hovered text "${text.text}" is painted through ${text.reason}; its hover-state contrast needs a pixel check.`,
+        { ...measured, ratioVsResolvedBg: text.ratio, bgIndeterminateReason: text.reason }, text.rect,
+        `Sample the hovered text pixels from a screenshot and keep at least ${text.min}:1.`,
+        { severity: 'Risk', confidence: 'needs-visual', category: 'contrast', standard: 'WCAG 1.4.3', threshold: { min: text.min } }));
+    } else {
+      out.push(keyboardFinding('hoverStateContrast', text.selector,
+        `Hovered text "${text.text}" contrast ${text.ratio}:1 is below ${text.min}:1 (at rest ${text.restRatio}:1).`,
+        measured, text.rect,
+        `Pick hover colours that keep text at ${text.min}:1 against the hover background.`,
+        { severity: 'Fail', confidence: 'auto-measured', category: 'contrast', standard: 'WCAG 1.4.3', threshold: { min: text.min } }));
+    }
+  }
+  if (checks.iconOnly && !checks.tooltip) {
+    out.push(keyboardFinding('iconButtonNoTooltip', target.selector,
+      'Icon-only button shows no tooltip on hover: no title, no visible role=tooltip, no visible aria-describedby target, no open popover. Users hover an unlabelled icon to learn what it does.',
+      { hoveredMs: hoverMs, maxWaitMs: TOOLTIP_WAIT_MS }, result.rect || prepared.rect,
+      'Show the action name in a tooltip on hover and keyboard focus (a tooltip component with role=tooltip, or title as a minimum). If the icon is universally understood in context, mark data-ui-audit-tooltip-exempt="<reason>".',
+      { severity: 'Polish', category: 'heuristic', threshold: { maxWaitMs: TOOLTIP_WAIT_MS } }));
+  }
+  return out;
+}
+
+const MOTION_RESTORE_WAIT_MS = 1000;
+async function runReducedMotionProbe(cdp, sessionId, theme, whitelist = [], baselineEntries = []) {
+  const restore = [{ name: 'prefers-color-scheme', value: theme }];
+  await cdp.send('Emulation.setEmulatedMedia',
+    { features: restore.concat([{ name: 'prefers-reduced-motion', value: 'reduce' }]) }, sessionId);
+  let scan;
+  try {
+    // Media changes reach CSS on the next style update and matchMedia listeners before the
+    // next frame; the short sleep covers a framework re-render triggered by the listener.
+    await nextPaint(cdp, sessionId);
+    await sleep(50);
+    scan = await runtimeJson(cdp, sessionId, `window.__uiAuditPointerProbe.reducedMotionScan(${JSON.stringify(whitelist || [])})`);
+  } finally {
+    await cdp.send('Emulation.setEmulatedMedia', { features: restore }, sessionId);
+    await nextFrame(cdp, sessionId);
+    await runtimeJson(cdp, sessionId, `(() => {
+      if (!document.getAnimations) return true;
+      const finite = document.getAnimations().filter(a => a.playState === 'running' &&
+        Number.isFinite(a.effect?.getComputedTiming?.().endTime));
+      return Promise.race([Promise.all(finite.map(a => a.finished.catch(() => null))),
+        new Promise(resolve => setTimeout(resolve, ${MOTION_RESTORE_WAIT_MS}))]).then(() => true);
+    })()`);
+  }
+  if (!scan.reduce) throw new Error('prefers-reduced-motion emulation did not apply');
+  if (!scan.supported) return { findings: [], proof: { status: 'not-applicable', reason: 'document.getAnimations is unavailable', running: 0, reported: 0 } };
+  const baselineKeys = new Set((baselineEntries || []).filter(item => item && typeof item === 'object')
+    .map(item => `${item.rule}|${item.selector}`));
+  const findings = scan.items.map(item => keyboardFinding('reducedMotionIgnored', item.selector,
+    `Animation keeps running with prefers-reduced-motion: reduce (${item.animations.map(a => `${a.name}${a.iterations === 'infinite' ? ' infinite' : ''}`).join(', ')}). Users who ask the system for less motion still get a looping or long animation.`,
+    { animations: item.animations }, item.rect,
+    'Stop or replace the animation under @media (prefers-reduced-motion: reduce) (or the matchMedia equivalent for script-driven motion); a busy indicator belongs inside role=status, role=progressbar, or aria-busy=true. Essential motion: data-ui-audit-reduced-motion-exempt="<reason>".',
+    { severity: 'Risk', confidence: 'auto-measured', category: 'accessibility', standard: 'WCAG 2.3.3 / Vercel WIG',
+      threshold: { iterations: 'infinite', orActiveDurationMs: 5000 } }))
+    .filter(finding => !baselineKeys.has(`${finding.rule}|${finding.selector}`));
+  return { findings, proof: { status: 'checked', running: scan.running, reported: findings.length } };
+}
+
+// React recovers from these hydration invariants by rendering on the client, and an
+// interrupted media play() is a race the visitor never sees (Impeccable script_errors.rs).
+const RECOVERABLE_REACT_ERRORS = [418, 419, 422, 423, 425];
+function recoverableScriptError(message) {
+  const react = /Minified React error #(\d+)(?!\d)/.exec(message);
+  if (react && RECOVERABLE_REACT_ERRORS.includes(Number(react[1]))) return 'React recoverable hydration error';
+  if (message.includes('AbortError') && message.includes('The play() request was interrupted')) return 'interrupted media play()';
+  return null;
+}
+
+function scriptErrorSignals(details, baselineEntries = []) {
+  const byMessage = new Map();
+  for (const item of details) {
+    const exception = item.exception || {};
+    const described = String(exception.description ?? (exception.value !== undefined ? exception.value : '') ?? '').split('\n')[0].trim();
+    const error = described || String(item.text || 'Uncaught error').trim();
+    const frame = item.stackTrace?.callFrames?.[0];
+    const url = item.url || frame?.url || null;
+    const line = Number.isInteger(item.lineNumber) ? item.lineNumber + 1 : (frame ? frame.lineNumber + 1 : null);
+    const column = Number.isInteger(item.columnNumber) ? item.columnNumber + 1 : (frame ? frame.columnNumber + 1 : null);
+    const key = error;
+    if (byMessage.has(key)) { byMessage.get(key).count++; continue; }
+    byMessage.set(key, { error, text: String(item.text || ''), url, line, column, count: 1 });
+  }
+  const baselineKeys = new Set((baselineEntries || []).filter(entry => entry && typeof entry === 'object')
+    .map(entry => `${entry.rule}|${entry.selector}`));
+  const out = [];
+  for (const entry of byMessage.values()) {
+    const selector = `uncaught:${entry.error.slice(0, 120)}`;
+    if (baselineKeys.has(`scriptError|${selector}`)) continue;
+    const where = entry.url ? ` at ${entry.url}${entry.line ? ':' + entry.line : ''}` : '';
+    const recoverable = recoverableScriptError(`${entry.text} ${entry.error}`);
+    out.push(keyboardFinding('scriptError', selector,
+      `Uncaught ${entry.text.includes('(in promise)') ? 'promise rejection' : 'exception'}: ${entry.error}${where}.${recoverable ? ` Classified as ${recoverable}, so it is advisory rather than a broken app.` : ' Whatever the failing code was meant to render or wire up is missing from what this audit measured.'}`,
+      { message: entry.error, url: entry.url, line: entry.line, column: entry.column, count: entry.count, inPromise: entry.text.includes('(in promise)') },
+      null,
+      'Fix or catch the error at its source; a broken script silently removes behaviour the screenshot cannot show.',
+      recoverable
+        ? { severity: 'Polish', category: 'runtime', threshold: {} }
+        : { severity: 'Risk', confidence: 'auto-measured', category: 'runtime', threshold: {} }));
+  }
+  return out;
 }
 
 function signalChannel(signal) {
@@ -948,7 +1188,9 @@ function capOptionalAdvisories(items, max, suppression) {
     if (!buckets.has(item.rule)) buckets.set(item.rule, []);
     buckets.get(item.rule).push(item);
   }
-  const rules = [...buckets.keys()];
+  // Rarest rules first, as in audit.js fairCap: a rule repeating dozens of times loses its tail
+  // before a rule with one signal loses that signal.
+  const rules = [...buckets.keys()].sort((a, b) => buckets.get(a).length - buckets.get(b).length);
   const kept = [];
   let cursor = 0;
   while (kept.length < max && rules.length) {
@@ -1043,7 +1285,7 @@ try {
     const url = routeUrl(route);
     const identity = { route, viewport: vp.name, theme, state, adaptation };
     const cell = { ...identity, index: spec.index };
-    const timings = { navigationMs: 0, stateSetupMs: 0, detectMs: 0, keyboardMs: 0, pointerMs: 0, escapeMs: 0, screenshotMs: 0, totalMs: 0 };
+    const timings = { navigationMs: 0, stateSetupMs: 0, detectMs: 0, keyboardMs: 0, pointerMs: 0, motionMs: 0, escapeMs: 0, screenshotMs: 0, totalMs: 0 };
     const cellStarted = Date.now();
     const cellFindings = [];
     const cellAdvisories = [];
@@ -1055,6 +1297,8 @@ try {
     let targetId = null;
     let browserContextId = null;
     let stopDocumentResponses = null;
+    let stopExceptions = null;
+    const scriptErrors = [];
     let mock = null;
     try {
       const isolated = await cdp.send('Target.createBrowserContext');
@@ -1064,6 +1308,10 @@ try {
       const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
       await cdp.send('Page.enable', {}, sessionId);
       await cdp.send('Network.enable', {}, sessionId);
+      // Uncaught exceptions from load through the last probe are evidence for scriptError.
+      stopExceptions = cdp.listen('Runtime.exceptionThrown', sessionId, params => {
+        if (params && params.exceptionDetails) scriptErrors.push(params.exceptionDetails);
+      });
       await cdp.send('Runtime.enable', {}, sessionId);
       await cdp.send('Emulation.setDeviceMetricsOverride', deviceMetrics(vp, adaptation), sessionId);
       // A phone cell must answer `(hover: none)` and `(pointer: coarse)` like a phone, or
@@ -1153,7 +1401,7 @@ try {
       let pointer;
       try {
         pointer = adaptation === 'none'
-          ? await runPointerProbe(cdp, sessionId, !!vp.isMobile, hoverSettings, auditCfg.whitelist || [], baseline)
+          ? await runPointerProbe(cdp, sessionId, !!vp.isMobile, hoverSettings, auditCfg.whitelist || [], baseline, auditCfg.contrast)
           : { findings: [], proof: { status: 'not-applicable', reason: 'hover is not part of adaptation coverage', expected: 0, checked: 0, missing: 0 } };
       } catch (error) {
         pointer = { findings: [], proof: { status: 'error', reason: String(error && error.message || error), expected: 0, checked: 0, missing: 0 } };
@@ -1190,6 +1438,24 @@ try {
         timings.screenshotMs += Date.now() - shotStarted;
       }
 
+      // After every measurement and screenshot, before Escape: reduced motion is emulated only
+      // for this scan and restored, so nothing else in the cell reads the reduced state.
+      const motionStarted = Date.now();
+      let motion;
+      try {
+        motion = adaptation === 'none'
+          ? await runReducedMotionProbe(cdp, sessionId, theme, auditCfg.whitelist || [], baseline)
+          : { findings: [], proof: { status: 'not-applicable', reason: 'reduced motion is not part of adaptation coverage', running: 0, reported: 0 } };
+      } catch (error) {
+        motion = { findings: [], proof: { status: 'error', reason: String(error && error.message || error), running: 0, reported: 0 } };
+      }
+      timings.motionMs = Date.now() - motionStarted;
+      cell.reducedMotionProbe = motion.proof;
+      for (const signal of motion.findings) {
+        signal.scroll = 'motion'; signal.cell = identity;
+        addSignal(signal, cellFindings, cellAdvisories);
+      }
+
       // Destructive: Escape closes the dialog, so this is the last thing that
       // touches the page in this cell. No evidence is read from the DOM after it.
       const escapeStarted = Date.now();
@@ -1203,6 +1469,13 @@ try {
       cell.escapeProbe = escape.proof;
       for (const signal of escape.findings) {
         signal.scroll = 'escape'; signal.cell = identity;
+        addSignal(signal, cellFindings, cellAdvisories);
+      }
+
+      const scriptSignals = scriptErrorSignals(scriptErrors, baseline);
+      cell.scriptErrors = { status: 'checked', uncaught: scriptErrors.length, reported: scriptSignals.length };
+      for (const signal of scriptSignals) {
+        signal.scroll = 'runtime'; signal.cell = identity;
         addSignal(signal, cellFindings, cellAdvisories);
       }
 
@@ -1235,6 +1508,8 @@ try {
         cell.status = 'error'; cell.error = 'keyboard probe incomplete: ' + (keyboard.proof.reason || keyboard.proof.status);
       } else if (!['checked', 'not-applicable'].includes(pointer.proof.status)) {
         cell.status = 'error'; cell.error = 'hover probe incomplete: ' + (pointer.proof.reason || pointer.proof.status);
+      } else if (!['checked', 'not-applicable'].includes(motion.proof.status)) {
+        cell.status = 'error'; cell.error = 'reduced-motion probe incomplete: ' + (motion.proof.reason || motion.proof.status);
       } else if (!['checked', 'not-applicable'].includes(escape.proof.status)) {
         cell.status = 'error'; cell.error = 'escape probe incomplete: ' + (escape.proof.reason || escape.proof.status);
       } else {
@@ -1273,6 +1548,7 @@ try {
       return { cell, findings: [], advisories: [] };
     } finally {
       if (stopDocumentResponses) stopDocumentResponses();
+      if (stopExceptions) stopExceptions();
       if (mock) await mock.cleanup();
       if (targetId) { try { await cdp.send('Target.closeTarget', { targetId }); } catch {} }
       if (browserContextId) { try { await cdp.send('Target.disposeBrowserContext', { browserContextId }); } catch {} }

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edge alignment</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #1f2328; background: #fff; }
+  h1 { font-size: 24px; margin: 0 0 16px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; background: #fff; }
+  .form label { display: block; margin-bottom: 4px; }
+  .form input { display: block; box-sizing: border-box; width: 320px; height: 36px; padding: 0 8px; margin: 0 0 12px;
+    border: 1px solid #8c959f; border-radius: 6px; font: inherit; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; align-items: start; }
+  .cards article { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; box-sizing: border-box; }
+  .cards p { margin: 0; }
+  .toolbar { display: flex; align-items: flex-end; gap: 8px; }
+  .toolbar button { box-sizing: border-box; height: 36px; padding: 0 12px; border: 1px solid #8c959f; border-radius: 6px;
+    background: #f6f8fa; color: #1f2328; font: inherit; }
+  .toolbar button.tall { height: 40px; }
+  .steps p { margin: 0 0 4px; }
+  .steps ul { list-style: none; margin: 0; padding-left: 3px; }
+  .centred { text-align: center; }
+  .centred h3 { margin: 0 0 8px; font-size: 16px; }
+  .centred p { margin: 0 0 8px; }
+  .centred .box { height: 40px; margin: 8px auto; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; }
+  .tiles { display: flex; align-items: flex-start; gap: 16px; }
+  .tiles div { width: 160px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; box-sizing: border-box; }
+  .solo div { width: 200px; height: 40px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Edge alignment</h1>
+
+  <!-- E1: one form label sits 2px right of the column its peers and the fields share. -->
+  <section class="card form" id="case-form" aria-label="Contact form">
+    <h2>Contact</h2>
+    <label for="name">Name</label>
+    <input id="name" autocomplete="name">
+    <label for="email" id="bad-label-email" style="padding-left: 2px">Email</label>
+    <input id="email" autocomplete="email">
+    <label for="phone">Phone</label>
+    <input id="phone" autocomplete="tel">
+  </section>
+
+  <!-- E2: the middle card of a top-aligned row starts 3px lower than the two beside it. -->
+  <section class="card" id="case-cards" aria-label="Summary cards">
+    <div class="cards">
+      <article style="height: 120px"><p>Open orders</p></article>
+      <article id="bad-card-mid" style="height: 150px; margin-top: 3px"><p>Shipped today</p></article>
+      <article style="height: 130px"><p>Returns</p></article>
+    </div>
+  </section>
+
+  <!-- E3: a bottom-aligned toolbar where one button rides 1px above the shared bottom line. -->
+  <section class="card" id="case-toolbar" aria-label="Editor toolbar">
+    <div class="toolbar" role="toolbar" aria-label="Formatting">
+      <button type="button">Bold</button>
+      <button type="button" id="bad-tool-c" style="margin-bottom: 1px">Italic</button>
+      <button type="button" class="tall">Insert</button>
+    </div>
+  </section>
+
+  <!-- Precision: labels and fields exactly on one column. -->
+  <section class="card form" id="ok-form" aria-label="Aligned form">
+    <h2>Shipping</h2>
+    <label for="street">Street</label>
+    <input id="street" autocomplete="street-address">
+    <label for="city">City</label>
+    <input id="city" autocomplete="address-level2">
+    <label for="zip">Postal code</label>
+    <input id="zip" autocomplete="postal-code">
+  </section>
+
+  <!-- Precision: a list indented 3px under the paragraph that leads it is the design. -->
+  <section class="card steps" id="ok-steps" aria-label="Setup steps">
+    <h2>Setup</h2>
+    <p>Before you start</p>
+    <ul>
+      <li>Install the agent</li>
+      <li>Connect the account</li>
+      <li>Run the first sync</li>
+    </ul>
+  </section>
+
+  <!-- Precision: centred items of different widths are centred together, not left-misaligned. -->
+  <section class="card centred" id="ok-centred" aria-label="Centred group">
+    <h3>All caught up</h3>
+    <p>Nothing needs your review.</p>
+    <div class="box" style="width: 200px"></div>
+    <div class="box" style="width: 204px"></div>
+  </section>
+
+  <!-- Precision: boxes of different heights that share a top line. -->
+  <section class="card" id="ok-tops" aria-label="Top-aligned tiles">
+    <div class="tiles">
+      <div style="height: 40px"></div>
+      <div style="height: 42px"></div>
+      <div style="height: 90px"></div>
+    </div>
+  </section>
+
+  <!-- Precision: an unsupported 1-vs-1 pair 2px apart is below the visible threshold. -->
+  <section class="card solo" id="ok-solo" aria-label="Lone pair">
+    <div></div>
+    <div style="margin-left: 2px"></div>
+  </section>
+</main>
+</body>
+</html>

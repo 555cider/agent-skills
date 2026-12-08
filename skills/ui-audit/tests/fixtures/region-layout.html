@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Region layout</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #1f2328; background: #fff; }
+  main { max-width: 1180px; }
+  h1 { margin: 0 0 16px; font-size: 28px; }
+  h2 { margin: 40px 0 12px; font-size: 20px; }
+  p { margin: 0; }
+  .grid { display: flex; gap: 24px; align-items: flex-start; }
+  .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; background: #fff; width: 420px; }
+  .card > * + * { margin-top: 12px; }
+  .sub { border: 1px solid #d0d7de; border-radius: 6px; padding: 12px; }
+  .tile { background: #f6f8fa; border-radius: 6px; padding: 12px; }
+  .field { border: 1px solid #6e7781; border-radius: 6px; padding: 4px; }
+  .field select { font: inherit; width: 100%; border: 0; background: #fff; color: #1f2328; min-height: 36px; }
+  .chip { display: inline-block; border: 1px solid #d0d7de; border-radius: 999px; padding: 2px 10px; font-size: 14px; }
+  .frame { border: 1px solid #d0d7de; border-radius: 12px; padding: 6px; background: #fff; width: 360px; }
+  .frame-even { border: 1px solid #d0d7de; border-radius: 16px; padding: 7px; background: #fff; width: 360px; }
+  .well { border-radius: 12px; background: #eef1f4; padding: 16px; min-height: 48px; }
+  .well-even { border-radius: 8px; background: #eef1f4; padding: 16px; min-height: 48px; }
+  .panel-body { width: 640px; }
+  .panel-body h3, .panel-body .section-title { font-size: 18px; font-weight: 600; line-height: 1.4; }
+  .tight { margin: 4px 0 24px; }
+  .roomy { margin: 32px 0 8px; }
+  .clip-row { display: flex; gap: 32px; align-items: flex-start; height: 260px; }
+  .clip-box { position: relative; overflow: hidden; height: 120px; width: 240px; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px; }
+  .clip-box.visible { overflow: visible; }
+  .clip-box.static { position: static; }
+  .clip-box button { font: inherit; min-height: 36px; padding: 4px 12px; border: 1px solid #6e7781; border-radius: 6px; background: #fff; color: #1f2328; }
+  .menu-list { position: absolute; top: 52px; left: 8px; width: 200px; margin: 0; padding: 4px 0; list-style: none; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); z-index: 2; }
+  .menu-list li { padding: 4px 12px; line-height: 24px; }
+  .list-scroll { position: relative; overflow: auto; height: 100px; }
+  .list-scroll ul { position: absolute; top: 0; left: 0; right: 0; margin: 0; padding: 0; list-style: none; }
+  .list-scroll li { line-height: 28px; padding: 0 8px; }
+  .tip { position: fixed; left: 900px; top: 262px; padding: 6px 10px; background: #1f2328; color: #fff; border-radius: 4px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Region layout</h1>
+
+  <h2>Clipped popups</h2>
+  <div class="clip-row">
+    <div class="clip-box" id="cp-box">
+      <button type="button" aria-haspopup="menu">Actions</button>
+      <ul role="menu" class="menu-list" id="cp-menu" aria-label="Clipped actions">
+        <li role="menuitem">Rename</li>
+        <li role="menuitem">Duplicate</li>
+        <li role="menuitem">Move to folder</li>
+        <li role="menuitem">Export copy</li>
+        <li role="menuitem">Delete</li>
+      </ul>
+    </div>
+    <div class="clip-box visible" id="cp-visible">
+      <button type="button" aria-haspopup="menu">More</button>
+      <ul role="menu" class="menu-list" id="cp-visible-menu" aria-label="Open actions">
+        <li role="menuitem">Rename</li>
+        <li role="menuitem">Duplicate</li>
+        <li role="menuitem">Move to folder</li>
+        <li role="menuitem">Export copy</li>
+        <li role="menuitem">Delete</li>
+      </ul>
+    </div>
+    <div class="clip-box" id="cp-scroll-outer">
+      <div class="list-scroll">
+        <ul role="listbox" id="cp-scroll-list" aria-label="Levels">
+          <li role="option" aria-selected="true">Level 1</li>
+          <li role="option" aria-selected="false">Level 2</li>
+          <li role="option" aria-selected="false">Level 3</li>
+          <li role="option" aria-selected="false">Level 4</li>
+          <li role="option" aria-selected="false">Level 5</li>
+          <li role="option" aria-selected="false">Roof</li>
+        </ul>
+      </div>
+    </div>
+    <div class="clip-box static" id="cp-fixed-host">
+      <button type="button" aria-describedby="cp-fixed-tip">Info</button>
+      <div role="tooltip" class="tip" id="cp-fixed-tip">Fixed tooltip escapes the clip</div>
+    </div>
+  </div>
+
+  <h2>Nested cards</h2>
+  <div class="grid">
+    <section class="card" id="nc-outer" aria-label="Project export">
+      <div class="sub" id="nc-inner">
+        <strong>Export settings</strong>
+        <p>Files are written to the project folder after each save.</p>
+      </div>
+      <div class="tile" id="nc-fill">
+        <strong>Storage used</strong>
+        <p>4.2 GB of 10 GB in this workspace.</p>
+      </div>
+      <div class="field" id="nc-field">
+        <select aria-label="Office">
+          <option>Seoul, Gangnam-gu head office</option>
+          <option>Busan branch office</option>
+        </select>
+      </div>
+      <span class="chip" id="nc-chip">Draft revision 12</span>
+    </section>
+  </div>
+
+  <h2>Nested corner radii</h2>
+  <div class="grid">
+    <div class="frame" id="nr-outer">
+      <div class="well" id="nr-inner">Inner well with the same 12px corners as its frame.</div>
+    </div>
+    <div class="frame-even" id="nr-ok-outer">
+      <div class="well-even" id="nr-ok-inner">Inner radius 8px = outer 16px minus 8px inset.</div>
+    </div>
+  </div>
+
+  <h2>Heading rhythm</h2>
+  <section class="panel-body" id="hr-panel" aria-label="Settings">
+    <p>The project keeps every saved revision, so you can compare two versions side by side and restore an earlier one without losing later work.</p>
+    <h3 class="tight" id="hr-bad-1">Layout options</h3>
+    <p>Choose how floors are stacked in the model tree and whether imported drawings keep their own layers when they are placed on a level.</p>
+    <div role="heading" aria-level="3" class="section-title tight" id="hr-bad-2">Output format</div>
+    <p>Exports use the units set for the project. Coordinates are written relative to the site origin unless a survey point has been placed.</p>
+    <h3 class="roomy" id="hr-ok">Advanced options</h3>
+    <p>These settings change how geometry is simplified for export and are rarely needed for day-to-day work on a project.</p>
+  </section>
+
+</main>
+</body>
+</html>

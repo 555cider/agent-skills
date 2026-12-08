@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button craft</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #1f2328; background: #fff; }
+  section { margin-bottom: 28px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; color: #1f2328; cursor: pointer; }
+  /* seven different looks for labelled buttons */
+  .v-primary { height: 36px; padding: 0 16px; border: 0; border-radius: 6px; background: #1f2328; color: #fff; }
+  .v-secondary { height: 36px; padding: 0 16px; border: 1px solid #8c959f; border-radius: 6px; background: #fff; }
+  .v-danger { height: 36px; padding: 0 16px; border: 0; border-radius: 6px; background: #cf222e; color: #fff; }
+  .v-pill { height: 36px; padding: 0 20px; border: 0; border-radius: 999px; background: #0f766e; color: #fff; }
+  .v-big { height: 48px; padding: 0 24px; border: 0; border-radius: 8px; background: #1f2328; color: #fff; font-size: 18px; }
+  .v-outline-blue { height: 40px; padding: 0 12px; border: 2px solid #0969da; border-radius: 0; background: #fff; color: #0550ae; }
+  .v-small-bold { height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: #d0d7de; font-size: 12px; font-weight: 700; }
+  .icon { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid #8c959f; border-radius: 6px; background: #fff; }
+  .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+  .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; display: inline-flex; gap: 8px; }
+  table { border-collapse: collapse; }
+  td { padding: 6px 12px; border-bottom: 1px solid #d0d7de; }
+  ul.items { list-style: none; padding: 0; margin: 0; }
+  ul.items li { display: flex; gap: 12px; align-items: center; padding: 4px 0; }
+  /* tabs */
+  [role=tablist] { display: flex; gap: 4px; margin-bottom: 12px; }
+  [role=tab] { font: inherit; font-size: 15px; padding: 8px 12px; min-height: 40px; border: 0; border-bottom: 2px solid transparent; background: none; }
+  #weight-tabs [aria-selected=true] { font-weight: 700; }
+  #fixed-tabs [role=tab] { width: 120px; }
+  #fixed-tabs [aria-selected=true] { font-weight: 700; }
+  #reserve-tabs [role=tab] { display: inline-flex; flex-direction: column; align-items: center; }
+  #reserve-tabs [role=tab]::after { content: attr(data-label); font-weight: 700; height: 0; visibility: hidden; overflow: hidden; }
+  #reserve-tabs [aria-selected=true] { font-weight: 700; }
+  #color-tabs [aria-selected=true] { color: #0550ae; border-bottom-color: #0550ae; }
+  #glyph-tabs [role=tab]::before { content: "2"; margin-right: 6px; color: #8c959f; }
+  #glyph-tabs [aria-selected=true] { font-weight: 700; }
+  nav.crumbs ol { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 12px; }
+  nav.crumbs [aria-current=page] { font-weight: 700; }
+  nav.side ul { list-style: none; padding: 0; margin: 0; width: 200px; }
+  nav.side a { display: block; padding: 8px 12px; color: #1f2328; }
+  nav.side a[aria-current=page] { font-weight: 700; }
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+</svg>
+<main>
+  <h1>단추 다듬기</h1>
+
+  <section id="sprawl">
+    <h2>단추 모양 7가지</h2>
+    <div role="toolbar" aria-label="문서 작업" class="row" id="doc-toolbar">
+      <button class="v-secondary" type="button" id="toolbar-save">저장</button>
+      <button class="v-danger" type="button">삭제</button>
+      <button class="v-pill" type="button">공유</button>
+      <button class="v-outline-blue" type="button">미리 보기</button>
+    </div>
+    <p class="row">
+      <button class="v-big" type="button">시작</button>
+      <button class="v-small-bold" type="button">태그 추가</button>
+    </p>
+    <form class="row" id="settings-form" onsubmit="return false">
+      <button class="v-primary" type="submit" id="form-save">저장</button>
+    </form>
+  </section>
+
+  <section id="dups">
+    <h2>같은 묶음의 같은 동작</h2>
+    <div role="toolbar" aria-label="보고서" class="row" id="dup-toolbar">
+      <button class="v-secondary" type="button">내보내기</button>
+      <button class="v-secondary" type="button">인쇄</button>
+      <button class="v-secondary" type="button"> 내보내기 </button>
+    </div>
+    <div class="card" id="dup-card">
+      <button class="icon" type="button" aria-label="필터" title="필터"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
+      <button class="icon" type="button" aria-label="설정" title="설정"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+      <button class="icon" type="button" aria-label="필터 열기" title="필터"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
+    </div>
+  </section>
+
+  <section id="rows">
+    <h2>행마다 같은 동작 (정상)</h2>
+    <table id="row-table">
+      <tbody>
+        <tr><td>1층 평면도</td><td><button class="v-secondary" type="button">삭제</button></td></tr>
+        <tr><td>2층 평면도</td><td><button class="v-secondary" type="button">삭제</button></td></tr>
+        <tr><td>지붕 평면도</td><td><button class="v-secondary" type="button">삭제</button></td></tr>
+      </tbody>
+    </table>
+    <ul class="items" id="row-list">
+      <li><span>벽</span><button class="v-secondary" type="button">편집</button></li>
+      <li><span>문</span><button class="v-secondary" type="button">편집</button></li>
+    </ul>
+  </section>
+
+  <section id="tabs">
+    <h2>선택 굵기</h2>
+    <div role="tablist" id="weight-tabs" aria-label="굵기로 선택">
+      <button role="tab" aria-selected="true">개요</button>
+      <button role="tab" aria-selected="false">활동 기록</button>
+      <button role="tab" aria-selected="false">설정</button>
+    </div>
+    <div role="tablist" id="fixed-tabs" aria-label="폭 고정">
+      <button role="tab" aria-selected="true">개요</button>
+      <button role="tab" aria-selected="false">활동 기록</button>
+      <button role="tab" aria-selected="false">설정</button>
+    </div>
+    <div role="tablist" id="reserve-tabs" aria-label="굵은 폭 예약">
+      <button role="tab" aria-selected="true" data-label="개요">개요</button>
+      <button role="tab" aria-selected="false" data-label="활동 기록">활동 기록</button>
+      <button role="tab" aria-selected="false" data-label="설정">설정</button>
+    </div>
+    <div role="tablist" id="color-tabs" aria-label="색으로 선택">
+      <button role="tab" aria-selected="true">개요</button>
+      <button role="tab" aria-selected="false">활동 기록</button>
+      <button role="tab" aria-selected="false">설정</button>
+    </div>
+    <div role="tablist" id="glyph-tabs" aria-label="앞 점 표시">
+      <button role="tab" aria-selected="true">개요</button>
+      <button role="tab" aria-selected="false">활동 기록</button>
+      <button role="tab" aria-selected="false">설정</button>
+    </div>
+    <nav class="crumbs" id="crumb-nav" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="#p">프로젝트</a></li>
+        <li><a href="#b">건물</a></li>
+        <li><a href="#f" aria-current="page">1층</a></li>
+      </ol>
+    </nav>
+    <nav class="side" id="side-nav" aria-label="옆 메뉴">
+      <ul>
+        <li><a href="#a" aria-current="page">프로젝트</a></li>
+        <li><a href="#b">건물</a></li>
+        <li><a href="#c">설정</a></li>
+      </ul>
+    </nav>
+  </section>
+</main>
+  <section id="cube" aria-label="View cube">
+    <style>
+      .cube{position:relative;width:90px;height:90px;transform-style:preserve-3d;transform:rotateX(-30deg) rotateY(-45deg);margin:30px}
+      .face{position:absolute;inset:0;display:grid;grid-template:1fr 1fr/1fr 1fr;background:#f4f5f7;border:1px solid #c9ced4}
+      .face.top{transform:rotateX(90deg) translateZ(45px)}
+      .face.front{transform:translateZ(45px)}
+      .face button{border:0;background:transparent;padding:0}
+    </style>
+    <div class="cube">
+      <div class="face top"><button type="button" aria-label="위·앞에서 보기"></button><button type="button" aria-label="위에서 보기"></button></div>
+      <div class="face front"><button type="button" aria-label="위·앞에서 보기"></button><button type="button" aria-label="앞에서 보기"></button></div>
+    </div>
+  </section>
+</body>
+</html>

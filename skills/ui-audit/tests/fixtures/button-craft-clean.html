@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button craft (clean)</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #1f2328; background: #fff; }
+  section { margin-bottom: 28px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  button { font: inherit; font-size: 14px; height: 36px; padding: 0 16px; border-radius: 6px; cursor: pointer; color: #1f2328; }
+  .primary { border: 0; background: #1f2328; color: #fff; }
+  .secondary { border: 1px solid #8c959f; background: #fff; }
+  .quiet { border: 0; background: transparent; }
+  .quiet:hover, .secondary:hover { background: #eaeef2; }
+  .icon { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #8c959f; background: #fff; }
+  .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+  .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; }
+  table { border-collapse: collapse; }
+  td { padding: 6px 12px; border-bottom: 1px solid #d0d7de; }
+  [role=tablist] { display: flex; gap: 4px; margin-bottom: 12px; }
+  [role=tab] { font-size: 15px; height: auto; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: none; }
+  #color-tabs [aria-selected=true] { color: #0550ae; border-bottom-color: #0550ae; }
+  #flex-tabs [role=tab] { flex: 1 1 0; }
+  #flex-tabs [aria-selected=true] { font-weight: 700; }
+  #reserve-tabs [role=tab] { display: inline-flex; flex-direction: column; align-items: center; }
+  #reserve-tabs [role=tab]::after { content: attr(data-label); font-weight: 700; height: 0; visibility: hidden; overflow: hidden; }
+  #reserve-tabs [aria-selected=true] { font-weight: 700; }
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+</svg>
+<main>
+  <h1>도면 목록</h1>
+
+  <section>
+    <div role="toolbar" aria-label="도면 작업" class="row">
+      <button class="primary" type="button">새 도면</button>
+      <button class="secondary" type="button">가져오기</button>
+      <button class="icon" type="button" aria-label="필터" title="필터"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
+      <button class="icon" type="button" aria-label="설정" title="설정"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+    </div>
+  </section>
+
+  <section>
+    <table id="clean-rows">
+      <tbody>
+        <tr><td>1층 평면도</td><td><button class="quiet" type="button">열기</button></td><td><button class="quiet" type="button">삭제</button></td></tr>
+        <tr><td>2층 평면도</td><td><button class="quiet" type="button">열기</button></td><td><button class="quiet" type="button">삭제</button></td></tr>
+        <tr><td>지붕 평면도</td><td><button class="quiet" type="button">열기</button></td><td><button class="quiet" type="button">삭제</button></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <form class="row" onsubmit="return false" aria-label="도면 정보">
+      <button class="secondary" type="button">취소</button>
+      <button class="primary" type="submit">저장</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <form class="row" onsubmit="return false" aria-label="층 정보">
+      <button class="secondary" type="button">취소</button>
+      <button class="primary" type="submit">저장</button>
+    </form>
+  </section>
+
+  <section>
+    <div role="tablist" id="color-tabs" aria-label="색으로 선택">
+      <button role="tab" aria-selected="true">개요</button>
+      <button role="tab" aria-selected="false">활동 기록</button>
+      <button role="tab" aria-selected="false">설정</button>
+    </div>
+    <div role="tablist" id="flex-tabs" aria-label="균등 폭" style="width: 480px">
+      <button role="tab" aria-selected="true">개요</button>
+      <button role="tab" aria-selected="false">활동 기록</button>
+      <button role="tab" aria-selected="false">설정</button>
+    </div>
+    <div role="tablist" id="reserve-tabs" aria-label="굵은 폭 예약">
+      <button role="tab" aria-selected="true" data-label="개요">개요</button>
+      <button role="tab" aria-selected="false" data-label="활동 기록">활동 기록</button>
+      <button role="tab" aria-selected="false" data-label="설정">설정</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dark theme without color-scheme</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #e6e6e6; }
+  /* The theme is painted on the app root, not on body, as single-page apps do. */
+  #app { min-height: 100vh; padding: 24px; background: #141414; }
+  label { display: block; margin-top: 16px; }
+  select, input { font: inherit; min-height: 40px; padding: 6px 8px; border: 1px solid #8a8a8a; border-radius: 6px; }
+  #themed-field { background: #262626; color: #e6e6e6; }
+</style>
+</head>
+<body>
+<div id="app">
+<main>
+  <h1>Dark settings</h1>
+  <label for="native-select">Region</label>
+  <select id="native-select"><option>Seoul</option><option>Busan</option></select>
+  <label for="themed-field">Name</label>
+  <input id="themed-field" type="text" value="Kim">
+</main>
+</div>
+</body>
+</html>

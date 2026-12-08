@@ -46,10 +46,10 @@
       "name": "ui-audit",
       "source": "./skills/ui-audit",
       "skills": ["."],
-      "version": "1.4.0",
+      "version": "1.5.0",
       "author": { "name": "555cider" },
       "license": "MIT",
-      "description": "Visual QA gate that measures the live DOM first — contrast, overflow, focus, target size, widget contracts — before any screen is called done.",
+      "description": "Visual QA gate that measures the live DOM first — contrast, overflow, focus, target size, widget contracts, button and hover states, alignment — before any screen is called done.",
       "category": "design"
     },
     {

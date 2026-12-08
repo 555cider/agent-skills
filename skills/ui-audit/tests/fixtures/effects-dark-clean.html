@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dark theme with color-scheme</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; color: #e6e6e6; background: #141414; }
+  label { display: block; margin-top: 16px; }
+  select, input { font: inherit; min-height: 40px; padding: 6px 8px; border: 1px solid #8a8a8a; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dark settings</h1>
+  <label for="scheme-select">Region</label>
+  <select id="scheme-select"><option>Seoul</option><option>Busan</option></select>
+  <label for="scheme-field">Name</label>
+  <input id="scheme-field" type="text" value="Kim">
+</main>
+</body>
+</html>

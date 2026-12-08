@@ -38,6 +38,7 @@ Always do **Triage the measured findings**, then read only the sections the surf
 | Empty, error, loading, stale, or partial data states | Data feedback |
 | Icons or icon-only controls | Icon consistency |
 | Hover, motion, inline edit, show/hide panels, selecting or stepping through items | Motion & affordance nuance |
+| Buttons, toolbars, action rows | Buttons: states, variants, effects |
 | Tabs, dialogs, forms, menus, badges, carousels, steppers, search | Widget grammar & information scent |
 | Charts, KPIs, canvas visualizations | Charts & metrics interpretability |
 | Data tables and lists with columns | Tables: column hierarchy |
@@ -102,6 +103,9 @@ The audit sees boxes, not a workflow. Judge whether the screen reads as a compos
   scattered.
 - **[visual]** Card-inside-card, duplicate frames, decorative wrappers around
   already-framed controls — sections that look like accidental containers. `Polish`.
+  (A bordered or shadowed box inside a card is measured as `nestedCards`, and non-concentric
+  corners of nested rounded boxes as `nestedRadiusMismatch`; judge duplicate frames drawn other
+  ways here.)
 - **[visual]** Navigation depth and shape: side navigation past two levels turns a menu into a
   tree the user has to hold in memory; in-page navigation past three list levels does the same
   to a single document. A breadcrumb belongs on one line above the page title, and pagination
@@ -169,6 +173,16 @@ The audit sees boxes, not a workflow. Judge whether the screen reads as a compos
   are the primary scanning tool for the screen.
 - **[auto]** Narrow elements (buttons, inputs, badges, etc.) occupying a full row by themselves → `loneNarrowElement` (`Polish`). Prefer sharing the row with other elements.
 - **[auto]** Too many buttons listed in a single row → `excessiveButtonsInRow` (`Polish`). Prefer grouping some under a dropdown/menu.
+- **[visual]** Proximity before boxes: a frame that only compensates for weak spacing is one
+  frame too many; tighten the group first, then remove the box. Repeated cards, columns or
+  sections must be real peers, not a framework default applied to unequal content.
+  (`nestedCards` measures the card-in-card case.) `Polish`. (Impeccable)
+- **[visual]** Spacing comes from one scale (multiples of 4px) and sibling rhythm from `gap`,
+  not per-item margins; repetition that helps recognition is not monotony to be varied.
+  `Polish`. (Impeccable)
+- **[visual]** What one decision needs sits in one place: the user should not flip between
+  panels or tabs to compare the values a choice depends on. `Risk` on a primary workflow.
+  (Impeccable)
 
 
 ## Spacing rhythm & alignment  *([visual], beyond drift histograms)*
@@ -180,9 +194,14 @@ The audit sees boxes, not a workflow. Judge whether the screen reads as a compos
   inconsistent gaps that imply the wrong grouping. Within-group proximity should be
   visibly tighter than between-group spacing; prefer spacing/alignment before adding
   another container. `Polish`; `Risk` when grouping miscommunicates which
-  fields/actions belong together.
+  fields/actions belong together. (A heading closer to the block above than to its own
+  content is measured as `headingRhythm`.)
 - **[visual]** Rhythm breaks across repeated items (uneven internal padding, one card
   taller for no reason) even when each item individually passes. `Polish`.
+- **[visual]** Ink-level near-misses `edgeNearMiss` cannot see because it reads boxes: a
+  heading whose first glyph's side bearing leaves it 1–2px inside the column, hanging
+  punctuation, icon ink inside its box, baselines of mixed-size text in one row. Zoom the
+  crop before calling it. `Polish`. (Impeccable)
 
 ## Data feedback: empty / error / stale / partial  *([hybrid])*
 
@@ -251,12 +270,16 @@ states are *meaningfully distinct* is judgment.
 - **[hybrid]** Text glyphs standing in for icons (☰ ⇅ ⧩ ▸ ✕) beside a real icon set, or
   in a mockup of a product that has one. Check which icon library the components import
   and use it. `Polish`; `Risk` when the glyph renders differently per platform font.
+  Measured as `glyphAsIcon` for controls whose whole visible content is the glyph; glyphs
+  inside longer labels or in static text stay a visual check here.
 
 ## System & brand coherence  *([visual]/[hybrid])*
 
 - **[hybrid]** Does new UI reuse existing shared components / design tokens / utilities,
   or reinvent them? One-off CSS, bespoke button variants, custom spacing that duplicate
   established primitives → `Risk` for repeated components, `Polish` if isolated.
+  (The count of button looks per screen and same-name buttons that look different are
+  measured as `buttonVariantSprawl`; whether a look matches the shared component is not.)
 - **[visual]** Does it feel like the same product? Radius, border weight, spacing scale,
   type, icon size, shadows, hover/focus/disabled treatment should align with nearby
   screens. (Raw radius/shadow/hue *counts* are measured as `designSystemDrift`; this is
@@ -277,16 +300,18 @@ states are *meaningfully distinct* is judgment.
   forces a one-at-a-time workflow.
 - **[hybrid]** Chrome stays neutral; hue is spent on data and state. Page and panel
   backgrounds, borders, selected rows and tabs, and secondary buttons read as white or a
-  neutral gray, not a blue-gray or brand tint. A selected item with ARIA state painted in a
-  saturated fill is measured as `chromaticSelectionFill`; mark it with a neutral fill plus
-  an outline, a left bar, or a check. Judge the rest here: tinted page and panel
-  backgrounds, selection shown only by a class. `Polish`; `Risk` when the tinted chrome is
-  louder than the status colors on the same screen.
+  neutral gray, not a blue-gray or brand tint (measured as `tintedChrome`). A selected item
+  with ARIA state painted in a saturated fill is measured as `chromaticSelectionFill`; mark
+  it with a neutral fill plus an outline, a left bar, or a check. Judge the rest here:
+  gradient or image chrome the rule cannot read, selection shown only by a class. `Polish`;
+  `Risk` when the tinted chrome is louder than the status colors on the same screen.
 
 ## Motion & affordance nuance  *([visual], not measured)*
 
 - **[visual]** Does motion respect `prefers-reduced-motion` intent — large/looping/parallax
-  motion with no reduced path? `Risk`. (Often must be checked by toggling the media query.)
+  motion with no reduced path? `Risk`. Endless or > 5s CSS/Web Animations loops are measured as
+  `reducedMotionIgnored`; parallax, scroll-linked, `requestAnimationFrame`, canvas, and video
+  motion still need the media query toggled by hand.
 - **[visual]** Clickable-looks-static: a real action with no shape/border/fill/underline/
   state affordance, so users won't find it. `Risk`; `Fail` if required for a primary flow.
 - **[visual]** Static-looks-clickable: plain text or decoration styled like a button/link
@@ -314,12 +339,23 @@ states are *meaningfully distinct* is judgment.
   toggle label whose width changes (Play ↔ Pause: fix the width), a button that appears
   only in some states (keep its box with `visibility`), selection shown by bolder text,
   auto `scrollIntoView` on every pick. `Risk`: the user loses their place on each click.
+  Bolder selected text in a row of tabs, segments, or nav items is measured as
+  `selectionWeightShift`; the other causes still need the boundingBox comparison.
 - **[visual]** Multi-line inputs that grow with their content read better than a fixed box
   with a drag-resize handle. `Polish`.
 - **[visual]** A button whose effect is unclear or duplicated ("Check" when Save already
   validates) — remove it rather than explain it. `Polish`.
 - **[visual]** Hover/focus/active/selected affordance that resizes the component or relies
-  on a color-only shift that vanishes in one theme. `Polish`–`Risk`.
+  on a color-only shift that vanishes in one theme. `Polish`–`Risk`. The hover case is
+  measured as `hoverLayoutShift`; focus, active, and selected states still need this look.
+- **[visual]** A press or reveal animation that cannot be interrupted, or scales and rotates
+  around the wrong `transform-origin` (a menu growing from its center instead of its trigger).
+  `Polish`. (Vercel)
+- **[visual]** Blur, filter, and large-shadow effects spread over whole screens instead of an
+  isolated region, or `will-change` left on at rest. `Polish`; `Risk` when scrolling stutters.
+  (Impeccable)
+- **[visual]** `<meta name="theme-color">` does not match the page background in each theme, so
+  the mobile browser bar shows a seam. `Polish`. (Vercel)
 - **[hybrid]** A hover-only swap or reveal (an icon replacing a logo, actions appearing on a
   row) not gated by `@media (hover: hover)`. On touch, `:hover` sticks after a tap, so the
   swapped state stays until the next tap elsewhere. Keep `:focus-visible` ungated. `Polish`;
@@ -417,6 +453,44 @@ predict what happens next. Do not re-eyeball the measured ones.
   wide enough to show the whole query (~27 characters), does Enter work, does the query
   survive onto the results page? Reformulation is half of search behavior. `Risk` when
   editing a query means retyping it.
+
+## Buttons: states, variants, effects  *([visual]/[hybrid])*
+
+The measured side is `buttonVariantSprawl`, `duplicateActionInGroup`, `selectionWeightShift`,
+`glyphAsIcon`, `crampedButtonLabel`, `iconLabelMisalign`, `hoverLayoutShift`,
+`hoverStateContrast`, `iconButtonNoTooltip`, `tooltipVerbose`, `decorativeShadow`,
+`motionAtRest` and `transitionScope`. Judge the rest here.
+
+- **[hybrid]** A tooltip names the control in a few words (a noun phrase, no full stop, a
+  shortcut if any). An explanation the user needs before choosing goes in a help popover they
+  open on purpose (a `?` icon), written in full sentences; one they do not need is cut.
+  `tooltipVerbose` measures hovered and `title` tooltips; read the tooltips a text button only
+  shows after a delay by hand. `Polish`.
+
+- **[hybrid]** Every interactive control has its rest, hover, focus-visible, pressed,
+  disabled and busy states, and each state reads in every theme. Drive one control of each
+  kind through them; a missing pressed or busy state is the common gap. `Polish`; `Risk` when
+  a slow save shows no busy state and invites a second click. (Impeccable)
+- **[visual]** Pressed feedback is a press, not a show: a darker fill, an inset or a 1px
+  nudge, in one or two CSS declarations. Ripples, glows, springy scale and JS animation on
+  press are noise on a work screen. `Polish`.
+- **[visual]** Three button variants (filled, outline or tonal, text) cover almost every
+  screen; a fourth needs a reason. One filled button per surface, one or two secondary, the
+  rest in a menu. `Polish`; `Risk` when two filled buttons compete on a primary workflow.
+  (Impeccable)
+- **[visual]** Disabled looks inert: no saturated or dark fill, and a reason nearby when the
+  user cannot tell why (permission, read-only, missing input). `Polish`. (Impeccable)
+- **[hybrid]** A submit stays enabled until the request starts, then shows its busy state
+  in place without changing width; the label does not swap to a longer word. `Polish`.
+  (Vercel)
+- **[visual]** Depth explains state or layer, never decoration: one of border or shadow on
+  a surface, not both, and no shadow on resting buttons. `Polish`. (Impeccable)
+- **[visual]** Standard controls are not rebuilt for looks (custom scrollbars, bespoke
+  checkboxes, non-standard modals) unless the native one cannot do the job. `Polish`.
+  (Impeccable)
+- **[hybrid]** Transitions that convey state run 150–250 ms on `transform`/`opacity`, exits
+  faster than entrances, nothing animates on page load, and `will-change` is not left on at
+  rest. `Polish`. (Impeccable, Vercel)
 
 ## Charts & metrics interpretability  *([hybrid])*
 

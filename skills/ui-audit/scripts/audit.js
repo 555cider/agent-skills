@@ -194,7 +194,26 @@
     ruleDef('buttonLabelPunctuation', ruleButtonLabelPunctuation, 'document', 'microcopy'),
     ruleDef('genericConfirmLabel', ruleGenericConfirmLabel, 'document', 'microcopy'),
     ruleDef('mixedSpeechLevel', ruleMixedSpeechLevel, 'document', 'microcopy'),
-    ruleDef('mixedValueFormat', ruleMixedValueFormat, 'document', 'microcopy')
+    ruleDef('mixedValueFormat', ruleMixedValueFormat, 'document', 'microcopy'),
+    // Button craft: variants, duplicates, selection weight, glyph icons, label inset, icon optics.
+    ruleDef('buttonVariantSprawl', ruleButtonVariantSprawl, 'document', 'button'),
+    ruleDef('duplicateActionInGroup', ruleDuplicateActionInGroup, 'document', 'button'),
+    ruleDef('selectionWeightShift', ruleSelectionWeightShift, 'document', 'stability'),
+    ruleDef('glyphAsIcon', ruleGlyphAsIcon, 'document', 'button'),
+    ruleDef('crampedButtonLabel', ruleCrampedButtonLabel, 'document', 'button'),
+    ruleDef('iconLabelMisalign', ruleIconLabelMisalign, 'document', 'button'),
+    // Effects and chrome colour: decorative shadows, motion at rest, transition scope, tinted chrome.
+    ruleDef('decorativeShadow', ruleDecorativeShadow, 'document', 'effect'),
+    ruleDef('motionAtRest', ruleMotionAtRest, 'document', 'effect'),
+    ruleDef('transitionScope', ruleTransitionScope, 'document', 'effect'),
+    ruleDef('tintedChrome', ruleTintedChrome, 'document', 'effect'),
+    ruleDef('darkThemeNativeControls', ruleDarkThemeNativeControls, 'document', 'effect'),
+    // Region layout: nesting, corner radii, heading rhythm, clipped popups, edge alignment.
+    ruleDef('nestedCards', ruleNestedCards, 'document', 'layout'),
+    ruleDef('nestedRadiusMismatch', ruleNestedRadiusMismatch, 'document', 'layout'),
+    ruleDef('headingRhythm', ruleHeadingRhythm, 'document', 'layout'),
+    ruleDef('clippedPopup', ruleClippedPopup, 'document', 'layout'),
+    ruleDef('edgeNearMiss', ruleEdgeNearMiss, 'document', 'layout')
   ];
 
   function ruleDef(name, fn, phase, category, standard) {
@@ -202,6 +221,8 @@
   }
 
   function audit(userConfig) {
+    nthCache = new WeakMap();
+    nthCacheOn = true;
     var cfg = merge(DEFAULTS, userConfig || {});
     var isMobile = cfg.isMobile == null ? root.innerWidth <= 600 : !!cfg.isMobile;
     var findings = [];
@@ -228,6 +249,8 @@
         delete el.__uiAuditControlGroupData;
       });
       cachedElements = [];
+      nthCache = new WeakMap();
+      nthCacheOn = false;
       if (_getBoundingClientRect) {
         root.Element.prototype.getBoundingClientRect = _getBoundingClientRect;
       }
@@ -342,6 +365,9 @@
       if (!buckets[item.rule]) { buckets[item.rule] = []; order.push(item.rule); }
       buckets[item.rule].push(item);
     });
+    // Rarest rules first: when more rules fire than the cap holds, the rule repeating dozens of
+    // times loses its tail before a rule with one signal loses that signal.
+    order.sort(function (a, b) { return buckets[a].length - buckets[b].length; });
     var out = [], index = 0;
     while (out.length < max && order.length) {
       var rule = order[index % order.length];
@@ -2728,6 +2754,2590 @@
     return y >= 1900 && y <= 2199 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
   }
 
+  // ------------------------- button craft (unit A) -------------------------
+  // Thresholds partly derived from Impeccable (Apache-2.0); see ../NOTICE.md.
+  // Variant ceiling from Impeccable distill.md ("three button variants cover 90%"); the
+  // signature, the clustering, and the same-name comparison are our own measurement.
+  var CRAFT_BUTTON_SEL = 'button,[role=button],input[type=button],input[type=submit],input[type=reset]';
+  var CRAFT_SELECTION_SEL = '[role=tablist],[role=radiogroup],[role=listbox],[role=menu],[role=menubar],[role=tree],' +
+    '[data-ui-audit-selection-group],.segmented-control,.segment-control,.seg,.segmented';
+  var CRAFT_STATE_SEL = '[aria-pressed=true],[aria-pressed=mixed],[aria-selected=true],[aria-checked=true],' +
+    '[aria-expanded=true],[aria-current]:not([aria-current=false])';
+  var CRAFT_GROUP_SEL = '[role=toolbar],[role=group],form,dialog,[role=dialog],[role=alertdialog],[role=menu],article';
+  var CRAFT_ROW_SEL = 'li,tr,[role=row],[role=listitem],[role=gridcell]';
+
+  function craftExempt(el, name) {
+    var host = el.closest('[data-ui-audit-' + name + '-exempt]');
+    return !!host && !!(host.getAttribute('data-ui-audit-' + name + '-exempt') || '').trim();
+  }
+  // Text the user can see: sr-only spans and aria-hidden icon ligatures do not count.
+  function craftVisibleText(el) {
+    if (el.tagName === 'INPUT') return (el.value || '').replace(/\s+/g, ' ').trim();
+    var out = '';
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var p = n.parentElement;
+      if (!p || !isVisible(p) || isExempt(p)) continue;
+      out += n.nodeValue;
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+  // Accessible name, simplified: aria-label, aria-labelledby, content, value, title.
+  // Whitespace collapsed and case folded so 「저장」 and 「 저장 」, Save and SAVE meet.
+  function craftName(el) {
+    var name = (el.getAttribute('aria-label') || '').trim();
+    if (!name) {
+      name = (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(function (id) {
+        var t = document.getElementById(id);
+        return t ? (t.textContent || '') : '';
+      }).join(' ').trim();
+    }
+    if (!name) name = el.tagName === 'INPUT' ? (el.value || '') : (el.innerText || el.textContent || '');
+    if (!name.trim()) name = el.getAttribute('title') || '';
+    return name.replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+  // Every visible, enabled button-shaped control. Other widget roles (tab, menu item,
+  // option, switch) are named and styled by their own widget, so they are not buttons here.
+  function craftButtons(ctx) {
+    if (ctx.craftButtonList) return ctx.craftButtonList;
+    var els = qsa(CRAFT_BUTTON_SEL).concat(qsa('a[class]').filter(function (a) {
+      return /(^|[\s_-])(btn|button)([\s_-]|$)/i.test(a.className || '');
+    }));
+    var list = [], seen = new Set();
+    els.forEach(function (el) {
+      if (seen.has(el)) return;
+      seen.add(el);
+      var role = (el.getAttribute('role') || '').toLowerCase();
+      if (role && role !== 'button') return;
+      if (el.parentElement && el.parentElement.closest(CRAFT_BUTTON_SEL + ',a[href]')) return;
+      if (copyHidden(el) || isExempt(el)) return;
+      if (craftOn3dSurface(el)) return;
+      var text = craftVisibleText(el);
+      list.push({ el: el, text: text, kind: /[\p{L}\p{N}]/u.test(text) ? 'text' : 'icon', name: craftName(el) });
+    });
+    ctx.craftButtonList = list;
+    return list;
+  }
+  // Hit regions drawn on the faces of a CSS 3D widget (a CAD view cube repeats each corner and
+  // edge region on every face that shares it) are one control seen from several sides, not
+  // separate buttons with their own look or a duplicated action.
+  function craftOn3dSurface(el) {
+    for (var p = el.parentElement, depth = 0; p && depth < 8; p = p.parentElement, depth++) {
+      if (getComputedStyle(p).transformStyle === 'preserve-3d') return true;
+    }
+    return false;
+  }
+  // The element that carries the label's font: the parent of the first visible text node.
+  function craftTextHost(el) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (/\S/.test(n.nodeValue) && n.parentElement && isVisible(n.parentElement) && !isExempt(n.parentElement)) return n.parentElement;
+    }
+    return el;
+  }
+  function craftColorKey(rgb) {
+    var l = (Math.max(rgb[0], rgb[1], rgb[2]) + Math.min(rgb[0], rgb[1], rgb[2])) / 510;
+    var hue = chromaOf(rgb) < 32 ? 'gray' : 'h' + hueBucket(rgb);
+    return hue + '/L' + Math.round(l * 4);
+  }
+  // Signature of a button's look, quantized so sub-pixel and near-identical shades meet:
+  // height and side padding in 2px steps, radius (pill when it reaches half the height),
+  // fill and border colour in hue/lightness buckets, font size and weight.
+  function craftSignature(el, kind) {
+    var cs = getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    var behind = effectiveBg(el.parentElement || document.body).rgb;
+    var fill = ownFill(el);
+    if (fill && rgbDistance(fill, behind) < 6) fill = null;
+    var fillKey = fill ? craftColorKey(fill) : 'none';
+    var bw = parseFloat(cs.borderTopWidth) || 0;
+    var bc = parseColor(cs.borderTopColor);
+    var borderKey = 'none';
+    if (bw >= 0.5 && cs.borderTopStyle !== 'none' && bc && bc[3] > 0.05) {
+      var bcRgb = bc[3] >= 0.999 ? bc.slice(0, 3) : composite(bc, fill || behind);
+      if (rgbDistance(bcRgb, fill || behind) >= 10) borderKey = Math.round(bw) + 'px ' + craftColorKey(bcRgb);
+    }
+    var radiusRaw = cs.borderTopLeftRadius || '0px';
+    var rad = parseFloat(radiusRaw) || 0;
+    var pill = /%$/.test(radiusRaw) ? rad >= 25 : rad >= r.height / 2 - 0.5;
+    var radiusKey = pill ? 'pill' : String(Math.round(rad));
+    var host = craftTextHost(el);
+    var hcs = getComputedStyle(host);
+    var weight = parseInt(hcs.fontWeight, 10) || 400;
+    var two = function (v) { return Math.round((parseFloat(v) || 0) / 2) * 2; };
+    var parts = ['h' + two(r.height), 'radius ' + radiusKey, 'fill ' + fillKey, 'border ' + borderKey];
+    if (kind === 'text') parts.push('font ' + Math.round(parseFloat(hcs.fontSize)) + '/' + Math.round(weight / 100) * 100);
+    parts.push('pad ' + two(cs.paddingLeft) + '/' + two(cs.paddingRight));
+    // The look without size: what tells two buttons apart as different kinds of action.
+    var look = ['fill ' + fillKey, 'border ' + borderKey, 'corners ' + (pill ? 'pill' : rad < 1 ? 'square' : 'rounded')];
+    if (kind === 'text') look.push(weight >= 600 ? 'bold' : 'regular');
+    return { sig: parts.join(' · '), look: look.join(' · '), painted: !!fill || borderKey !== 'none',
+      underline: /underline/.test(cs.textDecorationLine || ''), padX: (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0),
+      height: r.height };
+  }
+  // Buttons whose look is a variant choice: not state-bearing (pressed, selected, expanded),
+  // not inside a selection widget, not a row/card opener, not hovered or focused right now,
+  // and not a text button styled as a link.
+  function craftVariantCandidates(ctx) {
+    if (ctx.craftVariantList) return ctx.craftVariantList;
+    ctx.craftVariantList = craftButtons(ctx).filter(function (it) {
+      var el = it.el;
+      if (craftExempt(el, 'variant')) return false;
+      if (el.matches(CRAFT_STATE_SEL) || el.closest(CRAFT_SELECTION_SEL)) return false;
+      if (el.matches(':hover') || el.matches(':focus-visible')) return false;
+      if (recordOpener(el)) return false;
+      var s = craftSignature(el, it.kind);
+      if (s.height > 80) return false;  // a tile or card opener, not an action button
+      if (el.tagName === 'A' && !s.painted) return false;
+      if (it.kind === 'text' && !s.painted && (s.underline || s.padX < 4)) return false;
+      it.sig = s.sig;
+      it.look = s.look;
+      return true;
+    });
+    return ctx.craftVariantList;
+  }
+
+  function ruleButtonVariantSprawl(ctx) {
+    var max = (ctx.cfg.button && ctx.cfg.button.maxVariants) || 5;
+    var items = craftVariantCandidates(ctx);
+    ['text', 'icon'].forEach(function (kind) {
+      var clusters = {}, order = [];
+      items.forEach(function (it) {
+        if (it.kind !== kind) return;
+        if (!clusters[it.sig]) { clusters[it.sig] = { sig: it.sig, count: 0, el: it.el }; order.push(it.sig); }
+        clusters[it.sig].count++;
+      });
+      if (order.length <= max) return;
+      var list = order.map(function (k) { return clusters[k]; }).sort(function (a, b) { return b.count - a.count; });
+      var what = kind === 'text' ? 'labelled buttons' : 'icon-only buttons';
+      // A page-level signal. The runner merges signals by route + rule + selector, so the two
+      // kinds take two page anchors instead of a button that a same-name signal may also use.
+      ctx.findings.push(mk('buttonVariantSprawl', 'Polish', 'auto-measured', kind === 'text' ? 'html' : 'body',
+        'Button variant sprawl: ' + order.length + ' distinct looks among ' + what + ' on one screen (>' + max + '). Each extra look asks the user to learn another kind of action.',
+        { kind: kind, variants: order.length, clusters: list.slice(0, 12).map(function (c) {
+          return { selector: cssPath(c.el), signature: c.sig, count: c.count };
+        }) }, { maxVariants: max }, null,
+        'Collapse to a primary, a secondary, and a quiet variant in one or two sizes; map every other look onto those.'));
+    });
+    // Same action, different look: two 「저장」 buttons that do not match read as two actions.
+    // Compared within one context only: a row's own action is quieter than the toolbar's bulk
+    // action by convention, and a dialog's confirm button outranks the page button that opened it.
+    var byName = {}, names = [];
+    items.forEach(function (it) {
+      if (!it.name || !/[\p{L}\p{N}]/u.test(it.name)) return;
+      var context = it.el.closest(CRAFT_ROW_SEL) ? 'row' : it.el.closest('dialog,[role=dialog],[role=alertdialog]') ? 'dialog' : 'page';
+      var key = it.kind + '|' + context + '|' + it.name;
+      if (!byName[key]) { byName[key] = { name: it.name, kind: it.kind, looks: {}, lookOrder: [] }; names.push(key); }
+      var g = byName[key];
+      if (!g.looks[it.look]) { g.looks[it.look] = { look: it.look, els: [] }; g.lookOrder.push(it.look); }
+      g.looks[it.look].els.push(it.el);
+    });
+    names.forEach(function (key) {
+      var g = byName[key];
+      if (g.lookOrder.length < 2) return;
+      var looks = g.lookOrder.map(function (l) { return g.looks[l]; }).sort(function (a, b) { return a.els.length - b.els.length; });
+      var odd = looks[0].els[0];
+      ctx.findings.push(mk('buttonVariantSprawl', 'Risk', 'visual-judgment', cssPath(odd),
+        'Buttons named "' + g.name.slice(0, 24) + '" take ' + looks.length + ' different looks. The same action should look the same everywhere, or users read them as different actions.',
+        { name: g.name, looks: looks.map(function (l) {
+          return { look: l.look, count: l.els.length, selectors: l.els.slice(0, 4).map(cssPath) };
+        }) }, { looksPerName: 1 }, rectOf(odd),
+        'Give every button for this action the same variant (size may follow its context), or rename the one that really does something else.'));
+    });
+  }
+
+  // The nearest container that makes a set of buttons one group: a repeated row first
+  // (each row's 「삭제」 is that row's own action), then toolbar/group/form/dialog/menu,
+  // then a card-like box (four-sided border or an outer shadow).
+  function craftActionGroup(el) {
+    for (var n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (n.matches(CRAFT_ROW_SEL) || n.matches(CRAFT_GROUP_SEL)) return n;
+      if (n.matches('main,[role=main],nav,[role=navigation]')) return null;
+      if (/(^|[\s_-])card([\s_-]|$)/i.test(typeof n.className === 'string' ? n.className : '')) return n;
+      var cs = getComputedStyle(n);
+      if (cs.boxShadow && cs.boxShadow !== 'none' && !/\binset\b/.test(cs.boxShadow)) return n;
+      var boxed = ['Top', 'Right', 'Bottom', 'Left'].every(function (side) {
+        var c = parseColor(cs['border' + side + 'Color']);
+        return (parseFloat(cs['border' + side + 'Width']) || 0) >= 0.5 && cs['border' + side + 'Style'] !== 'none' && c && c[3] > 0.05;
+      });
+      if (boxed) return n;
+    }
+    return null;
+  }
+  function craftIconKey(el) {
+    var use = el.querySelector('svg use');
+    if (use) {
+      var href = use.getAttribute('href') || use.getAttribute('xlink:href');
+      if (href) return 'use:' + href;
+    }
+    var nodes = [el].concat(qsa('*', el));
+    for (var i = 0; i < nodes.length; i++) {
+      var cls = typeof nodes[i].className === 'string' ? nodes[i].className : (nodes[i].getAttribute('class') || '');
+      if (/(^|\s)(icon|fa[srlbd]?|fa-[\w-]+|bi|bi-[\w-]+|lucide[\w-]*|material-(icons|symbols)[\w-]*|ri-[\w-]+|ti-[\w-]+|codicon[\w-]*|icon-[\w-]+)(\s|$)/.test(cls)) {
+        return 'class:' + cls.trim().split(/\s+/).sort().join(' ');
+      }
+    }
+    var img = el.querySelector('img[src]');
+    return img ? 'img:' + img.getAttribute('src') : '';
+  }
+
+  function ruleDuplicateActionInGroup(ctx) {
+    var items = craftButtons(ctx).slice();
+    qsa('[role=menuitem]').forEach(function (el) {
+      if (copyHidden(el) || isExempt(el)) return;
+      var text = craftVisibleText(el);
+      items.push({ el: el, text: text, kind: /[\p{L}\p{N}]/u.test(text) ? 'text' : 'icon', name: craftName(el) });
+    });
+    var groups = [], byGroup = new Map();
+    items.forEach(function (it) {
+      if (craftExempt(it.el, 'duplicate')) return;
+      var g = craftActionGroup(it.el);
+      if (!g) return;
+      if (!byGroup.has(g)) { byGroup.set(g, { keys: {}, order: [] }); groups.push(g); }
+      var bucket = byGroup.get(g);
+      var add = function (key, label) {
+        if (!bucket.keys[key]) { bucket.keys[key] = { label: label, els: [] }; bucket.order.push(key); }
+        bucket.keys[key].els.push(it.el);
+      };
+      if (it.name && /[\p{L}\p{N}]/u.test(it.name)) add('name|' + it.name, it.name);
+      var icon = craftIconKey(it.el);
+      var title = (it.el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (icon && title) add('icon|' + icon + '|' + title, title);
+    });
+    groups.forEach(function (g) {
+      var bucket = byGroup.get(g);
+      var reported = [];
+      bucket.order.forEach(function (key) {
+        var entry = bucket.keys[key];
+        if (entry.els.length < 2) return;
+        // The same pair found by name and again by icon+title is one duplicate.
+        if (entry.els.every(function (el) { return reported.indexOf(el) >= 0; })) return;
+        reported = reported.concat(entry.els);
+        var dup = entry.els[1];
+        var how = key.indexOf('icon|') === 0 ? 'the same icon and title' : 'the same name';
+        ctx.findings.push(mk('duplicateActionInGroup', 'Polish', 'auto-measured', cssPath(dup),
+          entry.els.length + ' buttons with ' + how + ' "' + entry.label.slice(0, 24) + '" sit in one group. Two controls for one action make the user wonder how they differ.',
+          { name: entry.label, count: entry.els.length, group: cssPath(g), selectors: entry.els.slice(0, 4).map(cssPath) },
+          { maxPerGroup: 1 }, rectOf(dup),
+          'Keep one button for the action in this group; if the two really differ, name each by its outcome.'));
+      });
+    });
+  }
+
+  // A selected item drawn in a different font weight than its unselected siblings. Bold text
+  // is wider, so every selection change resizes the item and pushes its neighbours.
+  var WEIGHT_GROUP_SEL = '[role=tablist],[role=radiogroup],[role=toolbar],[role=listbox],[role=menubar],nav,' +
+    '[data-ui-audit-selection-group],.segmented-control,.segment-control,.seg,.segmented';
+  var WEIGHT_ITEM_SEL = '[role=tab],[role=radio],[role=option],[role=menuitemradio],[role=menuitem],button,a[href],' +
+    '[aria-selected],[aria-pressed],[aria-checked],[aria-current]';
+  function weightSelected(el) {
+    var cur = el.getAttribute('aria-current');
+    return el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true' ||
+      el.getAttribute('aria-checked') === 'true' || (cur != null && cur !== '' && cur !== 'false');
+  }
+  // Content width the item's own text and icons need, versus the inner box it gets.
+  function weightSlack(el) {
+    var cs = getComputedStyle(el);
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    var content = range.getBoundingClientRect().width;
+    var inner = el.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) -
+      (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
+    return inner - content;
+  }
+  // Width set from outside the label: an explicit min-width or flex-basis, flex-grow,
+  // a grid track, or a box wider than its content (a fixed width).
+  function weightFixedBox(el) {
+    var cs = getComputedStyle(el);
+    var pcs = el.parentElement ? getComputedStyle(el.parentElement) : null;
+    if (parseFloat(cs.minWidth) > 0) return true;
+    if (cs.flexBasis && !/^(auto|content|0(px|%)?)$/.test(cs.flexBasis)) return true;
+    if (parseFloat(cs.flexGrow) > 0) return true;
+    if (pcs && /grid/.test(pcs.display)) return true;
+    return weightSlack(el) >= 1;
+  }
+  // The hidden bold copy of the label in a pseudo-element: text content that takes no visible
+  // space of its own (hidden, zero height, or transparent). An icon-font glyph or an underline
+  // bar in ::before/::after is not a reservation.
+  function weightReserved(el, host) {
+    return [el, host].some(function (n) {
+      return ['::after', '::before'].some(function (pseudo) {
+        var pcs = getComputedStyle(n, pseudo);
+        var content = pcs.content;
+        if (!content || content === 'none' || content === 'normal' || content === '""' || content === "''") return false;
+        return pcs.visibility === 'hidden' || parseFloat(pcs.height) === 0 || parseFloat(pcs.opacity) === 0;
+      });
+    });
+  }
+
+  function ruleSelectionWeightShift(ctx) {
+    qsa(WEIGHT_GROUP_SEL).forEach(function (g) {
+      if (!isVisible(g) || isExempt(g) || craftExempt(g, 'weight') || g.closest('[data-ui-audit-layout-exempt=true]')) return;
+      // A breadcrumb's current page is a location, not a pick among siblings.
+      var gName = (g.getAttribute('aria-label') || '') + ' ' + (typeof g.className === 'string' ? g.className : '');
+      if (/bread|crumb|경로|현재 위치/i.test(gName)) return;
+      var items = qsa(WEIGHT_ITEM_SEL, g).filter(function (it) {
+        if (!isVisible(it) || isExempt(it) || copyHidden(it)) return false;
+        if (it.parentElement.closest(WEIGHT_GROUP_SEL) !== g) return false;        // belongs to a nested group
+        var outer = it.parentElement.closest(WEIGHT_ITEM_SEL);
+        if (outer && g.contains(outer)) return false;                              // inner part of an item
+        return /[\p{L}\p{N}]/u.test(craftVisibleText(it));
+      });
+      var selected = items.filter(weightSelected);
+      if (selected.length !== 1) return;
+      var sel = selected[0];
+      var selRect = sel.getBoundingClientRect();
+      // Only a row of items reflows sideways; a stacked list keeps each item on its own line.
+      var peers = items.filter(function (it) {
+        if (it === sel) return false;
+        var r = it.getBoundingClientRect();
+        return Math.min(r.bottom, selRect.bottom) - Math.max(r.top, selRect.top) > Math.min(r.height, selRect.height) / 2;
+      });
+      if (!peers.length) return;
+      var selHost = craftTextHost(sel);
+      var selWeight = parseInt(getComputedStyle(selHost).fontWeight, 10) || 400;
+      var other = peers.filter(function (p) {
+        var w = parseInt(getComputedStyle(craftTextHost(p)).fontWeight, 10) || 400;
+        return Math.abs(w - selWeight) >= 100;
+      });
+      if (!other.length) return;
+      var otherWeight = parseInt(getComputedStyle(craftTextHost(other[0])).fontWeight, 10) || 400;
+      var row = [sel].concat(peers);
+      var widths = row.map(function (it) { return it.getBoundingClientRect().width; });
+      var equalWidths = Math.max.apply(null, widths) - Math.min.apply(null, widths) <= 1;
+      if (equalWidths && row.every(weightFixedBox)) return;
+      if (weightReserved(sel, selHost)) return;
+      ctx.findings.push(mk('selectionWeightShift', 'Polish', 'auto-measured', cssPath(sel),
+        'Selected item "' + labelText(sel).slice(0, 24) + '" switches font weight (' + selWeight + ' vs ' + otherWeight + ' unselected). Bold text is wider, so every selection change resizes the item and shifts its neighbours.',
+        { selectedWeight: selWeight, unselectedWeight: otherWeight, group: cssPath(g), items: row.length,
+          widths: widths.map(round2) },
+        { sameWeight: true }, rectOf(sel),
+        'Keep one weight and mark the selection with colour, an underline bar, or an outline; or reserve the bold width (fixed item width, or a hidden ::after carrying the label in bold).'));
+    });
+  }
+  // ------------------------ button optics (unit B) ------------------------
+  // Thresholds partly derived from Impeccable (Apache-2.0); see ../NOTICE.md.
+  var OPTICS_CONTROL = 'button,[role=button],a[href],[role=tab],[role=menuitem],[role=menuitemcheckbox],' +
+    '[role=menuitemradio],summary';
+  // Glyphs that stand in for icons although Unicode files them as punctuation, not symbols.
+  var GLYPH_PUNCT = /^[…‹›«»·•‥\-–—*]$/u;
+  var ICON_FONT_FAMILY = /material symbols|material icons|icon/i;
+
+  // A short reason is required: an empty attribute value does not exempt.
+  function opticsExempt(el, name) {
+    var attr = 'data-ui-audit-' + name + '-exempt';
+    var host = el.closest('[' + attr + ']');
+    return !!host && !!(host.getAttribute(attr) || '').trim();
+  }
+  // Visually hidden here means "paints nothing a sighted user reads": the sr-only clip pattern.
+  // aria-hidden is NOT hidden — a decorative glyph marked aria-hidden is exactly what is painted.
+  function opticsSrOnly(el) {
+    var cs = getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    if (cs.position === 'absolute' && r.width <= 1 && r.height <= 1) return true;
+    if (cs.clipPath && cs.clipPath.indexOf('inset(50%)') >= 0) return true;
+    if (/^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(cs.clip || '')) return true;
+    return false;
+  }
+  function opticsPainted(el, control) {
+    for (var n = el; n && n !== control.parentElement; n = n.parentElement) {
+      if (!isVisible(n) || opticsSrOnly(n)) return false;
+    }
+    return true;
+  }
+  // Visible text runs of a control: [{ node, el, text, lines: [{top,bottom,left,right}] }].
+  function opticsTextRuns(control) {
+    var runs = [];
+    var walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+    for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+      var text = node.textContent.replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      var el = node.parentElement;
+      if (!el || el.closest('svg,script,style,template') || !opticsPainted(el, control)) continue;
+      var range = document.createRange();
+      range.selectNodeContents(node);
+      var rects = Array.prototype.slice.call(range.getClientRects()).filter(function (r) {
+        return r.width >= 1 && r.height >= 1;
+      });
+      if (!rects.length) continue;
+      // Icon-font text (a ligature name or a Private Use Area code point) is an icon, not a label.
+      var iconFont = ICON_FONT_FAMILY.test(getComputedStyle(el).fontFamily || '') ||
+        opticsCodePoints(text.replace(/\s/g, '')).every(function (ch) { return opticsGlyphKind(ch) === 'pua'; });
+      runs.push({ node: node, el: el, text: text, lines: opticsLines(rects), iconFont: iconFont });
+    }
+    return runs;
+  }
+  function opticsLines(rects) {
+    var lines = [];
+    rects.slice().sort(function (a, b) { return a.top - b.top; }).forEach(function (r) {
+      var line = null;
+      for (var i = 0; i < lines.length; i++) {
+        if (Math.abs(lines[i].top - r.top) < 2 || Math.abs(lines[i].bottom - r.bottom) < 2) { line = lines[i]; break; }
+      }
+      if (!line) { lines.push({ top: r.top, bottom: r.bottom, left: r.left, right: r.right }); return; }
+      line.top = Math.min(line.top, r.top); line.bottom = Math.max(line.bottom, r.bottom);
+      line.left = Math.min(line.left, r.left); line.right = Math.max(line.right, r.right);
+    });
+    return lines;
+  }
+  function opticsIcons(control) {
+    return qsa('svg,img', control).filter(function (icon) {
+      if (icon.tagName.toLowerCase() === 'svg' && icon.parentElement && icon.parentElement.closest('svg')) return false;
+      if (!opticsPainted(icon, control)) return false;
+      var r = icon.getBoundingClientRect();
+      return r.width >= 1 && r.height >= 1;
+    });
+  }
+  function opticsCodePoints(text) { return text.match(/[\s\S]/gu) || []; }
+  function opticsGlyphKind(ch) {
+    var cp = ch.codePointAt(0);
+    if (cp >= 0xE000 && cp <= 0xF8FF) return 'pua';
+    if (/[\p{L}\p{N}]/u.test(ch)) return 'text';
+    if (/\p{Extended_Pictographic}/u.test(ch) && cp > 0x2BFF) return 'emoji';
+    if (/\p{S}/u.test(ch) || GLYPH_PUNCT.test(ch)) return 'symbol';
+    return 'other';
+  }
+  var opticsCanvas = null;
+  function opticsMeasure(cs, sample) {
+    if (!opticsCanvas) opticsCanvas = document.createElement('canvas').getContext('2d');
+    if (!opticsCanvas) return null;
+    opticsCanvas.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(' ');
+    return opticsCanvas.measureText(sample);
+  }
+
+  function ruleGlyphAsIcon(ctx) {
+    qsa(OPTICS_CONTROL).forEach(function (control) {
+      if (!isVisible(control) || isExempt(control) || opticsExempt(control, 'glyph')) return;
+      if (control.parentElement && control.parentElement.closest(OPTICS_CONTROL)) return;
+      // A footnote back-reference is a typographic convention, not a toolbar icon.
+      if (control.closest('sup,[role=doc-backlink],[role=doc-noteref]')) return;
+      var r = control.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      if (opticsIcons(control).length) return;
+      var cssIcon = [control].concat(qsa('*', control)).some(function (n) {
+        var cs = getComputedStyle(n);
+        return (cs.maskImage && cs.maskImage !== 'none') || (cs.webkitMaskImage && cs.webkitMaskImage !== 'none') ||
+          /url\(/.test(cs.backgroundImage || '');
+      });
+      if (cssIcon) return;
+
+      var runs = opticsTextRuns(control);
+      if (runs.some(function (run) { return run.iconFont; })) return;
+      var text = runs.map(function (run) { return run.text; }).join('').replace(/\s+/g, '');
+      var host = runs.length ? runs[0].el : null;
+      var source = 'text';
+      if (!text) {
+        // A glyph painted by CSS content on the control or a direct child is the same habit.
+        [control].concat(Array.prototype.slice.call(control.children, 0, 4)).some(function (n) {
+          return ['::before', '::after'].some(function (pseudo) {
+            var content = getComputedStyle(n, pseudo).content || '';
+            var m = /^"(.*)"$/.exec(content);
+            if (!m || !m[1].trim()) return false;
+            text = m[1].replace(/\s+/g, '');
+            host = n;
+            source = pseudo;
+            return true;
+          });
+        });
+      }
+      if (!text || !host) return;
+      var chars = opticsCodePoints(text.replace(/[︎️‍⃣]/g, '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, ''));
+      if (chars.length < 1 || chars.length > 2) return;
+      var kinds = chars.map(opticsGlyphKind);
+      if (kinds.indexOf('pua') >= 0 || kinds.indexOf('text') >= 0 || kinds.indexOf('other') >= 0) return;
+      if (ICON_FONT_FAMILY.test(getComputedStyle(host).fontFamily || '')) return;
+      var emoji = kinds.indexOf('emoji') >= 0;
+      ctx.findings.push(mk('glyphAsIcon', 'Polish', 'auto-measured', cssPath(control),
+        'Control draws its icon with ' + (emoji ? 'an emoji' : 'a text glyph') + ' "' + chars.join('') + '" instead of an icon from the icon set. Glyphs change shape, weight, and baseline with the fallback font, so they never match the real icons beside them.',
+        { glyph: chars.join(''), codePoints: chars.map(function (c) { return 'U+' + c.codePointAt(0).toString(16).toUpperCase(); }),
+          emoji: emoji, source: source, fontFamily: getComputedStyle(host).fontFamily },
+        { maxGlyphs: 2, allowed: 'svg/img icon, icon font (PUA or ligature)' }, rectOf(control),
+        'Replace the glyph with the matching icon from the product icon set (svg) and keep the accessible name on the control (aria-label or visible text).'));
+    });
+  }
+
+  function ruleCrampedButtonLabel(ctx) {
+    var tol = ctx.cfg.overflowTolerancePx;
+    var layoutWidth = document.documentElement.clientWidth || root.innerWidth;
+    qsa('button,[role=button],a[href]').forEach(function (control) {
+      if (!isVisible(control) || isExempt(control) || opticsExempt(control, 'padding')) return;
+      if (control.parentElement && control.parentElement.closest('button,[role=button],a[href]')) return;
+      var cs = getComputedStyle(control);
+      if (cs.display === 'inline' || cs.display === 'contents') return;
+      // Text that overruns the box is textClip's finding, not a padding one.
+      if (control.scrollWidth > control.clientWidth + tol || control.scrollHeight > control.clientHeight + tol) return;
+      var allRuns = opticsTextRuns(control);
+      var runs = allRuns.filter(function (run) { return !run.iconFont && /[\p{L}\p{N}]/u.test(run.text); });
+      if (!runs.length) return;
+      var r = control.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      // The browser's own button (outset border, 1px 6px padding) is the platform look, not a
+      // padding the author chose.
+      if (cs.borderTopStyle === 'outset' && cs.borderBottomStyle === 'outset') return;
+      // A near-square button holding one or two characters (B, I, 2, 가) is an icon-like key
+      // centred in its box; padding is not how it is spaced.
+      var chars = opticsCodePoints(runs.map(function (run) { return run.text; }).join('').replace(/\s/g, ''));
+      var aspect = r.width / r.height;
+      if (chars.length <= 2 && aspect >= 0.75 && aspect <= 1.34) return;
+
+      var sides = ['Top', 'Right', 'Bottom', 'Left'];
+      var border = sides.map(function (s) { return parseFloat(cs['border' + s + 'Width']) || 0; });
+      var borderShown = sides.map(function (s, i) {
+        var c = parseColor(cs['border' + s + 'Color']);
+        return border[i] >= 1 && cs['border' + s + 'Style'] !== 'none' && !!c && c[3] > 0.1;
+      });
+      var fill = parseColor(cs.backgroundColor);
+      var filled = false;
+      if (fill && fill[3] > 0.1) {
+        var around = effectiveBg(control.parentElement || document.body).rgb;
+        filled = rgbDistance(composite(fill, around), around) >= 3;
+      }
+      if (!filled && borderShown.filter(Boolean).length < 2) return;
+      var fullBleed = r.left <= 2 && r.right >= layoutWidth - 2;
+
+      var box = { top: Infinity, right: -Infinity, bottom: -Infinity, left: Infinity };
+      function grow(t, rt, b, l) {
+        box.top = Math.min(box.top, t); box.right = Math.max(box.right, rt);
+        box.bottom = Math.max(box.bottom, b); box.left = Math.min(box.left, l);
+      }
+      allRuns.forEach(function (run) {
+        run.lines.forEach(function (line) { grow(line.top, line.right, line.bottom, line.left); });
+      });
+      opticsIcons(control).forEach(function (icon) {
+        var ir = icon.getBoundingClientRect();
+        grow(ir.top, ir.right, ir.bottom, ir.left);
+      });
+      var inner = { top: r.top + border[0], right: r.right - border[1], bottom: r.bottom - border[2], left: r.left + border[3] };
+      var inset = [box.top - inner.top, inner.right - box.right, inner.bottom - box.bottom, box.left - inner.left];
+      if (inset.some(function (v) { return v < -tol; })) return;
+      var pad = sides.map(function (s) { return parseFloat(cs['padding' + s]) || 0; });
+      var fontPx = parseFloat(getComputedStyle(runs[0].el).fontSize) || parseFloat(cs.fontSize) || 16;
+      var vMin = Math.max(4, 0.3 * fontPx), hMin = Math.max(8, 0.5 * fontPx);
+      var vSides = [0, 2].filter(function (i) { return filled || borderShown[i]; });
+      var hSides = fullBleed ? [] : [1, 3].filter(function (i) { return filled || borderShown[i]; });
+      function tightest(list) {
+        return list.reduce(function (best, i) { return best < 0 || inset[i] < inset[best] ? i : best; }, -1);
+      }
+      // Both the measured inset and the declared padding must be short: a line box tighter than
+      // the font's ascent+descent pushes the text rect toward a border that has generous padding.
+      var vSide = tightest(vSides), hSide = tightest(hSides);
+      var vCramped = vSide >= 0 && inset[vSide] < vMin && Math.min.apply(null, vSides.map(function (i) { return pad[i]; })) < vMin;
+      var hCramped = hSide >= 0 && inset[hSide] < hMin && Math.min.apply(null, hSides.map(function (i) { return pad[i]; })) < hMin;
+      if (!vCramped && !hCramped) return;
+      var axis = hCramped ? 'beside' : 'above and below';
+      var side = hCramped ? hSide : vSide;
+      var need = hCramped ? hMin : vMin;
+      ctx.findings.push(mk('crampedButtonLabel', 'Polish', 'auto-measured', cssPath(control),
+        'Button label "' + labelText(control) + '" has ' + round2(Math.max(0, inset[side])) + 'px of space ' + axis +
+          ' it (' + sides[side].toLowerCase() + ' edge); ' + round2(fontPx) + 'px text needs at least ' + round2(need) + 'px, so the label touches its own edge.',
+        { insetTop: round2(inset[0]), insetRight: round2(inset[1]), insetBottom: round2(inset[2]), insetLeft: round2(inset[3]),
+          paddingPx: pad.map(round2), fontPx: round2(fontPx), painted: filled ? 'background' : 'border', axis: hCramped ? 'horizontal' : 'vertical' },
+        { horizontalMin: round2(hMin), verticalMin: round2(vMin), rule: 'max(8px, 0.5em) beside, max(4px, 0.3em) above/below' },
+        rectOf(control),
+        'Raise the button padding (or its fixed height/width) so the label clears the painted edge by at least ' + round2(hMin) + 'px beside and ' + round2(vMin) + 'px above and below.'));
+    });
+  }
+
+  function ruleIconLabelMisalign(ctx) {
+    qsa(OPTICS_CONTROL).forEach(function (control) {
+      if (!isVisible(control) || isExempt(control) || opticsExempt(control, 'icon-align')) return;
+      if (control.parentElement && control.parentElement.closest(OPTICS_CONTROL)) return;
+      var runs = opticsTextRuns(control).filter(function (run) { return !run.iconFont && /[\p{L}\p{N}]/u.test(run.text); });
+      if (!runs.length) return;
+      var allLines = [];
+      runs.forEach(function (run) { allLines = allLines.concat(run.lines); });
+      var stack = opticsLines(allLines);
+      var paraTop = Math.min.apply(null, stack.map(function (l) { return l.top; }));
+      var paraBottom = Math.max.apply(null, stack.map(function (l) { return l.bottom; }));
+
+      var reported = false;
+      opticsIcons(control).forEach(function (icon) {
+        if (reported) return;
+        var icon_ = opticsIconInk(icon, control);
+        if (!icon_) return;
+        var ink = icon_.ink;
+        var best = null;
+        runs.forEach(function (run) {
+          var cs = getComputedStyle(run.el);
+          var fontPx = parseFloat(cs.fontSize);
+          if (!(fontPx >= 10 && fontPx <= 48)) return;
+          var line0 = run.lines[0];
+          var overlap = Math.min(icon_.box.right, line0.right) - Math.max(icon_.box.left, line0.left);
+          if (overlap > 2) return;
+          var gap = icon_.box.right <= line0.left ? line0.left - icon_.box.right : icon_.box.left - line0.right;
+          if (gap < -2 || gap > 18) return;
+          if (ink.bottom < line0.top - 6 || ink.top > line0.bottom + 6) return;
+          if (!best || Math.max(0, gap) < best.gap) best = { run: run, cs: cs, fontPx: fontPx, line0: line0, gap: Math.max(0, gap) };
+        });
+        if (!best) return;
+        var iconCy = (ink.top + ink.bottom) / 2;
+        // An icon centred on a wrapped label or a title+subtitle stack is a deliberate choice.
+        if (stack.length >= 2 && Math.abs(iconCy - (paraTop + paraBottom) / 2) <= 2) return;
+        var band = opticsBand(best);
+        if (!band) return;
+        var delta = iconCy < band.top ? iconCy - band.top : (iconCy > band.bottom ? iconCy - band.bottom : 0);
+        var abs = Math.abs(delta);
+        if (abs < 1.5 || abs > 5) return;
+        reported = true;
+        ctx.findings.push(mk('iconLabelMisalign', 'Polish', 'auto-measured', cssPath(control),
+          'Icon in "' + labelText(control) + '" sits ' + round2(abs) + 'px ' + (delta > 0 ? 'below' : 'above') + ' the label\'s ' + band.anchor +
+            '. The eye lines the icon up with the letters, not with the line box, so a few pixels read as a dropped or lifted icon.',
+          { deltaPx: round2(delta), iconCenterY: round2(iconCy), bandTop: round2(band.top), bandBottom: round2(band.bottom),
+            anchor: band.anchor, labelScript: band.script, inkSource: icon_.source, icon: cssPath(icon), fontPx: round2(best.fontPx) },
+          { minPx: 1.5, maxPx: 5, note: 'outside 5px is treated as a deliberate offset, not a near miss' },
+          rectOf(control),
+          'Nudge the icon by ' + round2(abs) + 'px ' + (delta > 0 ? 'up' : 'down') + ' (e.g. translateY or a margin on the icon), or size the icon box to the text\'s cap height so centring lands on the letters.'));
+      });
+    });
+  }
+
+  // Painted ink of an icon in client coordinates. svg: the geometry box mapped to the screen;
+  // img: its box (no pixel access). Returns null for icons this rule does not judge.
+  function opticsIconInk(icon, control) {
+    var tag = icon.tagName.toLowerCase();
+    var r = icon.getBoundingClientRect();
+    var maxDim = tag === 'img' ? 32 : 36;
+    if (r.width < 8 || r.height < 8 || r.width > maxDim || r.height > maxDim) return null;
+    var aspect = r.width / Math.max(1, r.height);
+    if (aspect < 0.55 || aspect > 1.85) return null;
+    var cs = getComputedStyle(icon);
+    if (tag === 'img') {
+      var radius = parseFloat(cs.borderTopLeftRadius) || 0;
+      if (radius >= Math.min(r.width, r.height) * 0.45) return null; // circular avatar
+    }
+    if (/^(super|sub|top|text-top)$/.test(cs.verticalAlign) && r.width <= 13 && r.height <= 13) return null;
+    if (cs.transform && cs.transform !== 'none') {
+      var m = /matrix\(([^)]+)\)/.exec(cs.transform);
+      var v = m ? m[1].split(',').map(parseFloat) : null;
+      if (!v || Math.abs(v[0] - 1) > 0.001 || Math.abs(v[1]) > 0.001 || Math.abs(v[2]) > 0.001 || Math.abs(v[3] - 1) > 0.001) return null;
+    }
+    for (var n = icon; n && n !== control.parentElement; n = n.parentElement) {
+      var ncs = getComputedStyle(n);
+      if (ncs.animationName && ncs.animationName !== 'none' && ncs.animationPlayState !== 'paused') return null;
+    }
+    var box = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    var ink = box, source = 'box';
+    if (tag === 'svg' && icon.getBBox && icon.getScreenCTM) {
+      try {
+        var bb = icon.getBBox();
+        var ctm = icon.getScreenCTM();
+        if (bb && ctm && bb.width > 0 && bb.height > 0) {
+          var xs = [], ys = [];
+          [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]].forEach(function (p) {
+            xs.push(ctm.a * p[0] + ctm.c * p[1] + ctm.e);
+            ys.push(ctm.b * p[0] + ctm.d * p[1] + ctm.f);
+          });
+          var clipped = {
+            top: Math.max(box.top, Math.min.apply(null, ys)), bottom: Math.min(box.bottom, Math.max.apply(null, ys)),
+            left: Math.max(box.left, Math.min.apply(null, xs)), right: Math.min(box.right, Math.max.apply(null, xs))
+          };
+          if (clipped.bottom - clipped.top >= 3 && clipped.right - clipped.left >= 3) { ink = clipped; source = 'getBBox'; }
+        }
+      } catch (err) { /* detached or non-rendered svg: fall back to the box */ }
+    }
+    return { box: box, ink: ink, source: source };
+  }
+
+  // The optical band of a label's first line. Capitals, digits, and Hangul read centred on one
+  // height, so the band collapses to that middle; mixed-case Latin reads centred anywhere between
+  // the cap-height and x-height middles.
+  function opticsBand(best) {
+    var cs = best.cs, line0 = best.line0;
+    var metrics = opticsMeasure(cs, 'H');
+    if (!metrics || !metrics.fontBoundingBoxAscent) return null;
+    var asc = metrics.fontBoundingBoxAscent, desc = metrics.fontBoundingBoxDescent || 0;
+    var scale = asc + desc > 0 ? (line0.bottom - line0.top) / (asc + desc) : 1;
+    var baseline = line0.top + asc * scale;
+    var capMid = baseline - metrics.actualBoundingBoxAscent * scale / 2;
+    var x = opticsMeasure(cs, 'x');
+    var xMid = x && x.actualBoundingBoxAscent > 2 ? baseline - x.actualBoundingBoxAscent * scale / 2 : capMid;
+    var text = best.run.text;
+    var hangul = (text.match(/\p{Script=Hangul}/gu) || []).length;
+    var latin = (text.match(/\p{Script=Latin}/gu) || []).length;
+    var upper = (text.match(/\p{Lu}/gu) || []).length;
+    var digits = (text.match(/\p{N}/gu) || []).length;
+    if (hangul && hangul >= latin) {
+      var h = opticsMeasure(cs, '한');
+      var hMid = h && h.actualBoundingBoxAscent > 2
+        ? baseline - (h.actualBoundingBoxAscent - (h.actualBoundingBoxDescent || 0)) * scale / 2 : capMid;
+      return { top: hMid, bottom: hMid, anchor: 'Hangul ink middle', script: 'hangul' };
+    }
+    if (cs.textTransform === 'uppercase' || (latin >= 2 && upper === latin) || (!latin && digits)) {
+      return { top: capMid, bottom: capMid, anchor: 'cap-height middle', script: 'caps' };
+    }
+    return { top: Math.min(capMid, xMid), bottom: Math.max(capMid, xMid), anchor: 'optical text centre (cap-height to x-height middles)', script: 'mixed' };
+  }
+  // -------------------- effects and chrome colour (unit C) --------------------
+  // Thresholds for glow, hard-offset and hairline-halo shadows, bouncy easing and cream grounds
+  // come from Impeccable (Apache-2.0); transition and dark-theme checks from the Vercel Web
+  // Interface Guidelines (MIT). See ../NOTICE.md.
+  var FX = {
+    glowMaxOffset: 2, glowMinChroma: 30, glowMinStrength: 3, glowMinLift: 20, glowMaxAreaRatio: 2,
+    hardMinOffset: 4, hardMinInk: 0.1,
+    hairlineMaxWidth: 1.5, hairlineMinAlpha: 0.28, haloMinBlur: 32, haloMinAlpha: 0.12, haloMinRow: 3,
+    transitionMaxMs: 300, chromeChromaMin: 12, borderMinMaxChannel: 64, creamMinChannel: 209, creamMinWarmth: 6,
+    panelMinViewportShare: 0.1, darkGroundMaxLuminance: 0.2, lightControlMinLuminance: 0.6
+  };
+  var FX_LAYOUT_PROPS = /^(width|height|top|left|right|bottom|inset(-.+)?|margin(-.+)?|padding(-.+)?)$/;
+  var FX_INTERACTIVE = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],' +
+    '[role=tab],[role=menuitem],[role=option],[role=switch],[role=checkbox],[role=radio],[tabindex]:not([tabindex="-1"])';
+  var FX_PANEL = 'dialog,[role=dialog],[role=alertdialog],aside,nav,[role=complementary],[role=navigation],' +
+    '[role=tabpanel],[role=menu],[role=listbox],details,[class*=panel],[class*=drawer],[class*=sidebar],[class*=popover]';
+  var FX_LANDMARK = 'header,nav,aside,main,footer,[role=banner],[role=navigation],[role=complementary],[role=toolbar]';
+  var FX_STATUS = '[role=status],[role=alert],[aria-invalid=true],.badge,.chip,.tag,.pill,[class*=badge],[class*=chip],[data-status]';
+  var FX_SELECTED = '[aria-selected=true],[aria-current]:not([aria-current=false]),[aria-pressed=true],[aria-checked=true]';
+
+  // A reasoned per-element exemption: `data-ui-audit-<name>-exempt="<reason>"` on the element or
+  // an ancestor. An empty reason does not exempt.
+  function fxReasoned(el, name) {
+    var attr = 'data-ui-audit-' + name + '-exempt';
+    var holder = el && el.closest && el.closest('[' + attr + ']');
+    return !!(holder && String(holder.getAttribute(attr) || '').trim());
+  }
+  function fxSplitTop(value) {
+    var parts = [], depth = 0, cur = '';
+    for (var i = 0; i < value.length; i++) {
+      var ch = value.charAt(i);
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    if (cur.trim()) parts.push(cur.trim());
+    return parts;
+  }
+  // Computed box-shadow layers: colour first, then x y blur spread in px, then `inset`.
+  function fxShadowLayers(value) {
+    if (!value || value === 'none') return [];
+    return fxSplitTop(value).map(function (text) {
+      var m = text.match(/(?:rgba?|oklab|oklch|color)\([^)]*\)/i);
+      var color = m ? parseColor(m[0]) : null;
+      var rest = m ? text.replace(m[0], ' ') : text;
+      var v = (rest.match(/-?\d*\.?\d+(?:e-?\d+)?px/g) || []).map(parseFloat);
+      return {
+        text: text, color: color, alpha: color ? color[3] : 1, inset: /\binset\b/.test(rest),
+        x: v[0] || 0, y: v[1] || 0, blur: v[2] || 0, spread: v[3] || 0
+      };
+    });
+  }
+  function fxOpacity(el) {
+    var o = 1;
+    for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+      var v = parseFloat(getComputedStyle(n).opacity);
+      if (isFinite(v)) o *= v;
+    }
+    return o;
+  }
+  function fxSeconds(token) {
+    var n = parseFloat(token);
+    if (!isFinite(n)) return 0;
+    return /ms\s*$/.test(token) ? n / 1000 : n;
+  }
+  function fxBouncyEasing(easing) {
+    if (!easing) return null;
+    var re = /cubic-bezier\(([^)]*)\)/g, m;
+    while ((m = re.exec(easing))) {
+      var v = m[1].split(',').map(parseFloat);
+      if (v[1] < -0.1 || v[1] > 1.1 || v[3] < -0.1 || v[3] > 1.1) return m[0];
+    }
+    var lre = /linear\(([^)]*)\)/g;
+    while ((m = lre.exec(easing))) {
+      var over = m[1].split(',').some(function (stop) {
+        var n = parseFloat(stop.trim());
+        return isFinite(n) && (n > 1 || n < 0);
+      });
+      if (over) return m[0];
+    }
+    return null;
+  }
+  function fxCream(rgb) {
+    return Math.min(rgb[0], rgb[1], rgb[2]) >= FX.creamMinChannel && rgb[0] >= rgb[1] && rgb[1] >= rgb[2] &&
+      rgb[0] - rgb[2] >= FX.creamMinWarmth;
+  }
+  function fxTinted(rgb) { return chromaOf(rgb) >= FX.chromeChromaMin || fxCream(rgb); }
+  function fxDataViz(el) { return !!el.closest('svg,canvas'); }
+
+  function ruleDecorativeShadow(ctx) {
+    var active = document.activeElement;
+    var halos = [];
+    ctx.elements.forEach(function (el) {
+      var cs = getComputedStyle(el);
+      if (!cs.boxShadow || cs.boxShadow === 'none') return;
+      if (!isVisible(el) || isExempt(el) || fxReasoned(el, 'shadow')) return;
+      if (active && active !== document.body && (el === active || el.contains(active))) return; // focus ring
+      var r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return;
+      var layers = fxShadowLayers(cs.boxShadow);
+      var opacity = fxOpacity(el);
+
+      // Glow: a coloured halo around the box, strong enough to light the surface it lands on.
+      var surface = effectiveBg(el.parentElement || document.body).rgb;
+      var glowLayers = layers.filter(function (l) {
+        if (l.inset || !l.color) return false;
+        if (Math.max(Math.abs(l.x), Math.abs(l.y)) > FX.glowMaxOffset) return false;
+        if (chromaOf(l.color) < FX.glowMinChroma) return false;
+        return l.blur / 2 + l.spread > 0 && l.blur * l.alpha * opacity >= FX.glowMinStrength / 2;
+      });
+      var strongest = glowLayers.filter(function (l) { return l.blur * l.alpha * opacity >= FX.glowMinStrength; })[0];
+      if (strongest) {
+        var lift = glowLayers.reduce(function (sum, l) {
+          var diff = Math.max(Math.abs(l.color[0] - surface[0]), Math.abs(l.color[1] - surface[1]), Math.abs(l.color[2] - surface[2]));
+          return sum + 0.5 * l.alpha * opacity * diff;
+        }, 0);
+        var extent = strongest.blur / 2 + strongest.spread;
+        var area = r.width * r.height;
+        var lit = (r.width + 2 * extent) * (r.height + 2 * extent) - area;
+        if (lift >= FX.glowMinLift && lit <= area * FX.glowMaxAreaRatio) {
+          push('glow', 'a coloured glow (' + strongest.text + ')',
+            { kind: 'glow', shadow: strongest.text, lift: Math.round(lift), chroma: Math.round(chromaOf(strongest.color)) },
+            { glowMinChroma: FX.glowMinChroma, glowMinLift: FX.glowMinLift },
+            'Drop the coloured halo. Show elevation with a neutral, low-alpha shadow and state with an outline or fill step.');
+          return;
+        }
+      }
+      // Hard offset: an unblurred, offset copy of the box (the "brutalist sticker" look).
+      var hard = layers.filter(function (l) {
+        return !l.inset && l.alpha * opacity > FX.hardMinInk && l.blur === 0 && l.spread >= 0 &&
+          Math.max(Math.abs(l.x), Math.abs(l.y)) >= FX.hardMinOffset;
+      })[0];
+      if (hard) {
+        push('hard-offset', 'a hard offset shadow with no blur (' + hard.text + ')',
+          { kind: 'hard-offset', shadow: hard.text }, { hardMinOffsetPx: FX.hardMinOffset },
+          'Remove the offset copy, or use a soft neutral elevation shadow if the surface really floats.');
+        return;
+      }
+      // Hairline border plus wide halo: collected here, judged per row below.
+      var halo = layers.filter(function (l) {
+        return !l.inset && l.alpha >= FX.haloMinAlpha && l.blur + 2 * Math.min(l.spread, 0) >= FX.haloMinBlur;
+      })[0];
+      if (!halo) return;
+      var sides = ['Top', 'Right', 'Bottom', 'Left'].filter(function (side) {
+        var w = parseFloat(cs['border' + side + 'Width']) || 0;
+        var c = parseColor(cs['border' + side + 'Color']);
+        return w > 0 && w <= FX.hairlineMaxWidth && cs['border' + side + 'Style'] !== 'none' && c && c[3] >= FX.hairlineMinAlpha;
+      });
+      if (sides.length >= 2) halos.push({ el: el, rect: r, halo: halo });
+
+      function push(kind, what, measured, threshold, fix) {
+        ctx.findings.push(mk('decorativeShadow', 'Polish', 'auto-measured', cssPath(el),
+          'Resting "' + (labelText(el) || el.tagName.toLowerCase()).slice(0, 24) + '" draws ' + what + '. Decorative shadow effects compete with content in a work screen.',
+          measured, threshold, rectOf(el), fix));
+      }
+    });
+
+    // A row of three or more same-size cards that all wear the hairline + wide-halo pair.
+    var reported = [];
+    halos.forEach(function (item) {
+      if (reported.indexOf(item) >= 0) return;
+      var keys = [item.el.parentElement, item.el.parentElement && item.el.parentElement.parentElement];
+      for (var k = 0; k < keys.length; k++) {
+        var key = keys[k];
+        if (!key) continue;
+        var row = halos.filter(function (o) {
+          if (reported.indexOf(o) >= 0 || !key.contains(o.el) || o.el === key) return false;
+          var depth = 0;
+          for (var n = o.el.parentElement; n && n !== key; n = n.parentElement) depth++;
+          if (depth !== k) return false;
+          return Math.abs(o.rect.top - item.rect.top) < 8 &&
+            Math.abs(o.rect.width - item.rect.width) <= item.rect.width * 0.25 &&
+            Math.abs(o.rect.height - item.rect.height) <= item.rect.height * 0.25;
+        });
+        if (row.length < FX.haloMinRow) continue;
+        row.forEach(function (o) { reported.push(o); });
+        ctx.findings.push(mk('decorativeShadow', 'Polish', 'auto-measured', cssPath(item.el),
+          row.length + ' cards in one row each draw a hairline border plus a ' + Math.round(item.halo.blur) + 'px halo shadow. Border and wide glow together read as generated decoration.',
+          { kind: 'thin-border-wide-shadow', cards: row.length, shadow: item.halo.text },
+          { hairlineMaxPx: FX.hairlineMaxWidth, haloMinBlurPx: FX.haloMinBlur, minRow: FX.haloMinRow }, rectOf(item.el),
+          'Keep one edge treatment: the hairline border alone, or a tight neutral shadow without the border.'));
+        break;
+      }
+    });
+  }
+
+  function ruleMotionAtRest(ctx) {
+    if (typeof document.getAnimations !== 'function') return;
+    var seen = {};
+    document.getAnimations().forEach(function (anim) {
+      if (anim.playState !== 'running') return;
+      var effect = anim.effect;
+      var el = effect && effect.target;
+      if (!el || el.nodeType !== 1) return;
+      var pseudo = effect.pseudoElement || '';
+      if (!isVisible(el) || isExempt(el) || fxReasoned(el, 'motion')) return;
+      var r = el.getBoundingClientRect();
+      if (!pseudo && (r.width < 1 || r.height < 1)) return;
+      var name = anim.animationName || anim.transitionProperty || anim.id || '';
+      var timing = effect.getComputedTiming ? effect.getComputedTiming() : {};
+      var easings = [effect.getTiming ? effect.getTiming().easing : ''];
+      try { effect.getKeyframes().forEach(function (k) { easings.push(k.easing); }); } catch (e) { /* no keyframes */ }
+      if (anim.animationName) {
+        var acs = getComputedStyle(el, pseudo || null);
+        var names = fxSplitTop(acs.animationName || ''), fns = fxSplitTop(acs.animationTimingFunction || '');
+        var at = names.indexOf(anim.animationName);
+        if (at >= 0 && fns.length) easings.push(fns[at % fns.length]);
+      }
+      var kinds = [], detail = {};
+      var busy = el.closest('[aria-busy=true],[role=progressbar],[role=status],progress');
+      if (timing.iterations === Infinity && !busy) kinds.push('infinite');
+      var bouncy = null;
+      easings.some(function (e) { bouncy = fxBouncyEasing(e); return !!bouncy; });
+      if (bouncy) detail.easing = bouncy;
+      if (bouncy || /bounce|elastic|wobble|jiggle|spring/i.test(name)) kinds.push('overshoot');
+      if (!kinds.length) return;
+      var selector = cssPath(el) + pseudo;
+      var key = selector + '|' + kinds.join(',');
+      if (seen[key]) return;
+      seen[key] = true;
+      var why = kinds.map(function (k) {
+        return k === 'infinite' ? 'loops forever outside a loading region' : 'uses an overshooting (bouncy) curve';
+      }).join(' and ');
+      ctx.findings.push(mk('motionAtRest', 'Polish', 'auto-measured', selector,
+        'Animation "' + (name || 'unnamed') + '" on "' + (labelText(el) || el.tagName.toLowerCase()).slice(0, 24) + '" ' + why + '. Motion on a resting work screen pulls the eye away from content.',
+        { kinds: kinds, name: name || null, easing: detail.easing || null, iterations: timing.iterations === Infinity ? 'infinite' : timing.iterations },
+        { infiniteOnlyIn: '[aria-busy=true],[role=progressbar],[role=status],progress', easingYRange: [-0.1, 1.1] }, rectOf(el),
+        kinds.indexOf('infinite') >= 0
+          ? 'Stop the loop at rest. A loading spinner belongs inside role="status" or an aria-busy="true" region so it is announced and ends with the load.'
+          : 'Use a plain ease-out curve (no overshoot) and keep motion to a short press or reveal.'));
+    });
+  }
+
+  function ruleTransitionScope(ctx) {
+    var candidates = qsa(FX_INTERACTIVE + ',' + FX_PANEL);
+    var groups = {};
+    candidates.forEach(function (el) {
+      if (!isVisible(el) || isExempt(el) || fxReasoned(el, 'motion')) return;
+      var cs = getComputedStyle(el);
+      var props = fxSplitTop(cs.transitionProperty || '');
+      var durations = fxSplitTop(cs.transitionDuration || '').map(fxSeconds);
+      var easings = fxSplitTop(cs.transitionTimingFunction || '');
+      if (!props.length || !durations.length) return;
+      var interactive = el.matches(FX_INTERACTIVE);
+      var kinds = [], layout = [], slowest = 0, bouncy = null;
+      props.forEach(function (prop, i) {
+        var d = durations[i % durations.length];
+        if (!(d > 0) || prop === 'none') return;
+        if (prop === 'all') { if (kinds.indexOf('all') < 0) kinds.push('all'); }
+        else if (FX_LAYOUT_PROPS.test(prop)) layout.push(prop);
+        slowest = Math.max(slowest, d);
+        if (!bouncy && easings.length) bouncy = fxBouncyEasing(easings[i % easings.length]);
+      });
+      if (layout.length) kinds.push('layout');
+      if (interactive && slowest * 1000 > FX.transitionMaxMs) kinds.push('slow');
+      if (bouncy) kinds.push('overshoot');
+      if (!kinds.length) return;
+      // One finding per shared style: a button class repeated forty times is one fix.
+      var sig = el.tagName + '.' + (typeof el.className === 'string' ? el.className : '') + '|' + cs.transitionProperty + '|' + cs.transitionDuration + '|' + cs.transitionTimingFunction;
+      if (groups[sig]) { groups[sig].count++; return; }
+      groups[sig] = { el: el, count: 1, kinds: kinds, layout: layout, slowest: slowest, bouncy: bouncy, transition: cs.transition };
+    });
+    Object.keys(groups).forEach(function (sig) {
+      var g = groups[sig];
+      var why = g.kinds.map(function (k) {
+        if (k === 'all') return 'transitions `all`';
+        if (k === 'layout') return 'animates layout (' + g.layout.join(', ') + ')';
+        if (k === 'slow') return 'takes ' + Math.round(g.slowest * 1000) + 'ms';
+        return 'eases with an overshoot (' + g.bouncy + ')';
+      }).join(', ');
+      ctx.findings.push(mk('transitionScope', 'Polish', 'auto-measured', cssPath(g.el),
+        '"' + (labelText(g.el) || g.el.tagName.toLowerCase()).slice(0, 24) + '"' + (g.count > 1 ? ' and ' + (g.count - 1) + ' more with the same style' : '') + ' ' + why + '.',
+        { kinds: g.kinds, transition: g.transition, layoutProps: g.layout, slowestMs: Math.round(g.slowest * 1000), count: g.count },
+        { interactiveMaxMs: FX.transitionMaxMs, allowedProps: 'named properties; transform and opacity for movement' }, rectOf(g.el),
+        'List the properties (color, background-color, border-color, opacity, transform), move or resize with transform instead of width/top/margin, keep control feedback at 150–250ms, and use a plain ease-out.'));
+    });
+  }
+
+  function ruleTintedChrome(ctx) {
+    var vw = root.innerWidth, vh = root.innerHeight;
+    var minArea = vw * vh * FX.panelMinViewportShare;
+    function skip(el) {
+      return !isVisible(el) || isExempt(el) || fxReasoned(el, 'chrome') || fxDataViz(el) ||
+        !!el.closest(FX_STATUS) || el.matches(FX_SELECTED);
+    }
+    function report(el, part, rgb, extra, fix) {
+      var cream = chromaOf(rgb) < FX.chromeChromaMin;
+      var measured = { part: part, color: rgbStr(rgb), chroma: Math.round(chromaOf(rgb)), cream: cream };
+      Object.keys(extra || {}).forEach(function (k) { measured[k] = extra[k]; });
+      ctx.findings.push(mk('tintedChrome', 'Polish', 'auto-measured', el === document.body ? 'body' : cssPath(el),
+        'Screen chrome (' + part + ') is painted ' + (cream ? 'a cream/beige tint' : 'a hue') + ' (' + rgbStr(rgb) + '). Tinted frames compete with the data and status colours they hold.',
+        measured, { chromaMax: FX.chromeChromaMin, creamWarmthMax: FX.creamMinWarmth }, rectOf(el),
+        fix || 'Paint page, panel, and border chrome white or a neutral gray step; spend hue on data, status, and the one primary action.'));
+    }
+
+    // Page ground.
+    var ground = effectiveBg(document.body);
+    if (!ground.indeterminate && !fxReasoned(document.body, 'chrome') && fxTinted(ground.rgb)) report(document.body, 'page background', ground.rgb);
+
+    // Landmarks and large painted panels, with their borders.
+    ctx.elements.forEach(function (el) {
+      var landmark = el.matches(FX_LANDMARK);
+      var r = el.getBoundingClientRect();
+      if (!landmark && r.width * r.height < minArea) return;
+      if (el.matches('img,video,picture,iframe,canvas,svg,table *,button,a,input,select,textarea')) return;
+      if (skip(el)) return;
+      var cs = getComputedStyle(el);
+      var behind = effectiveBg(el.parentElement || document.body).rgb;
+      if (cs.backgroundImage === 'none') {
+        var raw = parseColor(cs.backgroundColor);
+        var fill = ownFill(el);
+        var scrim = raw && raw[3] < 0.95 && /fixed|absolute/.test(cs.position) && r.width >= vw * 0.9 && r.height >= vh * 0.9;
+        if (fill && !scrim && fxTinted(fill) && rgbDistance(fill, behind) > 3) {
+          report(el, landmark ? el.tagName.toLowerCase() + ' background' : 'panel background', fill);
+          return;
+        }
+      }
+      var inside = effectiveBg(el).rgb;
+      var tinted = ['Top', 'Right', 'Bottom', 'Left'].filter(function (side) {
+        var w = parseFloat(cs['border' + side + 'Width']) || 0;
+        var c = parseColor(cs['border' + side + 'Color']);
+        if (!(w >= 1) || cs['border' + side + 'Style'] === 'none' || !c || c[3] < 0.28) return false;
+        var line = c[3] >= 0.999 ? c.slice(0, 3) : composite(c, inside);
+        // A near-black hairline (Tailwind gray-900 #111827) shows no hue at border width.
+        return Math.max(line[0], line[1], line[2]) >= FX.borderMinMaxChannel && chromaOf(line) >= FX.chromeChromaMin;
+      });
+      if (tinted.length) {
+        var c0 = parseColor(cs['border' + tinted[0] + 'Color']);
+        report(el, 'border ' + tinted.join('/').toLowerCase(), c0[3] >= 0.999 ? c0.slice(0, 3) : composite(c0, inside), { sides: tinted.length },
+          'Draw panel borders in a neutral gray; a coloured edge reads as a status or selection marker.');
+      }
+    });
+
+    // Secondary buttons: within one group, one hued (primary) button is allowed.
+    var dataHues = {};
+    qsa(FX_STATUS).forEach(function (chip) {
+      if (!isVisible(chip) || chip.matches('button,[role=button],input')) return;
+      var f = ownFill(chip);
+      if (f && chromaOf(f) >= FX.chromeChromaMin) dataHues[hueBucket(f)] = true;
+      var fg = parseColor(getComputedStyle(chip).color);
+      if (fg && chromaOf(fg) >= 40) dataHues[hueBucket(fg)] = true;
+    });
+    var GROUP = '[role=toolbar],form,dialog,[role=dialog],[role=alertdialog],[data-ui-audit-action-group],[class*=card],[class*=toolbar]';
+    var byGroup = [];
+    qsa('button,[role=button],input[type=button],input[type=submit],a.btn,a.button').forEach(function (b) {
+      if (!isVisible(b) || isExempt(b) || fxReasoned(b, 'chrome') || b.matches(FX_SELECTED) || b.closest(FX_STATUS)) return;
+      // Switches, checkboxes, tabs and options paint their state, not an action's rank.
+      if (b.matches('[role=switch],[role=checkbox],[role=radio],[role=tab],[role=option],[role=menuitemcheckbox],[role=menuitemradio]')) return;
+      var group = b.closest(GROUP);
+      if (!group) return;
+      var f = ownFill(b);
+      if (!f || chromaOf(f) < FX.chromeChromaMin) return;
+      var hue = hueBucket(f);
+      if (hue != null && dataHues[hue]) return; // the hue codes data elsewhere on the screen
+      var destructive = (hue === 0 || hue === 360 || hue === 330) &&
+        /delete|remove|destroy|danger|destructive|삭제|제거|탈퇴|해지/i.test(labelText(b) + ' ' + (typeof b.className === 'string' ? b.className : ''));
+      if (destructive) return;
+      var entry = byGroup.filter(function (g) { return g.group === group; })[0];
+      if (!entry) byGroup.push(entry = { group: group, buttons: [] });
+      entry.buttons.push({ el: b, fill: f });
+    });
+    byGroup.forEach(function (entry) {
+      if (entry.buttons.length < 2) return;
+      var primary = entry.buttons.filter(function (o) { return o.el.matches('[type=submit]'); })[0] ||
+        entry.buttons.slice().sort(function (a, b) { return chromaOf(b.fill) - chromaOf(a.fill); })[0];
+      var extra = entry.buttons.filter(function (o) { return o !== primary; });
+      var alike = !primary.el.matches('[type=submit]') && extra.every(function (o) { return rgbDistance(o.fill, primary.fill) <= 3; });
+      var names = entry.buttons.map(function (o) { return '"' + labelText(o.el).slice(0, 16) + '"'; }).join(', ');
+      ctx.findings.push(mk('tintedChrome', 'Polish', 'auto-measured', cssPath(extra[0].el),
+        (alike
+          ? entry.buttons.length + ' buttons in one group (' + names + ') share the same hued fill ' + rgbStr(primary.fill) + ', so none reads as the primary action.'
+          : entry.buttons.length + ' buttons in one group are painted with hue (' + extra.map(function (o) { return '"' + labelText(o.el).slice(0, 16) + '" ' + rgbStr(o.fill); }).join(', ') +
+            ' beside primary "' + labelText(primary.el).slice(0, 16) + '").') + ' Only the primary action should carry colour.',
+        { part: 'secondary buttons', group: cssPath(entry.group), primary: alike ? null : labelText(primary.el),
+          tinted: (alike ? entry.buttons : extra).map(function (o) { return labelText(o.el); }) },
+        { huedButtonsPerGroupMax: 1 }, rectOf(extra[0].el),
+        'Keep one coloured primary button per group; draw the others white or neutral gray with a gray border.'));
+    });
+  }
+
+  // The page ground: body's composited background, or, when body and html paint nothing, the
+  // fill of an app root that covers the viewport (SPAs paint the theme on `#root`).
+  function fxGround() {
+    var paints = function (el) { var c = parseColor(getComputedStyle(el).backgroundColor); return c && c[3] > 0.05; };
+    if (paints(document.body) || paints(document.documentElement)) return effectiveBg(document.body).rgb;
+    var vw = root.innerWidth, vh = root.innerHeight;
+    var level = [document.body];
+    for (var depth = 0; depth < 3; depth++) {
+      var next = [];
+      for (var i = 0; i < level.length; i++) {
+        for (var j = 0; j < level[i].children.length; j++) {
+          var child = level[i].children[j], r = child.getBoundingClientRect();
+          if (r.width < vw * 0.9 || r.height < vh * 0.9 || !isVisible(child)) continue;
+          if (paints(child)) return effectiveBg(child).rgb;
+          next.push(child);
+        }
+      }
+      level = next;
+    }
+    return effectiveBg(document.body).rgb;
+  }
+
+  function ruleDarkThemeNativeControls(ctx) {
+    var ground = fxGround();
+    if (luminance(ground) >= FX.darkGroundMaxLuminance) return;
+    var html = document.documentElement;
+    if (!fxReasoned(html, 'theme')) {
+      var scheme = getComputedStyle(html).colorScheme || '';
+      var meta = document.querySelector('meta[name=color-scheme]');
+      var declared = /\bdark\b/.test(scheme) || !!(meta && /\bdark\b/.test(meta.getAttribute('content') || ''));
+      if (!declared) {
+        ctx.findings.push(mk('darkThemeNativeControls', 'Polish', 'auto-measured', 'html',
+          'The page paints a dark ground (' + rgbStr(ground) + ') but <html> does not declare color-scheme: dark, so scrollbars, form fields, and native popups stay light.',
+          { ground: rgbStr(ground), luminance: round2(luminance(ground)), colorScheme: scheme || 'normal' },
+          { groundLuminanceBelow: FX.darkGroundMaxLuminance, colorScheme: 'dark' }, null,
+          'Set `color-scheme: dark` on html for the dark theme (or `light dark` when the theme follows the system).'));
+      }
+    }
+    qsa('select,textarea,input').forEach(function (el) {
+      if (el.tagName === 'INPUT' && /^(hidden|checkbox|radio|range|color|file|submit|button|reset|image)$/i.test(el.type)) return;
+      if (!isVisible(el) || isExempt(el) || fxReasoned(el, 'theme')) return;
+      var bg = effectiveBg(el).rgb;
+      if (luminance(bg) <= FX.lightControlMinLuminance) return;
+      ctx.findings.push(mk('darkThemeNativeControls', 'Polish', 'auto-measured', cssPath(el),
+        'A light ' + el.tagName.toLowerCase() + ' (' + rgbStr(bg) + ') sits on the dark page. Native fields and Windows dark-mode select lists then flash white.',
+        { background: rgbStr(bg), luminance: round2(luminance(bg)), ground: rgbStr(ground) },
+        { controlLuminanceMax: FX.lightControlMinLuminance }, rectOf(el),
+        'Give fields and native selects an explicit dark background-color and color, and declare color-scheme: dark on html.'));
+    });
+  }
+  // ------------------------- region layout (unit D) -------------------------
+  // Detection logic and thresholds ported from Impeccable (Apache-2.0); see ../NOTICE.md.
+  var REGION_SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+  var REGION_NOT_CARD = /^(html|body|input|select|textarea|img|video|canvas|picture|svg|button|option|hr|br|iframe)$/;
+  var REGION_MEDIA = /^(img|picture|video|canvas|svg|iframe)$/;
+  var REGION_POPUP_CLASS = /(^|[^a-z0-9])(dropdown|popover|tooltip|menu|modal|dialog)([^a-z0-9]|$)/i;
+  var REGION_POPUP_LAYER = 'dialog,[role=menu],[role=listbox],[role=tooltip],[role=dialog],[role=alertdialog],[popover]';
+  var REGION_DECOR_WORDS = /(^|[^a-z0-9])(art|bg|background|badge|blob|crop|decor|dot|glow|grain|image|mask|ornament|overlay|photo|scrim|shadow|shine|texture)([^a-z0-9]|$)/i;
+  var REGION_VIEWPORT_WORDS = /(^|[^a-z0-9])(carousel|comparison|compare|fisheye|flickity|marquee|owl|preview|reel|rolling|scroller|slick|slide|slider|slideshow|splide|split|swiper|tempwrap|ticker|viewport)([^a-z0-9]|$)/i;
+
+  function regionExempt(el, name) {
+    if (el.closest('[data-ui-audit-layout-exempt=true]')) return true;
+    var attr = 'data-ui-audit-' + name + '-exempt';
+    var host = el.closest('[' + attr + ']');
+    return !!host && !!(host.getAttribute(attr) || '').trim();
+  }
+  function regionPx(cs, prop) { var v = parseFloat(cs[prop]); return isFinite(v) ? v : 0; }
+  function regionIdent(el) { return (el.getAttribute('class') || '') + ' ' + (el.id || ''); }
+  function regionMaxDelta(a, b) { return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])); }
+  function regionShadowLayers(value) {
+    if (!value || value === 'none') return [];
+    var parts = [], depth = 0, cur = '';
+    for (var i = 0; i < value.length; i++) {
+      var ch = value.charAt(i);
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+    }
+    parts.push(cur);
+    return parts.map(function (raw) {
+      var m = raw.match(/[a-z-]+\([^)]*\)|#[0-9a-f]{3,8}\b/i);
+      var color = m ? parseColor(m[0]) : null;
+      var rest = m ? raw.replace(m[0], ' ') : raw;
+      var nums = (rest.match(/-?\d*\.?\d+/g) || []).map(parseFloat);
+      return { inset: /\binset\b/.test(rest), x: nums[0] || 0, y: nums[1] || 0, blur: nums[2] || 0, spread: nums[3] || 0,
+        alpha: color ? color[3] : 1 };
+    });
+  }
+  function regionCasts(l) { return l.alpha >= 0.05 && !!(l.x || l.y || l.blur > 0 || l.spread); }
+  function regionRadii(cs) { return [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius]; }
+  function regionOwnFillOver(cs, surface) {
+    var c = parseColor(cs.backgroundColor);
+    if (!c || c[3] <= 0) return surface;
+    return c[3] >= 0.999 ? c.slice(0, 3) : composite(c, surface);
+  }
+  // A border side that draws: at least 0.5px, a drawing style, not faint, and (against a known
+  // surface) at least 8 on one channel away from it once composited over the box's own fill.
+  function regionBorderShows(cs, side, surface) {
+    if (regionPx(cs, 'border' + side + 'Width') < 0.5) return false;
+    var style = cs['border' + side + 'Style'];
+    if (!style || style === 'none' || style === 'hidden') return false;
+    var color = parseColor(cs['border' + side + 'Color']);
+    if (!color || color[3] < 0.05) return false;
+    if (!surface) return true;
+    return regionMaxDelta(composite(color, regionOwnFillOver(cs, surface)), surface) >= 8;
+  }
+  // Drawn as a card, read from the computed box: rounded or casting a shadow, and either an edge
+  // on three or more sides (borders, or shadows reaching 1px past the box) or a fill that differs
+  // from the surface under it. A one-edge divider band is not a card.
+  function regionCardLike(ctx, el) {
+    var cache = ctx.regionCardCache || (ctx.regionCardCache = new Map());
+    if (cache.has(el)) return cache.get(el);
+    var out = (function () {
+      if (REGION_NOT_CARD.test(el.tagName.toLowerCase())) return false;
+      var cs = getComputedStyle(el);
+      var layers = regionShadowLayers(cs.boxShadow);
+      var casts = layers.some(regionCasts);
+      var rounded = regionRadii(cs).some(function (v) { return parseFloat(v) > 0; });
+      if (!casts && !rounded) return false;
+      var surface = el.parentElement ? effectiveBg(el.parentElement).rgb : [255, 255, 255];
+      var sides = REGION_SIDES.map(function (side) { return regionBorderShows(cs, side, surface); });
+      layers.forEach(function (l) {
+        if (l.inset || l.alpha < 0.05) return;
+        var reach = l.spread + l.blur / 2;   // a Gaussian blur shows about half its radius
+        [reach - l.y, reach + l.x, reach + l.y, reach - l.x].forEach(function (r, i) { if (r >= 1) sides[i] = true; });
+      });
+      if (sides.filter(Boolean).length >= 3) return true;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+      var fill = parseColor(cs.backgroundColor);
+      if (!fill || fill[3] <= 0) return false;
+      return regionMaxDelta(regionOwnFillOver(cs, surface), surface) > 3;
+    })();
+    cache.set(el, out);
+    return out;
+  }
+  function regionShowsEdge(el) {
+    var cs = getComputedStyle(el);
+    if (regionShadowLayers(cs.boxShadow).some(regionCasts)) return true;
+    return REGION_SIDES.some(function (side) { return regionBorderShows(cs, side, null); });
+  }
+  function regionLineHeight(cs) {
+    var fs = parseFloat(cs.fontSize) || 16;
+    return cs.lineHeight === 'normal' ? fs * 1.2 : (parseFloat(cs.lineHeight) || fs * 1.2);
+  }
+  // A pill, a chip, an eyebrow label or a button drawn as a box: one line of text.
+  function regionLabelBox(el, rect) {
+    var cs = getComputedStyle(el);
+    var rawRadius = String(cs.borderTopLeftRadius);
+    var radius = parseFloat(rawRadius);
+    if (/%/.test(rawRadius)) radius = radius / 100 * rect.height;
+    if (isFinite(radius) && rect.height > 0 && radius >= rect.height / 2 - 0.5) return true;
+    var lh = regionLineHeight(cs);
+    if (!el.children.length && rect.height <= lh * 3 && renderedTextLines(el) === 1) return true;
+    var chrome = regionPx(cs, 'paddingTop') + regionPx(cs, 'paddingBottom') +
+      regionPx(cs, 'borderTopWidth') + regionPx(cs, 'borderBottomWidth');
+    return rect.height - chrome <= lh * 1.5;
+  }
+  // The box a form draws around one input or select (optionally with one short button row).
+  function regionFieldBox(el) {
+    for (var n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3 && n.textContent.trim()) return false;
+    }
+    function isButton(c) {
+      var t = c.tagName.toLowerCase(), type = (c.getAttribute('type') || '').toLowerCase();
+      return t === 'button' || c.getAttribute('role') === 'button' || (t === 'input' && /^(submit|button|image|reset)$/.test(type));
+    }
+    var fields = 0, buttonRows = 0;
+    for (var i = 0; i < el.children.length; i++) {
+      var c = el.children[i];
+      var tag = c.tagName.toLowerCase(), type = (c.getAttribute('type') || '').toLowerCase();
+      if (tag === 'textarea' || tag === 'select' ||
+          (tag === 'input' && !/^(hidden|checkbox|radio|submit|button|image|reset)$/.test(type))) { fields++; continue; }
+      if (tag === 'input' && type === 'hidden') continue;
+      var cr = c.getBoundingClientRect();
+      if (cr.width <= 1 && cr.height <= 1) continue;
+      var kids = Array.prototype.slice.call(c.children);
+      var short = labelText(c).length <= 20 && !c.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]');
+      if ((isButton(c) || (kids.length && kids.every(isButton))) && short) {
+        if (++buttonRows > 1) return false;
+        continue;
+      }
+      return false;
+    }
+    return fields > 0;
+  }
+  function regionMediaFrame(el, rect) {
+    var area = rect.width * rect.height;
+    if (!(area > 0)) return false;
+    return qsa('img,picture,video,canvas,iframe', el).some(function (m) {
+      var r = m.getBoundingClientRect();
+      var w = Math.max(0, Math.min(rect.right, r.right) - Math.max(rect.left, r.left));
+      var h = Math.max(0, Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top));
+      return w * h >= area * 0.6;
+    });
+  }
+  // A box from the left edge across the whole width covering 75% of the document: the page itself.
+  function regionPageFrame(el) {
+    var r = el.getBoundingClientRect();
+    var vw = Math.min(root.innerWidth, document.documentElement.clientWidth || root.innerWidth);
+    var docH = document.documentElement.scrollHeight;
+    return r.left <= 1 && r.width >= vw * 0.98 && docH > 0 && r.height >= docH * 0.75;
+  }
+  // Which of the outer card's inner edges (top, right, bottom, left) the inner box sits on (±1.5px).
+  function regionTouchedEdges(inner, outer) {
+    var a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect();
+    var cs = getComputedStyle(outer);
+    function near(x, y) { return Math.abs(x - y) <= 1.5; }
+    return [
+      near(a.top, b.top + regionPx(cs, 'borderTopWidth')),
+      near(a.right, b.right - regionPx(cs, 'borderRightWidth')),
+      near(a.bottom, b.bottom - regionPx(cs, 'borderBottomWidth')),
+      near(a.left, b.left + regionPx(cs, 'borderLeftWidth'))
+    ];
+  }
+  // A band along three or more of the card's own edges, or a corner tab inside a clipped column
+  // of the card: part of the card, not a second one.
+  function regionCardPart(inner, outer) {
+    var t = regionTouchedEdges(inner, outer);
+    if (t.filter(Boolean).length >= 3) return true;
+    if (!((t[0] || t[2]) && (t[1] || t[3]))) return false;
+    var a = inner.getBoundingClientRect();
+    for (var c = inner.parentElement; c; c = c.parentElement) {
+      var cs = getComputedStyle(c);
+      var clips = /(hidden|clip|auto|scroll)/.test(cs.overflowX + ' ' + cs.overflowY);
+      var r = c.getBoundingClientRect();
+      var spansW = Math.abs(a.width - r.width) <= 1.5 && r.height - a.height > 1.5;
+      var spansH = Math.abs(a.height - r.height) <= 1.5 && r.width - a.width > 1.5;
+      if (clips && (spansW || spansH)) return true;
+      if (c === outer) break;
+    }
+    return false;
+  }
+  // A frame around output: most of its text is preformatted (pre/code/samp/kbd/output or
+  // white-space: pre*), on a card that is not itself set in monospace.
+  function regionOutputBlock(el, outer) {
+    if (/mono|courier|consolas|menlo/i.test(getComputedStyle(outer).fontFamily)) return false;
+    var total = (el.textContent || '').replace(/\s+/g, '').length;
+    if (!total) return false;
+    return [el].concat(qsa('*', el)).some(function (n) {
+      var ws = getComputedStyle(n).whiteSpace;
+      var pre = /^(pre|code|samp|kbd|output)$/i.test(n.tagName) || /^pre/.test(ws) || ws === 'break-spaces';
+      return pre && (n.textContent || '').replace(/\s+/g, '').length >= total * 0.6;
+    });
+  }
+  // A frame around a chart or drawing: an svg/canvas covering ≥40% of the box, a caption of at
+  // most 140 characters beside it, and no control outside the figure.
+  function regionFigureBox(el, rect) {
+    var area = rect.width * rect.height;
+    if (!(area > 0)) return false;
+    var total = (el.textContent || '').replace(/\s+/g, '').length;
+    var controls = qsa('a[href],button,input,select,textarea,[role=button],[role=link],[role=slider]', el);
+    return qsa('svg,canvas', el).some(function (fig) {
+      if (fig.parentElement && fig.parentElement.closest('svg')) return false;
+      var r = fig.getBoundingClientRect();
+      var w = Math.max(0, Math.min(rect.right, r.right) - Math.max(rect.left, r.left));
+      var h = Math.max(0, Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top));
+      if (w * h < area * 0.4) return false;
+      var caption = total - (fig.textContent || '').replace(/\s+/g, '').length;
+      return caption > 0 && caption <= 140 && controls.every(function (c) { return fig.contains(c); });
+    });
+  }
+  // A media player: audio/video plus a seek control, or a visible player with controls, holding
+  // no more than a caption of its own text.
+  function regionMediaPlayer(el) {
+    var media = qsa('audio,video', el);
+    if (!media.length) return false;
+    var shown = media.some(function (m) {
+      var r = m.getBoundingClientRect();
+      return m.hasAttribute('controls') && r.width > 0 && r.height > 0;
+    });
+    var seek = !!el.querySelector('[role=slider],progress,input[type=range]');
+    if (!shown && !seek) return false;
+    var controlText = qsa('button,[role=button],[role=slider],progress,input', el).reduce(function (n, c) {
+      return n + (c.textContent || '').trim().length;
+    }, 0);
+    return (el.textContent || '').trim().length - controlText <= 140;
+  }
+  // A row of three or more links/buttons on one line (a tab strip, a segmented control), or a
+  // box inside a horizontal scroller.
+  function regionControlStrip(ctx, el) {
+    var p = el.parentElement;
+    if (p) {
+      var pcs = getComputedStyle(p);
+      if (/(auto|scroll)/.test(pcs.overflowX) && p.scrollWidth > p.clientWidth + 1) return true;
+    }
+    var kids = Array.prototype.slice.call(el.children);
+    if (kids.length < 3) return false;
+    var rects = [];
+    for (var i = 0; i < kids.length; i++) {
+      var c = kids[i];
+      var role = (c.getAttribute('role') || '').trim().toLowerCase();
+      var r = c.getBoundingClientRect();
+      if (!(/^(a|button)$/i.test(c.tagName) || /^(link|button|tab)$/.test(role))) return false;
+      if (r.height > 64 || r.width <= 0 || r.height <= 0 || regionCardLike(ctx, c)) return false;
+      rects.push(r);
+    }
+    var first = rects[0];
+    return rects.every(function (r) {
+      return Math.min(r.bottom, first.bottom) - Math.max(r.top, first.top) > Math.min(r.height, first.height) * 0.5;
+    });
+  }
+  function regionIsDialog(el) {
+    return el.tagName === 'DIALOG' || /^(dialog|alertdialog)$/.test((el.getAttribute('role') || '').trim()) ||
+      el.getAttribute('aria-modal') === 'true';
+  }
+  // The dialog itself, or the first card inside one (a modal's panel inside its overlay).
+  function regionDialogCard(ctx, outer) {
+    if (regionIsDialog(outer)) return true;
+    for (var a = outer.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (regionIsDialog(a)) return true;
+      if (regionCardLike(ctx, a)) return false;
+    }
+    return false;
+  }
+  function regionPopupRole(el) {
+    return (el.getAttribute('role') || '').toLowerCase().split(/\s+/).some(function (t) {
+      return /^(menu|listbox|tablist|radiogroup|toolbar)$/.test(t);
+    });
+  }
+
+  function ruleNestedCards(ctx) {
+    var flagged = [];
+    ctx.elements.forEach(function (el) {
+      if (!regionCardLike(ctx, el)) return;
+      if (!isVisible(el) || isExempt(el) || regionExempt(el, 'card')) return;
+      var cs = getComputedStyle(el);
+      if (cs.position === 'absolute' || cs.position === 'fixed') return;
+      if (cs.display === 'inline' || cs.display === 'contents') return;
+      if (REGION_POPUP_CLASS.test(el.getAttribute('class') || '') || el.hasAttribute('popover') || regionPopupRole(el)) return;
+      if ((el.textContent || '').trim().length < 10) return;
+      var rect = el.getBoundingClientRect();
+      if (rect.width < 50 || rect.height < 30) return;
+      // Fill-only boxes (a tinted stat tile, a chat bubble) are not inner cards.
+      if (!regionShowsEdge(el) || regionLabelBox(el, rect) || regionFieldBox(el) || regionMediaFrame(el, rect)) return;
+      if (regionFigureBox(el, rect)) return;
+      for (var p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (!regionCardLike(ctx, p) || regionPageFrame(p)) continue;
+        if (isVisible(p) && !regionCardPart(el, p) && !regionControlStrip(ctx, el) && !regionDialogCard(ctx, p) &&
+            !regionOutputBlock(el, p) && !regionMediaPlayer(el)) {
+          flagged.push({ el: el, outer: p });
+        }
+        break;
+      }
+    });
+    flagged.forEach(function (hit) {
+      if (flagged.some(function (o) { return o !== hit && hit.el.contains(o.el); })) return;
+      var ics = getComputedStyle(hit.el);
+      var edge = regionShadowLayers(ics.boxShadow).some(regionCasts) ? 'shadow' : 'border';
+      ctx.findings.push(mk('nestedCards', 'Polish', 'auto-measured', cssPath(hit.el),
+        'Card inside a card: this box draws its own ' + edge + ' inside a card that already frames it, so one group reads as two nested containers.',
+        { outer: cssPath(hit.outer), innerEdge: edge, innerRadius: ics.borderTopLeftRadius, outerRadius: getComputedStyle(hit.outer).borderTopLeftRadius },
+        { framesPerGroup: 1 }, rectOf(hit.el),
+        'Drop the inner border/shadow and separate the group with spacing, a heading or a thin divider, or remove the outer card so only one frame remains.'));
+    });
+  }
+
+  function regionTransformed(el) {
+    var t = getComputedStyle(el).transform;
+    return !!t && t !== 'none' && !/^matrix\(1,\s*0,\s*0,\s*1,/.test(t);
+  }
+  // Per-corner circular radii in px with the CSS overlap scale applied; null for elliptical or
+  // non-square percentage corners and for a box with no rounding.
+  function regionCornerRadii(el, rect) {
+    var raw = regionRadii(getComputedStyle(el));
+    var minDim = Math.min(rect.width, rect.height);
+    var out = [];
+    for (var i = 0; i < 4; i++) {
+      var parts = String(raw[i]).trim().split(/\s+/);
+      if (parts.length > 1 && parts[0] !== parts[1]) return null;
+      var v = parts[0];
+      if (/%$/.test(v)) {
+        if (Math.abs(rect.width - rect.height) > 1) return null;
+        out.push(parseFloat(v) / 100 * minDim);
+      } else out.push(parseFloat(v) || 0);
+    }
+    if (!out.some(function (r) { return r > 0; })) return null;
+    var f = 1;
+    [[out[0] + out[1], rect.width], [out[3] + out[2], rect.width], [out[0] + out[3], rect.height], [out[1] + out[2], rect.height]]
+      .forEach(function (p) { if (p[0] > p[1] && p[0] > 0) f = Math.min(f, p[1] / p[0]); });
+    return out.map(function (r) { return r * f; });
+  }
+  // Whether a box shows where its corners are: an edge (two or more drawn border sides, a
+  // framing shadow, a background image, replaced media) or a fill that differs from `backdrop`.
+  function regionBoundary(el, backdrop) {
+    var cs = getComputedStyle(el);
+    var bgImage = !!cs.backgroundImage && cs.backgroundImage !== 'none';
+    var shadow = regionShadowLayers(cs.boxShadow).some(function (l) {
+      return l.alpha > 0.04 && !!(l.x || l.y || l.blur > 0 || l.spread) && (!l.inset || l.blur >= 1 || Math.abs(l.spread) >= 0.5);
+    });
+    var sides = 0;
+    REGION_SIDES.forEach(function (side) {
+      if (regionPx(cs, 'border' + side + 'Width') < 0.5) return;
+      var st = cs['border' + side + 'Style'];
+      if (!st || st === 'none' || st === 'hidden') return;
+      var c = parseColor(cs['border' + side + 'Color']);
+      if (!c || c[3] <= 0.04) return;
+      if (backdrop && rgbDistance(composite(c, backdrop), backdrop) <= 20) return;
+      sides++;
+    });
+    var bg = parseColor(cs.backgroundColor);
+    if (bg && bg[3] <= 0.04) bg = null;
+    if (bg && backdrop && rgbDistance(composite(bg, backdrop), backdrop) <= 16) bg = null;
+    var edge = /^(img|video|canvas|picture)$/i.test(el.tagName) || bgImage || shadow || sides >= 2;
+    return { visible: edge || !!bg, bgImage: bgImage };
+  }
+
+  function ruleNestedRadiusMismatch(ctx) {
+    var SQRT2 = Math.SQRT2;
+    var byParent = new Map();
+    var hits = [];
+    ctx.elements.forEach(function (el) {
+      if (el.namespaceURI === 'http://www.w3.org/2000/svg') return;
+      var rect = el.getBoundingClientRect();
+      if (rect.width < 24 || rect.height < 24 || rect.width > 1280) return;
+      if (!isVisible(el) || isExempt(el) || regionExempt(el, 'radius')) return;
+      var childRadii = regionCornerRadii(el, rect);
+      if (!childRadii) return;
+      var childMax = Math.max.apply(null, childRadii);
+      var childMin = Math.min(rect.width, rect.height);
+      if (childMax < 6 || childMax >= childMin * 0.45) return;
+      if (regionTransformed(el) || !regionBoundary(el, null).visible) return;
+      var parent = el.parentElement;
+      for (var depth = 0; parent && depth < 3; depth++, parent = parent.parentElement) {
+        if (parent === document.body || parent === document.documentElement) break;
+        if (regionTransformed(parent)) break;
+        if (!isVisible(parent)) continue;
+        var pr = parent.getBoundingClientRect();
+        if (pr.width < rect.width + 6 || pr.height < rect.height + 6 ||
+            rect.left < pr.left - 0.5 || rect.top < pr.top - 0.5 || rect.right > pr.right + 0.5 || rect.bottom > pr.bottom + 0.5) continue;
+        var backdrop = parent.parentElement ? effectiveBg(parent.parentElement).rgb : [255, 255, 255];
+        var pb = regionBoundary(parent, backdrop);
+        if (!pb.visible) continue;
+        var parentRadii = regionCornerRadii(parent, pr);
+        if (!parentRadii) break;
+        var parentMax = Math.max.apply(null, parentRadii);
+        if (parentMax < 8 || parentMax >= Math.min(pr.width, pr.height) * 0.45) break;
+        var childBackdrop = null;
+        if (!pb.bgImage) {
+          var pfill = parseColor(getComputedStyle(parent).backgroundColor);
+          childBackdrop = pfill && pfill[3] > 0.04 ? (pfill[3] >= 0.999 ? pfill.slice(0, 3) : composite(pfill, backdrop)) : backdrop;
+        }
+        if (!regionBoundary(el, childBackdrop).visible) break;
+
+        var dxl = rect.left - pr.left, dxr = pr.right - rect.right, dyt = rect.top - pr.top, dyb = pr.bottom - rect.bottom;
+        var fullW = dxl >= 3 && dxr >= 3 && Math.abs(dxl - dxr) <= 2.5 && rect.width >= 80;
+        var fullH = dyt >= 3 && dyb >= 3 && Math.abs(dyt - dyb) <= 2.5 && rect.height >= 80 && rect.width >= 80;
+        var corners = [
+          [parentRadii[0], childRadii[0], dxl, dyt], [parentRadii[1], childRadii[1], dxr, dyt],
+          [parentRadii[2], childRadii[2], dxr, dyb], [parentRadii[3], childRadii[3], dxl, dyb]
+        ];
+        var clashing = 0, worst = null;
+        corners.forEach(function (c) {
+          var outerR = c[0], innerR = c[1], dx = c[2], dy = c[3];
+          if (outerR < 8 || innerR < 6 || dx < 3 || dy < 3) return;
+          var inset = Math.min(dx, dy), maxGap = Math.max(dx, dy);
+          if (maxGap - inset > 2.5 || maxGap / inset > 1.35) return;
+          if (inset < 4 || inset > 24) return;
+          var expected = Math.max(0, outerR - inset);
+          var excess = innerR - expected;
+          var diag = SQRT2 + ((innerR - outerR) / inset) * (SQRT2 - 1);
+          var nearPill = childMin <= 48 && innerR >= childMin * 0.35;
+          var arcClash = inset <= outerR - 2 &&
+            ((innerR >= outerR - 0.5 && excess >= 3) || (!nearPill && diag >= 1.28 && excess >= 4));
+          var spanEqual = (fullW || fullH) && inset <= outerR + 3.5 && innerR >= outerR - 0.5 && excess >= 4;
+          if (!arcClash && !spanEqual) return;
+          clashing++;
+          if (!worst || diag > worst.diag) worst = { outerR: outerR, innerR: innerR, inset: inset, expected: expected, excess: excess, diag: diag };
+        });
+        if (clashing >= 2 && worst) {
+          var entry = { child: el, parent: parent, worst: worst, clashing: clashing, extra: 0 };
+          if (byParent.has(parent)) {
+            var prev = hits[byParent.get(parent)];
+            prev.extra++;
+            if (worst.diag > prev.worst.diag) { prev.child = el; prev.worst = worst; prev.clashing = clashing; }
+          } else {
+            byParent.set(parent, hits.length);
+            hits.push(entry);
+          }
+        }
+        break;
+      }
+    });
+    hits.forEach(function (h) {
+      var w = h.worst;
+      var exp = Math.round(w.expected * 10) / 10;
+      ctx.findings.push(mk('nestedRadiusMismatch', 'Polish', 'auto-measured', cssPath(h.child),
+        'Inner corner radius ' + round2(w.innerR) + 'px sits ' + round2(w.inset) + 'px inside an outer radius of ' + round2(w.outerR) +
+        'px: the gap between the two curves bulges at the corners instead of staying even.',
+        { parent: cssPath(h.parent), outerRadius: round2(w.outerR), innerRadius: round2(w.innerR), insetPx: round2(w.inset),
+          expectedRadius: exp, excessPx: round2(w.excess), diagonalRatio: round2(w.diag), clashingCorners: h.clashing, otherChildren: h.extra },
+        { innerRadius: 'outer radius - inset', excessPx: '< 3' }, rectOf(h.child),
+        'Set the inner radius to ' + exp + 'px (outer ' + round2(w.outerR) + 'px - inset ' + round2(w.inset) + 'px)' +
+          (exp < 2 ? ', i.e. square inner corners, or widen the inset.' : '.')));
+    });
+  }
+
+  // ---- heading rhythm helpers ----
+  function regionFlow(el) {
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) return false;
+    if (/^(absolute|fixed|sticky)$/.test(cs.position)) return false;
+    var r = el.getBoundingClientRect();
+    return r.width >= 1 && r.height >= 1;
+  }
+  function regionIsContents(el) { return getComputedStyle(el).display === 'contents'; }
+  function regionOverlapX(a, b) { return Math.min(a.right, b.right) - Math.max(a.left, b.left) >= 8; }
+  function regionShadowPaints(cs) { return regionShadowLayers(cs.boxShadow).some(regionCasts); }
+  // A background image that bands the whole box (tiled on both axes, sized to cover, or a
+  // gradient at the box's own size); an icon placed once beside a heading does not.
+  function regionImageBand(cs) {
+    if (!cs.backgroundImage || cs.backgroundImage === 'none') return false;
+    if (/text/.test(cs.backgroundClip || '') || /text/.test(cs.webkitBackgroundClip || '')) return false;
+    var size = String(cs.backgroundSize || 'auto').split(',')[0].trim();
+    if (size === 'cover') return true;
+    var repeat = String(cs.backgroundRepeat || '').split(',')[0].trim();
+    if (/gradient\(/.test(cs.backgroundImage) && /^(auto|auto auto|100% 100%)$/.test(size)) return true;
+    return /^(repeat|space|round)( (repeat|space|round))?$/.test(repeat);
+  }
+  // A box that paints an edge on `side`: a fill, a background band, a border there or a shadow.
+  function regionPaintsEdge(el, side) {
+    if (regionIsContents(el)) return false;
+    var cs = getComputedStyle(el);
+    var bg = parseColor(cs.backgroundColor);
+    if (bg && bg[3] > 0.05) return true;
+    if (regionImageBand(cs)) return true;
+    if (regionPx(cs, 'border' + side + 'Width') > 0) return true;
+    return regionShadowPaints(cs);
+  }
+  function regionBandDiffers(el) {
+    var bg = parseColor(getComputedStyle(el).backgroundColor);
+    if (!bg || bg[3] <= 0.05) return false;
+    var back = el.parentElement ? effectiveBg(el.parentElement).rgb : [255, 255, 255];
+    return regionMaxDelta(composite(bg, back), back) > 3;
+  }
+  function regionDrawsBottomEdge(el) {
+    if (regionIsContents(el)) return false;
+    var cs = getComputedStyle(el);
+    return regionPx(cs, 'borderBottomWidth') > 0 || regionShadowPaints(cs) || regionBandDiffers(el);
+  }
+  function regionDrawsTopEdge(el) {
+    if (regionIsContents(el)) return false;
+    var cs = getComputedStyle(el);
+    if (regionPx(cs, 'borderTopWidth') > 0 || regionImageBand(cs)) return true;
+    return regionShadowPaints(cs) || regionBandDiffers(el);
+  }
+  // What makes an empty box more than space: a fill that shows against its band, an image band,
+  // a top or bottom rule, or a shadow.
+  function regionSpacerPaints(el) {
+    var cs = getComputedStyle(el);
+    var bg = parseColor(cs.backgroundColor);
+    if (bg && bg[3] > 0.05) {
+      if (bg[3] < 1 || regionBandDiffers(el)) return true;
+      // Over an image or gradient band, a solid fill covers it and shows as a strip.
+      for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        var acs = getComputedStyle(a);
+        if (regionImageBand(acs)) return true;
+        var abg = parseColor(acs.backgroundColor);
+        if (abg && abg[3] > 0.05) break;
+      }
+    }
+    if (regionImageBand(cs)) return true;
+    if (regionPx(cs, 'borderTopWidth') > 0 || regionPx(cs, 'borderBottomWidth') > 0) return true;
+    return regionShadowPaints(cs);
+  }
+  // An empty box that only adds space: no words, no media or control, nothing that shows.
+  function regionSpacer(el) {
+    if (/^(hr|img|svg|video|canvas|picture|iframe|input|textarea|select|button|meter|progress)$/i.test(el.tagName)) return false;
+    if ((el.textContent || '').trim()) return false;
+    if (el.querySelector('img,svg,video,canvas,picture,iframe,input,textarea,select,button,meter,progress,hr')) return false;
+    if (regionSpacerPaints(el)) return false;
+    return !qsa('*', el).slice(0, 20).some(regionSpacerPaints);
+  }
+  function regionHasWords(el) {
+    for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && n.textContent.trim()) return true;
+    return false;
+  }
+  function regionFontSize(el) { return parseFloat(getComputedStyle(el).fontSize) || 16; }
+  function regionRendered(el) {
+    return Array.prototype.filter.call(el.children, function (k) {
+      var cs = getComputedStyle(k);
+      if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') return false;
+      var r = k.getBoundingClientRect();
+      return r.width >= 1 && r.height >= 1;
+    });
+  }
+  function regionLowestChild(el) {
+    var best = null;
+    regionRendered(el).forEach(function (k) {
+      if (regionSpacer(k)) return;
+      if (!best || k.getBoundingClientRect().bottom > best.getBoundingClientRect().bottom) best = k;
+    });
+    return best;
+  }
+  // Where the block's content ends: a block that paints no bottom edge lends its bottom padding
+  // to the gap below it.
+  function regionContentBottom(el) {
+    var cur = el;
+    var bottom = null;
+    for (var i = 0; i < 8 && bottom == null; i++) {
+      var r = cur.getBoundingClientRect();
+      if (regionPaintsEdge(cur, 'Bottom') || REGION_MEDIA.test(cur.tagName.toLowerCase())) { bottom = r.bottom; break; }
+      var low = regionLowestChild(cur);
+      if (!low) { bottom = r.bottom - Math.max(0, regionPx(getComputedStyle(cur), 'paddingBottom')); break; }
+      cur = low;
+    }
+    if (bottom == null) bottom = cur.getBoundingClientRect().bottom;
+    return Math.min(bottom, el.getBoundingClientRect().bottom);
+  }
+  function regionPrevBox(n) {
+    for (var s = n.previousElementSibling; s; s = s.previousElementSibling) {
+      if (regionIsContents(s)) {
+        var kids = Array.prototype.slice.call(s.children).reverse();
+        for (var i = 0; i < kids.length; i++) {
+          var kr = kids[i].getBoundingClientRect();
+          if (kr.width >= 1 && kr.height >= 1) return kids[i];
+        }
+      } else {
+        var r = s.getBoundingClientRect();
+        if (getComputedStyle(s).display !== 'none' && r.width >= 1 && r.height >= 1) return s;
+      }
+    }
+    return null;
+  }
+  function regionFlowBox(s, rect, fromEnd, pick) {
+    if (regionIsContents(s)) {
+      var kids = Array.prototype.slice.call(s.children);
+      if (fromEnd) kids.reverse();
+      for (var i = 0; i < kids.length; i++) {
+        var b = regionFlowBox(kids[i], rect, fromEnd, pick);
+        if (b && !regionSpacer(b)) return b;
+      }
+      return null;
+    }
+    if (!regionFlow(s)) return null;
+    var sr = s.getBoundingClientRect();
+    return pick(sr) && regionOverlapX(sr, rect) ? s : null;
+  }
+  // One of a run of like boxes (accordion rows, list items, a card grid): its fill marks the card.
+  function regionRepeats(el, h) {
+    var cls = el.getAttribute('class') || '';
+    var hTag = h.tagName;
+    function laysOut(s) {
+      var cs = getComputedStyle(s), r = s.getBoundingClientRect();
+      return cs.display !== 'none' && cs.position !== 'absolute' && cs.position !== 'fixed' && r.width >= 1 && r.height >= 1 && !regionSpacer(s);
+    }
+    function alike(s) {
+      return s.tagName === el.tagName && (s.getAttribute('class') || '') === cls && !!s.querySelector(hTag.toLowerCase());
+    }
+    var s;
+    for (s = el.previousElementSibling; s; s = s.previousElementSibling) if (laysOut(s)) { if (alike(s)) return true; break; }
+    for (s = el.nextElementSibling; s; s = s.nextElementSibling) if (laysOut(s)) return alike(s);
+    return false;
+  }
+  // A short one-line label set apart from its group by colour, italics or a lighter weight.
+  function regionSetApart(line, h, words) {
+    var container = line.parentElement;
+    if (!container || (line.textContent || '').trim().replace(/\s+/g, ' ').length > 40) return false;
+    if (renderedTextLines(words) !== 1) return false;
+    var ws = getComputedStyle(words), cs = getComputedStyle(container), hs = getComputedStyle(h);
+    function differ(a, b) {
+      var ca = parseColor(a.color), cb = parseColor(b.color);
+      return !!ca && !!cb && (regionMaxDelta(ca, cb) >= 32 || Math.abs(ca[3] - cb[3]) >= 0.25);
+    }
+    if (differ(ws, cs) && differ(ws, hs)) return true;
+    function italic(s) { return /^(italic|oblique)/.test(s.fontStyle); }
+    if (italic(ws) && !italic(cs) && !italic(hs)) return true;
+    var weight = parseFloat(ws.fontWeight), around = parseFloat(cs.fontWeight);
+    return isFinite(weight) && isFinite(around) && weight <= around - 300;
+  }
+  function regionEyebrow(line, h, headingSize, textSize, opens) {
+    var els = [line].concat(qsa('*', line)).slice(0, 40);
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      if (!regionHasWords(e)) continue;
+      var cs = getComputedStyle(e);
+      var size = parseFloat(cs.fontSize) || 16;
+      if (size > headingSize) continue;
+      if (size < textSize * 0.92 || cs.textTransform === 'uppercase') return true;
+      var tracking = parseFloat(cs.letterSpacing);
+      if (isFinite(tracking) && tracking >= 0.5) return true;
+      var cased = (e.textContent || '').replace(/[^A-Za-z]/g, '');
+      if (cased.length >= 3 && cased === cased.toUpperCase()) return true;
+      if (opens && regionSetApart(line, h, e)) return true;
+    }
+    return false;
+  }
+  // Fold an eyebrow, kicker or subtitle above the heading into its cluster.
+  function regionClusterTop(h, rect, textSize, below) {
+    var topEl = h, top = rect.top, cursor = h, folded = 0, guard = 0;
+    var hSize = regionFontSize(h);
+    while (folded < 3 && guard++ < 16) {
+      var sib = regionPrevBox(cursor);
+      if (!sib) {
+        var p = cursor.parentElement;
+        if (!p || p === document.body) break;
+        var starts = regionIsContents(p) || (Math.abs(p.getBoundingClientRect().top - top) <= 1 && !regionPaintsEdge(p, 'Top'));
+        if (!starts) break;
+        cursor = p;
+        continue;
+      }
+      if (regionSpacer(sib)) { cursor = sib; continue; }
+      if (!regionFlow(sib)) break;
+      var sr = sib.getBoundingClientRect();
+      if (!regionOverlapX(sr, rect)) break;
+      var gap = top - sr.bottom;
+      if (gap < 0 || sr.height > 60) break;
+      var opens = !regionPrevBox(sib);
+      var wide = gap >= 28;
+      if (wide && !(opens && gap < below && gap <= 64)) break;
+      var t = (sib.textContent || '').trim();
+      if (!t || /^H[1-6]$/.test(sib.tagName) || t.length > 80) break;
+      var subtitle = !wide && opens && gap <= 2 && regionFontSize(sib) <= hSize && renderedTextLines(sib) === 1;
+      if (!subtitle && !regionEyebrow(sib, h, hSize, textSize, opens)) break;
+      topEl = sib; top = sr.top; cursor = sib; folded++;
+    }
+    return { el: topEl, top: top };
+  }
+  // How many sibling blocks to weigh when looking for the nearest one above or below. In block
+  // flow the first one met in source order is the nearest; only a flex or grid parent can lay
+  // siblings out in another order (`order`, reversed direction, placement), so a few more are
+  // compared there. Scanning every sibling made the rule quadratic on long documents.
+  function regionSiblingBudget(node) {
+    var p = node.parentElement;
+    while (p && regionIsContents(p)) p = p.parentElement;
+    var display = p ? getComputedStyle(p).display : '';
+    return /(flex|grid)/.test(display) ? 6 : 1;
+  }
+  function regionEdgeAbove(h, startEl, top, rect) {
+    var inset = regionPaintsEdge(startEl, 'Top') ? 0 : Math.max(0, regionPx(getComputedStyle(startEl), 'paddingTop'));
+    var pick = function (sr) { return sr.bottom <= top + 2; };
+    for (var node = startEl; node && node !== document.body;) {
+      var nearest = null;
+      var budget = regionSiblingBudget(node);
+      for (var s = node.previousElementSibling; s && budget > 0; s = s.previousElementSibling) {
+        var b = regionFlowBox(s, rect, true, pick);
+        if (!b || regionSpacer(b)) continue;
+        budget--;
+        var bottom = regionContentBottom(b);
+        if (!nearest || bottom > nearest.bottom) nearest = { bottom: bottom, el: b };
+      }
+      if (nearest) return { bottom: nearest.bottom - inset, el: nearest.el };
+      var p = node.parentElement;
+      if (!p || p === document.body) return null;
+      if (regionDrawsTopEdge(p) || (regionPaintsEdge(p, 'Top') && regionRepeats(p, h))) return null;
+      node = p;
+    }
+    return null;
+  }
+  function regionEdgeBelow(h, rect) {
+    var pick = function (sr) { return sr.top >= rect.bottom - 2; };
+    for (var node = h; node && node !== document.body;) {
+      var nearest = null;
+      var budget = regionSiblingBudget(node);
+      for (var s = node.nextElementSibling; s && budget > 0; s = s.nextElementSibling) {
+        var b = regionFlowBox(s, rect, false, pick);
+        if (!b || regionSpacer(b)) continue;
+        budget--;
+        var t = b.getBoundingClientRect().top;
+        if (!nearest || t < nearest.top) nearest = { top: t, el: b };
+      }
+      if (nearest) {
+        if (node !== h && nearest.el.matches('footer,aside,nav,[role=contentinfo],[role=complementary],[role=navigation]')) return null;
+        return nearest;
+      }
+      var p = node.parentElement;
+      if (!p) return null;
+      if (p !== document.body && !regionIsContents(p) && (regionDrawsBottomEdge(p) || regionRepeats(p, h))) return null;
+      if (p.matches('main,[role=main]')) return null;
+      node = p;
+    }
+    return null;
+  }
+  // The block above separates itself: a rule, a picture forming its bottom edge, a full-width
+  // bottom border outside a frame, or a heading stacked above.
+  function regionBlockSeparates(el) {
+    var er = el.getBoundingClientRect();
+    if (el.tagName === 'HR' || er.height <= 4) return true;
+    if (!(el.textContent || '').trim() && el.querySelector('img,picture,video,canvas,svg,iframe')) return true;
+    var cur = el, framed = false;
+    for (var i = 0; i < 8 && cur; i++) {
+      var cs = getComputedStyle(cur), cr = cur.getBoundingClientRect();
+      framed = framed || regionPx(cs, 'borderTopWidth') > 0 || regionPx(cs, 'borderLeftWidth') > 0 || regionPx(cs, 'borderRightWidth') > 0;
+      if (!framed && regionPx(cs, 'borderBottomWidth') > 0 && cr.width >= er.width * 0.9) return true;
+      var tag = cur.tagName.toLowerCase();
+      if (REGION_MEDIA.test(tag) && cr.width >= er.width * 0.5) return true;
+      if (/^h[1-6]$/.test(tag) || cur.getAttribute('role') === 'heading') return true;
+      var kids = regionRendered(cur).reverse();
+      cur = null;
+      for (var k = 0; k < kids.length; k++) {
+        if (kids[k].getBoundingClientRect().bottom >= er.bottom - 2) { cur = kids[k]; break; }
+      }
+    }
+    return false;
+  }
+  function regionClosingText(block) {
+    var cur = block;
+    for (var i = 0; i < 12 && cur; i++) {
+      if (REGION_MEDIA.test(cur.tagName.toLowerCase()) || regionDrawsBottomEdge(cur)) return null;
+      if (regionHasWords(cur)) return cur;
+      cur = regionLowestChild(cur);
+    }
+    return null;
+  }
+  // Running prose: ≥80 characters on ≥2 lines, body-size text, at least half the heading's width.
+  function regionEndsInProse(block, h, textSize) {
+    var t = regionClosingText(block);
+    if (!t || /^H[1-6]$/.test(t.tagName) || t.getAttribute('role') === 'heading') return false;
+    var size = regionFontSize(t);
+    if (size >= regionFontSize(h) || size > textSize * 1.25) return false;
+    if ((t.textContent || '').trim().replace(/\s+/g, ' ').length < 80) return false;
+    if (t.getBoundingClientRect().width < h.getBoundingClientRect().width * 0.5) return false;
+    return renderedTextLines(t) >= 2;
+  }
+  function regionHeadingLevelOk(h) {
+    if (h.getAttribute('role') === 'heading') {
+      var level = parseInt(h.getAttribute('aria-level'), 10);
+      if (isNaN(level)) level = /^H[1-6]$/.test(h.tagName) ? +h.tagName.charAt(1) : 2;
+      return level >= 2 && level <= 4;
+    }
+    return /^H[2-4]$/.test(h.tagName);
+  }
+
+  function ruleHeadingRhythm(ctx) {
+    var bodySize = regionFontSize(document.body);
+    var cands = [];
+    qsa('h2,h3,h4,[role=heading]').forEach(function (h) {
+      if (!regionHeadingLevelOk(h)) return;
+      if (!regionFlow(h) || isExempt(h) || regionExempt(h, 'heading')) return;
+      if (h.closest('blockquote,q')) return;
+      if (getComputedStyle(h).display === 'inline') return;
+      var text = (h.textContent || '').trim().replace(/\s+/g, ' ');
+      if (text.length < 3) return;
+      if (regionPaintsEdge(h, 'Top')) return;
+      var rect = h.getBoundingClientRect();
+      var below = regionEdgeBelow(h, rect);
+      if (!below) return;
+      var belowGap = below.top - rect.bottom;
+      var textSize = Math.max(bodySize, regionFontSize(below.el));
+      var cluster = regionClusterTop(h, rect, textSize, belowGap);
+      var above = regionEdgeAbove(h, cluster.el, cluster.top, rect);
+      if (!above) return;
+      for (var c = h.parentElement; c && c !== document.body; c = c.parentElement) {
+        if (regionCardLike(ctx, c) && c.getBoundingClientRect().height < 200) return;
+      }
+      var aboveGap = Math.max(0, cluster.top - above.bottom);
+      belowGap = Math.max(0, belowGap);
+      if (belowGap < 6 || belowGap > 160) return;
+      var crowded = aboveGap < belowGap * 0.75 && belowGap - aboveGap >= 12;
+      var even = !crowded && aboveGap <= belowGap + 0.5 && regionEndsInProse(above.el, h, textSize);
+      if ((crowded || even) && !regionBlockSeparates(above.el)) {
+        cands.push({ el: h, text: text.slice(0, 60), above: aboveGap, below: belowGap, kind: crowded ? 'crowded' : 'even under prose', prev: above.el });
+      }
+    });
+    if (cands.length < 2) return;
+    cands.forEach(function (c) {
+      var target = Math.round(Math.max(c.below * 1.5, c.below + 12));
+      ctx.findings.push(mk('headingRhythm', 'Polish', 'auto-measured', cssPath(c.el),
+        'Heading "' + c.text + '" has ' + Math.round(c.above) + 'px above and ' + Math.round(c.below) +
+          'px below: it reads as bound to the block above instead of the section it opens (' + cands.length + ' headings on this page).',
+        { abovePx: Math.round(c.above), belowPx: Math.round(c.below), pattern: c.kind, blockAbove: cssPath(c.prev), headingsOnPage: cands.length },
+        { abovePx: '>= 0.75 x below and within 12px, more than below under prose' }, rectOf(c.el),
+        'Give the heading more space above than below (about ' + target + 'px above for ' + Math.round(c.below) +
+          'px below) so it groups with the content it introduces.'));
+    });
+  }
+
+  // ---- clipped popup ----
+  function regionAbsCb(cs) {
+    return cs.position !== 'static' || regionFixedCb(cs);
+  }
+  function regionFixedCb(cs) {
+    if (cs.transform && cs.transform !== 'none') return true;
+    if (cs.perspective && cs.perspective !== 'none') return true;
+    if (cs.filter && cs.filter !== 'none') return true;
+    if ((cs.backdropFilter && cs.backdropFilter !== 'none') || (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none')) return true;
+    if (cs.contain && /(paint|layout|strict|content)/.test(cs.contain)) return true;
+    if (cs.containerType && cs.containerType !== 'normal') return true;
+    return !!cs.willChange && /(transform|perspective|filter)/.test(cs.willChange);
+  }
+  function regionPopupLayer(el) {
+    try { if (el.matches(':modal') || el.matches(':popover-open')) return false; } catch (e) { /* older engines */ }
+    if (el.matches(REGION_POPUP_LAYER)) return true;
+    return qsa(REGION_POPUP_LAYER, el).some(function (d) {
+      var r = d.getBoundingClientRect();
+      return isVisible(d) && r.width >= 1 && r.height >= 1;
+    });
+  }
+  function regionDecorative(el) {
+    if (el.closest('[aria-hidden=true]')) return true;
+    var role = (el.getAttribute('role') || '').toLowerCase();
+    if (role === 'none' || role === 'presentation') return true;
+    if (!REGION_DECOR_WORDS.test(regionIdent(el))) return false;
+    return !(el.textContent || '').trim() && !el.querySelector('a[href],button,input,select,textarea,[role=button],[role=menuitem],[role=option]');
+  }
+  function regionPageShell(el) {
+    var r = el.getBoundingClientRect();
+    var vw = Math.min(root.innerWidth, document.documentElement.clientWidth || root.innerWidth);
+    var page = document.documentElement.getBoundingClientRect();
+    return r.left <= 1 && r.width >= vw * 0.98 && r.top - page.top <= 1 && page.height > 0 && r.height >= page.height * 0.98;
+  }
+  function regionIntentionalViewport(el) {
+    if (/(carousel|slide)/i.test(el.getAttribute('aria-roledescription') || '')) return true;
+    if (REGION_VIEWPORT_WORDS.test(regionIdent(el))) return true;
+    return Array.prototype.some.call(el.children, function (c) { return REGION_VIEWPORT_WORDS.test(regionIdent(c)); });
+  }
+
+  function ruleClippedPopup(ctx) {
+    var reported = [];
+    ctx.elements.forEach(function (child) {
+      var cs = getComputedStyle(child);
+      if (cs.position !== 'absolute' && cs.position !== 'fixed') return;
+      if (!regionPopupLayer(child)) return;
+      if (!isVisible(child) || isExempt(child) || regionExempt(child, 'clip')) return;
+      if (regionDecorative(child) || REGION_VIEWPORT_WORDS.test(regionIdent(child))) return;
+      if (reported.some(function (r) { return r.contains(child) || child.contains(r); })) return;
+      var r = child.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      var fixed = cs.position === 'fixed';
+      var contained = false;
+      for (var a = child.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        var acs = getComputedStyle(a);
+        // Overflow clips a positioned box only when the box's containing block sits at or inside the
+        // clipping element: a fixed layer under no transform/filter/contain ancestor escapes every clip.
+        if (!contained) contained = fixed ? regionFixedCb(acs) : regionAbsCb(acs);
+        if (!contained) continue;
+        if (acs.display === 'contents') continue;
+        // A scroller between owns the layer: what it cuts is reachable by scrolling.
+        if (/(auto|scroll)/.test(acs.overflowX) || /(auto|scroll)/.test(acs.overflowY)) return;
+        var clipX = /^(hidden|clip)$/.test(acs.overflowX), clipY = /^(hidden|clip)$/.test(acs.overflowY);
+        if (!clipX && !clipY) continue;
+        var ar = a.getBoundingClientRect();
+        if (ar.width <= 0 || ar.height <= 0) continue;
+        // A page-level clip is the viewport edge, which popupExceedsViewport measures.
+        if (a === document.body || regionPageShell(a)) return;
+        if (!isVisible(a) || regionIntentionalViewport(a)) return;
+        var left = ar.left + a.clientLeft, top = ar.top + a.clientTop;
+        var right = left + a.clientWidth, bottom = top + a.clientHeight;
+        var over = { top: clipY ? top - r.top : 0, right: clipX ? r.right - right : 0, bottom: clipY ? r.bottom - bottom : 0, left: clipX ? left - r.left : 0 };
+        var side = Object.keys(over).reduce(function (best, k) { return over[k] > over[best] ? k : best; }, 'top');
+        if (over[side] <= 1) continue;
+        reported.push(child);
+        var role = child.getAttribute('role') || (child.tagName === 'DIALOG' ? 'dialog' : child.hasAttribute('popover') ? 'popover' : 'popup');
+        var px = Math.round(over[side]);
+        ctx.findings.push(mk('clippedPopup', 'Risk', 'auto-measured', cssPath(child),
+          'Popup (' + role + ') extends ' + px + 'px past the ' + side + ' edge of a container with overflow ' +
+            (clipX && clipY ? acs.overflowX : (clipX ? 'x ' + acs.overflowX : 'y ' + acs.overflowY)) + ', which cuts it off there.',
+          { overshootPx: px, side: side, container: cssPath(a), overflowX: acs.overflowX, overflowY: acs.overflowY,
+            popupRect: rectOf(child), clipBox: { x: Math.round(left), y: Math.round(top), w: Math.round(right - left), h: Math.round(bottom - top) } },
+          { overshootPx: 1 }, rectOf(child),
+          'Render the popup outside the clipping container (top layer via popover/dialog, or a body-level portal positioned to its trigger), or drop overflow hidden/clip from the container.'));
+        return;
+      }
+    });
+  }
+  // ------------------------- edge alignment (unit E) -------------------------
+  // Ported from Impeccable's `align` instrument (Apache-2.0; see ../NOTICE.md). Impeccable reads
+  // glyph ink; this port reads boxes: a text block by its first rendered line, media, painted
+  // boxes and form controls by their border box. Precision over recall: a pair that lines up
+  // under any reading passes, and a 1-vs-1 pair needs a clearly visible offset.
+  var EDGE = {
+    min: 1, max: 4, soloMin: 3.5, clusterMax: 16, sameLine: 0.5, baselineMin: 1.2,
+    centreMin: 0.75, reach: 240, structuralW: 120, structuralH: 36, iconMax: 32
+  };
+  var EDGE_NAMES = { left: 'left edge', right: 'right edge', top: 'top edge', bottom: 'bottom edge', baseline: 'baseline' };
+
+  function ruleEdgeNearMiss(ctx) {
+    var atoms = edgeAtoms(ctx);
+    var groups = new Map();
+    atoms.forEach(function (a) {
+      if (!groups.has(a.container)) groups.set(a.container, []);
+      groups.get(a.container).push(a);
+    });
+    var byEl = new Map();
+    atoms.forEach(function (a) {
+      if (!byEl.has(a.el)) byEl.set(a.el, []);
+      byEl.get(a.el).push(a);
+    });
+    var shared = { byEl: byEl, kids: new Map(), inside: new Map() };
+    var best = new Map();
+    groups.forEach(function (group) {
+      group.sort(function (p, q) { return p.r.t - q.r.t || p.order - q.order; });
+      var env = edgeEnv(group, shared);
+      for (var i = 0; i < group.length; i++) {
+        for (var j = i + 1; j < group.length; j++) {
+          // Sorted by top: once b starts below a's column reach, every later b does too.
+          if (group[j].r.t > group[i].r.b + 160) break;
+          var m = edgePairMiss(group[i], group[j], env);
+          if (!m) continue;
+          // One finding per element and axis: the best-held anchor, then the smallest move.
+          var key = m.mover.order + '|' + m.axis;
+          var cur = best.get(key);
+          if (!cur || m.support > cur.support || (m.support === cur.support && m.delta < cur.delta)) best.set(key, m);
+        }
+      }
+    });
+    Array.from(best.values()).sort(function (p, q) { return p.mover.order - q.mover.order || (p.axis < q.axis ? -1 : 1); })
+      .forEach(function (m) { ctx.findings.push(edgeFinding(m)); });
+  }
+
+  function edgeAtoms(ctx) {
+    var vw = document.documentElement.clientWidth;
+    var sx = root.scrollX || 0, sy = root.scrollY || 0;
+    var inf = 1e9;
+    var noClip = { l: -inf, t: -inf, r: inf, b: inf };
+    var bodyInfo = { container: document.body, landmark: null, table: null, li: false, floatRoot: null,
+      opacity: 1, plain: true, clip: noClip };
+    var infos = new Map();
+    function infoOf(el) {
+      if (!el || el === document.body || el === document.documentElement) return bodyInfo;
+      if (infos.has(el)) return infos.get(el);
+      var p = infoOf(el.parentElement);
+      var cs = getComputedStyle(el);
+      var tag = el.tagName.toLowerCase();
+      var r = el.getBoundingClientRect();
+      var pos = cs.position;
+      var op = parseFloat(cs.opacity);
+      var clip = pos === 'fixed' ? noClip : p.clip;
+      var clipX = /(hidden|scroll|auto|clip)/.test(cs.overflowX), clipY = /(hidden|scroll|auto|clip)/.test(cs.overflowY);
+      if (clipX || clipY) {
+        clip = { l: clipX ? Math.max(clip.l, r.left) : clip.l, t: clipY ? Math.max(clip.t, r.top) : clip.t,
+          r: clipX ? Math.min(clip.r, r.right) : clip.r, b: clipY ? Math.min(clip.b, r.bottom) : clip.b };
+      }
+      var out = {
+        // The container children share: an element that paints a box a reader sees as one
+        // (not a full-bleed band), or a self-contained <button>.
+        container: ((edgePaints(cs) || tag === 'button') && r.width < vw - 1) ? el : p.container,
+        landmark: /^(aside|footer|header)$/.test(tag) ? el : p.landmark,
+        table: tag === 'table' ? el : p.table,
+        li: p.li || tag === 'li',
+        floatRoot: (pos === 'absolute' || pos === 'fixed') ? el : p.floatRoot,
+        opacity: p.opacity * (isNaN(op) ? 1 : op),
+        plain: p.plain && edgePlainTransform(cs.transform),
+        clip: clip
+      };
+      infos.set(el, out);
+      return out;
+    }
+    function shown(r, clip) {
+      if (r.r + sx <= 1 || r.b + sy <= 1) return false; // tucked off the document (skip links)
+      var w = Math.min(r.r, clip.r) - Math.max(r.l, clip.l), h = Math.min(r.b, clip.b) - Math.max(r.t, clip.t);
+      return w >= Math.max(0.5 * (r.r - r.l), 1) && h >= Math.max(0.5 * (r.b - r.t), 1);
+    }
+
+    var atoms = [];
+    ctx.elements.forEach(function (el, index) {
+      var tag = el.tagName.toLowerCase();
+      if (/^(script|style|noscript|template|br|wbr|option|optgroup|datalist|area|map|source|track)$/.test(tag)) return;
+      if (el.ownerSVGElement) return; // shapes inside an <svg>; the <svg> itself is the atom
+      if (!isVisible(el) || isExempt(el) || edgeExempt(el)) return;
+      var cs = getComputedStyle(el);
+      var self = infoOf(el), parent = infoOf(el.parentElement);
+      if (cs.position === 'absolute' || cs.position === 'fixed') return; // placed by coordinates, not a line
+      if (!self.plain || self.opacity < 0.1) return;
+      var br = el.getBoundingClientRect();
+      if (br.width < 1 || br.height < 1) return;
+      var box = { l: br.left, t: br.top, r: br.right, b: br.bottom, w: br.width, h: br.height };
+      var base = { el: el, order: index * 2, landmark: self.landmark, table: self.table, li: self.li,
+        floatRoot: self.floatRoot, centred: edgeCentredBox(el, box) };
+
+      if (/^(img|svg|canvas|video)$/.test(tag)) {
+        // Icon-sized pictures are skipped: their drawn ink sits inside the box by an unknown inset.
+        if (box.w <= EDGE.iconMax && box.h <= EDGE.iconMax) return;
+        if (shown(box, parent.clip)) atoms.push(edgeAtom(base, 'media', box, parent.container));
+        return;
+      }
+      if (/^(input|select|textarea)$/.test(tag)) {
+        if (tag === 'input' && /^(checkbox|radio|range|color|hidden)$/.test((el.type || '').toLowerCase())) return;
+        if (shown(box, parent.clip)) atoms.push(edgeAtom(base, 'surface', box, parent.container));
+        return;
+      }
+      var paints = edgePaints(cs) && br.width < vw - 1;
+      var prose = edgeInlinePhrase(el);
+      if (paints && !prose && !edgeOnlyLeftBorder(cs) && shown(box, parent.clip)) {
+        atoms.push(edgeAtom(base, 'surface', box, parent.container));
+      }
+      if (prose || !hasOwnText(el)) return;
+      var lines = edgeTextLines(el);
+      if (!lines.length) return;
+      var u = lines.reduce(function (acc, l) {
+        return { l: Math.min(acc.l, l.l), t: Math.min(acc.t, l.t), r: Math.max(acc.r, l.r), b: Math.max(acc.b, l.b) };
+      }, lines[0]);
+      var tr = { l: u.l, t: u.t, r: u.r, b: u.b, w: u.r - u.l, h: u.b - u.t };
+      // Text inside its own painted box is compared with that box's other contents only.
+      if (!shown(tr, paints ? self.clip : parent.clip)) return;
+      var align = cs.textAlign;
+      var trimmed = (el.textContent || '').trim();
+      var text = base;
+      text.order = index * 2 + 1;
+      text.centred = base.centred || /center/.test(align);
+      var t = edgeAtom(text, 'text', tr, paints ? el : parent.container);
+      t.first = lines[0];
+      t.lines = lines.length;
+      t.align = /right|end/.test(align) ? 'right' : (/center/.test(align) ? 'center' : 'left');
+      t.fontSize = parseFloat(cs.fontSize) || 16;
+      t.fontFamily = cs.fontFamily;
+      t.symbol = trimmed.length === 1 && !/[\p{L}\p{N}]/u.test(trimmed);
+      atoms.push(t);
+    });
+    return atoms;
+  }
+
+  function edgeAtom(base, kind, r, container) {
+    return { el: base.el, order: base.order, kind: kind, r: r, container: container, landmark: base.landmark,
+      table: base.table, li: base.li, floatRoot: base.floatRoot, centred: base.centred };
+  }
+
+  // Line boxes of the text an element sets itself (its own text plus inline phrases inside it).
+  function edgeTextLines(el) {
+    var rects = [];
+    (function walk(node) {
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var c = node.childNodes[i];
+        if (c.nodeType === 3) {
+          if (!c.textContent.trim()) continue;
+          var range = document.createRange();
+          range.selectNodeContents(c);
+          Array.prototype.forEach.call(range.getClientRects(), function (r) {
+            if (r.width >= 1 && r.height >= 1) rects.push(r);
+          });
+          if (range.detach) range.detach();
+        } else if (c.nodeType === 1 && isVisible(c)) {
+          var d = getComputedStyle(c).display;
+          if (d === 'inline' || d === 'contents') walk(c);
+        }
+      }
+    })(el);
+    rects.sort(function (p, q) { return p.top - q.top || p.left - q.left; });
+    var lines = [];
+    rects.forEach(function (r) {
+      var mid = (r.top + r.bottom) / 2;
+      var line = null;
+      for (var k = 0; k < lines.length; k++) if (mid >= lines[k].t && mid <= lines[k].b) { line = lines[k]; break; }
+      if (!line) { lines.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, hMin: r.height, hMax: r.height }); return; }
+      line.l = Math.min(line.l, r.left); line.r = Math.max(line.r, r.right);
+      line.t = Math.min(line.t, r.top); line.b = Math.max(line.b, r.bottom);
+      line.hMin = Math.min(line.hMin, r.height); line.hMax = Math.max(line.hMax, r.height);
+    });
+    return lines;
+  }
+
+  // Per-group lookups built once, so a pair never rescans the whole group: edge values bucketed
+  // by half pixel (sorted along the other axis), same-parent siblings sorted by top, and memos.
+  function edgeEnv(group, shared) {
+    var lines = {};
+    var siblings = new Map();
+    group.forEach(function (a) {
+      var parent = a.el.parentElement;
+      if (!siblings.has(parent)) siblings.set(parent, { items: [], span: 0 });
+      var s = siblings.get(parent);
+      s.items.push(a);
+      s.span = Math.max(s.span, a.r.h);
+    });
+    siblings.forEach(function (s) { s.items.sort(function (p, q) { return p.r.t - q.r.t; }); });
+    return {
+      shared: shared,
+      siblings: siblings,
+      pred: new Map(),
+      lines: function (edge) {
+        if (lines[edge]) return lines[edge];
+        var horizontal = edge === 'left' || edge === 'right';
+        var buckets = new Map();
+        group.forEach(function (o) {
+          var rd = edgeReading(o, edge);
+          if (!rd) return;
+          var key = Math.round(rd.v * 2);
+          if (!buckets.has(key)) buckets.set(key, { items: [], span: 0 });
+          var bucket = buckets.get(key);
+          bucket.items.push(o);
+          bucket.span = Math.max(bucket.span, horizontal ? o.r.h : o.r.w);
+        });
+        buckets.forEach(function (bucket) {
+          bucket.items.sort(horizontal ? function (p, q) { return p.r.t - q.r.t; } : function (p, q) { return p.r.l - q.r.l; });
+        });
+        lines[edge] = buckets;
+        return buckets;
+      }
+    };
+  }
+
+  // First index in `items` (sorted by `key`) whose key is at least `min`.
+  function edgeLowerBound(items, key, min) {
+    var lo = 0, hi = items.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (key(items[mid]) < min) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
+  function edgePairMiss(a, b, env) {
+    var rel = edgeRelation(a, b);
+    if (!rel) return null;
+    var edges;
+    if (rel.kind === 'column') edges = ['left', 'right'];
+    else if (a.kind === 'text' && b.kind === 'text') edges = ['baseline'];
+    else if (a.kind !== 'text' && b.kind !== 'text') edges = ['top', 'bottom'];
+    else return null;
+    // Intended centring: a centred item whose centre already meets its partner's.
+    if (rel.kind === 'column' && (a.centred || b.centred) &&
+        Math.abs((a.r.l + a.r.r) / 2 - (b.r.l + b.r.r) / 2) < EDGE.centreMin) return null;
+    // Boxes side by side whose centres meet are centred on one line, whatever their heights.
+    if (rel.kind === 'row' && a.kind !== 'text' &&
+        Math.abs((a.r.t + a.r.b) / 2 - (b.r.t + b.r.b) / 2) < EDGE.centreMin) return null;
+
+    var chosen = null;
+    for (var k = 0; k < edges.length; k++) {
+      var edge = edges[k];
+      var horizontal = edge === 'left' || edge === 'right';
+      // A list's indent against the text that leads it is the design.
+      if (edge === 'left' && a.li !== b.li) return null;
+      if (edge === 'baseline' && !edgeBaselineComparable(a, b, rel.gap)) continue;
+      if (edge === 'top' || edge === 'bottom') {
+        var hRatio = Math.max(a.r.h, b.r.h) / Math.max(1, Math.min(a.r.h, b.r.h));
+        if (hRatio > 2.5 || Math.min(a.r.h, b.r.h) < 32 || (edge === 'bottom' && a.kind !== b.kind)) continue;
+      }
+      var va = edgeReading(a, edge), vb = edgeReading(b, edge);
+      if (!va || !vb) continue;
+      var d = Math.abs(va.v - vb.v);
+      // The pair already shares a line under this reading: it lines up.
+      if (d < (edge === 'baseline' ? EDGE.baselineMin : EDGE.min)) return null;
+      var supA = edgeSupport(env, edge, va.v, a, b), supB = edgeSupport(env, edge, vb.v, a, b);
+      var maxSup = Math.max(supA, supB);
+      // An item after a sibling on a row has its x set by that sibling, not by a column line. In a
+      // flex row or inline flow that holds even when another element happens to share the x; a
+      // grid track is a real line, so there it only matters when no line is established.
+      if (rel.kind === 'column' && horizontal) {
+        var predA = edgeRowPredecessor(a, env), predB = edgeRowPredecessor(b, env);
+        if (predA === 'flow' || predB === 'flow' || (maxSup === 0 && (predA || predB))) continue;
+      }
+      var sameSize = horizontal ? Math.abs(a.r.w - b.r.w) < 1 : Math.abs(a.r.h - b.r.h) < 1;
+      if (!((va.strong && vb.strong) || sameSize || maxSup >= 1)) continue;
+      var clusterStructural = maxSup >= 1 && !a.table && !b.table &&
+        (horizontal ? (edgeStructural(a) || edgeStructural(b)) : (edgeStructural(a) && edgeStructural(b)));
+      if (!(d <= EDGE.max || (clusterStructural && d <= EDGE.clusterMax))) continue;
+      // Two lines side by side, each held by others: a stagger is a pattern, not a miss.
+      if (supA >= 1 && supB >= 1) continue;
+      var aMoves;
+      if (supA !== supB) aMoves = supA < supB;
+      else {
+        var areaA = a.r.w * a.r.h, areaB = b.r.w * b.r.h;
+        aMoves = Math.abs(areaA - areaB) > 1 ? areaA < areaB : a.order > b.order;
+      }
+      var mover = aMoves ? a : b, anchor = aMoves ? b : a;
+      var mv = aMoves ? va.v : vb.v, av = aMoves ? vb.v : va.v, sup = aMoves ? supB : supA;
+      if (d > EDGE.max) {
+        // The wider cluster window is for structural boxes, never an indented text line, and
+        // not a painted pill hung left of a text column while its own text sits on that column.
+        if (!edgeStructural(mover)) continue;
+        if (edge === 'left' && mover.kind === 'surface' && anchor.kind === 'text' &&
+            edgeInside(mover.el, env.shared).some(function (o) { return Math.abs(o.r.l - av) <= 4; })) continue;
+      }
+      // Without a third element confirming the line, only a clearly visible offset counts.
+      if (sup === 0 && d < EDGE.soloMin) continue;
+      // misalignedRowItems already reports adjacent siblings whose centres are 1.5-6px apart.
+      if (!horizontal && edgeRowItemsSignal(mover.el, anchor.el, env.shared)) continue;
+      var m = { edge: edge, axis: horizontal ? 'x' : 'y', mover: mover, anchor: anchor, moverAt: mv, anchorAt: av,
+        delta: d, support: sup, relation: rel.kind, gap: rel.gap };
+      if (!chosen || m.support > chosen.support || (m.support === chosen.support && m.delta < chosen.delta)) chosen = m;
+    }
+    return chosen;
+  }
+
+  function edgeRelation(a, b) {
+    if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) return null;
+    if (!edgeSameScope(a, b)) return null;
+    var font = Math.max(a.fontSize || 16, b.fontSize || 16);
+    var ra = a.r, rb = b.r;
+    var vgap = Math.max(ra.t, rb.t) - Math.min(ra.b, rb.b);
+    var hoverlap = Math.min(ra.r, rb.r) - Math.max(ra.l, rb.l);
+    if (vgap >= -1 && vgap <= Math.min(160, Math.max(48, 3 * font)) && hoverlap > 0) {
+      return { kind: 'column', gap: Math.max(0, vgap) };
+    }
+    var hgap = Math.max(ra.l, rb.l) - Math.min(ra.r, rb.r);
+    var voverlap = Math.min(ra.b, rb.b) - Math.max(ra.t, rb.t);
+    if (hgap >= -1 && hgap <= Math.min(120, Math.max(40, 2.5 * font)) && voverlap >= 0.4 * Math.min(ra.h, rb.h)) {
+      return { kind: 'row', gap: Math.max(0, hgap) };
+    }
+    return null;
+  }
+
+  function edgeSameScope(a, b) {
+    return a.landmark === b.landmark && a.table === b.table && a.floatRoot === b.floatRoot;
+  }
+
+  // Baselines are read as the first line box's bottom, which equals the baseline offset only
+  // between runs of one font at one size; anything else is left alone.
+  function edgeBaselineComparable(a, b, gap) {
+    if (gap > 32 || a.lines !== 1 || b.lines !== 1 || a.symbol || b.symbol) return false;
+    if (Math.abs(a.fontSize - b.fontSize) >= 0.5 || a.fontFamily !== b.fontFamily) return false;
+    return a.first.hMax - a.first.hMin <= 0.5 && b.first.hMax - b.first.hMin <= 0.5;
+  }
+
+  // The value of `edge` on an atom, and whether the atom aligns by it (strong) or only might.
+  function edgeReading(a, edge) {
+    if (a.kind === 'text') {
+      if (edge === 'left') return a.align === 'left' && !a.centred ? { v: a.first.l, strong: true } : null;
+      if (edge === 'right') return a.align === 'right' ? { v: a.first.r, strong: true } : null;
+      if (edge === 'baseline') return { v: a.first.b, strong: true };
+      return null;
+    }
+    if (edge === 'left') return { v: a.r.l, strong: true };
+    if (edge === 'right') return { v: a.r.r, strong: false };
+    if (edge === 'top') return { v: a.r.t, strong: true };
+    if (edge === 'bottom') return { v: a.r.b, strong: false };
+    return null;
+  }
+
+  // How many other nearby atoms of the group hold the line at `v` (bounded to 240px so an
+  // unrelated section far down the page does not manufacture support).
+  // Only the half-pixel buckets within 0.5px of `v` are read, and inside them only the atoms
+  // whose span along the other axis can reach the pair.
+  function edgeSupport(env, edge, v, a, b) {
+    var pr = { l: Math.min(a.r.l, b.r.l), t: Math.min(a.r.t, b.r.t), r: Math.max(a.r.r, b.r.r), b: Math.max(a.r.b, b.r.b) };
+    var horizontal = edge === 'left' || edge === 'right';
+    var buckets = env.lines(edge);
+    var n = 0;
+    for (var key = Math.round(2 * v - 1), last = Math.round(2 * v + 1); key <= last; key++) {
+      var bucket = buckets.get(key);
+      if (!bucket) continue;
+      var items = bucket.items;
+      var i = horizontal
+        ? edgeLowerBound(items, function (o) { return o.r.t; }, pr.t - EDGE.reach - bucket.span)
+        : edgeLowerBound(items, function (o) { return o.r.l; }, pr.l - EDGE.reach - bucket.span);
+      for (; i < items.length; i++) {
+        var o = items[i];
+        if ((horizontal ? o.r.t - pr.b : o.r.l - pr.r) > EDGE.reach) break;
+        if (o === a || o === b || !edgeSameScope(o, a)) continue;
+        if (horizontal) {
+          var vgap = Math.max(0, Math.max(o.r.t, pr.t) - Math.min(o.r.b, pr.b));
+          if (vgap > EDGE.reach || Math.min(o.r.r, pr.r) - Math.max(o.r.l, pr.l) <= 0) continue;
+        } else {
+          var hgap = Math.max(0, Math.max(o.r.l, pr.l) - Math.min(o.r.r, pr.r));
+          if (hgap > EDGE.reach || Math.min(o.r.b, pr.b) - Math.max(o.r.t, pr.t) <= 0) continue;
+        }
+        if (Math.abs(edgeReading(o, edge).v - v) <= EDGE.sameLine) n++;
+      }
+    }
+    return n;
+  }
+
+  // 'flow' when a sibling just before it on its row places it (flex or inline flow), 'grid' when
+  // the parent is a grid, '' when nothing precedes it. Only same-parent atoms that overlap it
+  // vertically are read.
+  function edgeRowPredecessor(a, env) {
+    if (env.pred.has(a)) return env.pred.get(a);
+    var parent = a.el.parentElement;
+    var sib = env.siblings.get(parent);
+    var found = false;
+    var items = sib.items;
+    for (var i = edgeLowerBound(items, function (o) { return o.r.t; }, a.r.t - sib.span); i < items.length && !found; i++) {
+      var s = items[i];
+      if (s.r.t > a.r.b) break;
+      if (s.el === a.el || s.el.contains(a.el) || a.el.contains(s.el)) continue;
+      var hgap = a.r.l - s.r.r;
+      var voverlap = Math.min(a.r.b, s.r.b) - Math.max(a.r.t, s.r.t);
+      found = hgap >= -1 && hgap <= 32 && voverlap >= 0.4 * Math.min(a.r.h, s.r.h);
+    }
+    var kind = !found ? '' : (parent && /grid/.test(getComputedStyle(parent).display) ? 'grid' : 'flow');
+    env.pred.set(a, kind);
+    return kind;
+  }
+
+  // Non-surface atoms of `el` and its subtree (the text and pictures a painted box holds).
+  function edgeInside(el, shared) {
+    if (shared.inside.has(el)) return shared.inside.get(el);
+    var out = [];
+    [el].concat(qsa('*', el)).forEach(function (node) {
+      (shared.byEl.get(node) || []).forEach(function (o) { if (o.kind !== 'surface') out.push(o); });
+    });
+    shared.inside.set(el, out);
+    return out;
+  }
+
+  // A container, card, panel or media block; controls are not, their offsets are row placement.
+  function edgeStructural(a) {
+    if (a.kind === 'text' || a.el.matches('button,input,select,textarea,[role=button],[role=tab],a[href]')) return false;
+    return a.r.w >= EDGE.structuralW && a.r.h >= EDGE.structuralH;
+  }
+
+  // Same test as misalignedRowItems, so one vertical offset is not reported twice.
+  function edgeRowItemsSignal(x, y, shared) {
+    var parent = x.parentElement;
+    if (!parent || parent !== y.parentElement) return false;
+    // A parent's visible children are listed once per audit, with each child's position.
+    var kids = shared.kids.get(parent);
+    if (!kids) {
+      kids = new Map();
+      Array.prototype.filter.call(parent.children, function (c) { return isVisible(c) && !isExempt(c); })
+        .forEach(function (c, index) { kids.set(c, index); });
+      shared.kids.set(parent, kids);
+    }
+    var ix = kids.has(x) ? kids.get(x) : -1, iy = kids.has(y) ? kids.get(y) : -1;
+    if (ix < 0 || iy < 0 || Math.abs(ix - iy) !== 1) return false;
+    var ar = (ix < iy ? x : y).getBoundingClientRect(), br = (ix < iy ? y : x).getBoundingClientRect();
+    if (Math.abs(ar.height - br.height) > 5) return false;
+    if (!(ar.right <= br.left + 15 && br.left <= ar.right + 15)) return false;
+    if (Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top) <= 0) return false;
+    var diff = Math.abs((ar.top + ar.height / 2) - (br.top + br.height / 2));
+    return diff >= 1.5 && diff <= 6;
+  }
+
+  function edgeCentredBox(el, box) {
+    var p = el.parentElement;
+    if (!p || p === document.documentElement) return false;
+    var pr = p.getBoundingClientRect(), pcs = getComputedStyle(p);
+    var left = box.l - (pr.left + (parseFloat(pcs.borderLeftWidth) || 0) + (parseFloat(pcs.paddingLeft) || 0));
+    var right = (pr.right - (parseFloat(pcs.borderRightWidth) || 0) - (parseFloat(pcs.paddingRight) || 0)) - box.r;
+    return left > 1 && Math.abs(left - right) <= 1;
+  }
+
+  function edgePaints(cs) {
+    var bg = parseColor(cs.backgroundColor);
+    if (bg && bg[3] > 0.04) return true;
+    if ((cs.backgroundImage && cs.backgroundImage !== 'none') || (cs.boxShadow && cs.boxShadow !== 'none')) return true;
+    return ['Top', 'Right', 'Bottom', 'Left'].some(function (s) { return edgeHasBorder(cs, s); });
+  }
+  function edgeHasBorder(cs, side) {
+    if (!(parseFloat(cs['border' + side + 'Width']) > 0)) return false;
+    var style = cs['border' + side + 'Style'];
+    if (!style || style === 'none' || style === 'hidden') return false;
+    var c = parseColor(cs['border' + side + 'Color']);
+    return !!(c && c[3] > 0.04);
+  }
+  // A vertical guide rail (sub-nav tree, blockquote bar) with no fill or other edge.
+  function edgeOnlyLeftBorder(cs) {
+    var bg = parseColor(cs.backgroundColor);
+    if ((bg && bg[3] > 0.04) || (cs.backgroundImage && cs.backgroundImage !== 'none') ||
+        (cs.boxShadow && cs.boxShadow !== 'none')) return false;
+    return edgeHasBorder(cs, 'Left') && !['Top', 'Right', 'Bottom'].some(function (s) { return edgeHasBorder(cs, s); });
+  }
+  function edgePlainTransform(t) {
+    if (!t || t === 'none') return true;
+    var m = /^matrix\(([^)]*)\)$/.exec(t.trim());
+    if (!m) return false;
+    var p = m[1].split(',').map(parseFloat);
+    return p.length === 6 && Math.abs(p[0] - 1) < 1e-3 && Math.abs(p[1]) < 1e-3 && Math.abs(p[2]) < 1e-3 && Math.abs(p[3] - 1) < 1e-3;
+  }
+  // An inline phrase (code, mark, an inline-block pill) inside running prose flows with the
+  // sentence and never needs to meet a layout edge.
+  function edgeInlinePhrase(el) {
+    var d = getComputedStyle(el).display;
+    if (d !== 'inline' && d.indexOf('inline-') !== 0) return false;
+    for (var cur = el, p = el.parentElement; p; cur = p, p = p.parentElement) {
+      var pd = getComputedStyle(p).display;
+      if (pd.indexOf('flex') >= 0 || pd.indexOf('grid') >= 0) return false;
+      for (var i = 0; i < p.childNodes.length; i++) {
+        var n = p.childNodes[i];
+        if (n === cur) continue;
+        if (n.nodeType === 3 && n.textContent.trim()) return true;
+        if (n.nodeType === 1) {
+          var cd = getComputedStyle(n).display;
+          if ((cd === 'inline' || cd === 'contents') && (n.textContent || '').trim()) return true;
+        }
+      }
+      if (pd !== 'inline' && pd !== 'contents') return false;
+    }
+    return false;
+  }
+  function edgeExempt(el) {
+    if (el.closest('[data-ui-audit-layout-exempt=true]')) return true;
+    var host = el.closest('[data-ui-audit-edge-exempt]');
+    return !!(host && (host.getAttribute('data-ui-audit-edge-exempt') || '').trim());
+  }
+
+  function edgeDescribe(a) {
+    var tag = a.el.tagName.toLowerCase();
+    var name = a.el.id ? tag + '#' + a.el.id : tag;
+    var text = a.kind === 'text' || a.kind === 'surface' ? labelText(a.el).slice(0, 24) : '';
+    if (a.kind === 'media') text = (a.el.getAttribute('alt') || a.el.getAttribute('aria-label') || '').slice(0, 24);
+    return name + (text ? ' "' + text + '"' : '');
+  }
+
+  function edgeFinding(m) {
+    var horizontal = m.axis === 'x';
+    var d = Math.round(m.delta * 10) / 10;
+    var move = horizontal ? (m.moverAt > m.anchorAt ? 'left' : 'right') : (m.moverAt > m.anchorAt ? 'up' : 'down');
+    var side = horizontal ? (m.moverAt > m.anchorAt ? 'right of' : 'left of') : (m.moverAt > m.anchorAt ? 'below' : 'above');
+    var why = (m.relation === 'column' ? 'stacked in one column, ' : 'side by side in one row, ') + Math.round(m.gap) + 'px apart';
+    var held = m.support ? '; ' + m.support + ' other element' + (m.support > 1 ? 's hold' : ' holds') + ' that line' : '';
+    var edgeName = EDGE_NAMES[m.edge];
+    return mk('edgeNearMiss', 'Polish', 'auto-measured', cssPath(m.mover.el),
+      'The ' + edgeName + ' of ' + edgeDescribe(m.mover) + ' sits ' + d + 'px ' + side + ' the ' + edgeName + ' of ' +
+        edgeDescribe(m.anchor) + ' (' + why + held + '); move it ' + d + 'px ' + move + '.',
+      { edge: m.edge, deltaPx: d, move: move, anchor: cssPath(m.anchor.el), relation: m.relation,
+        gapPx: Math.round(m.gap), lineSupport: m.support },
+      { minPx: EDGE.min, maxPx: EDGE.max, soloMinPx: EDGE.soloMin, clusterMaxPx: EDGE.clusterMax, sameLinePx: EDGE.sameLine },
+      rectOf(m.mover.el),
+      'Put both on one ' + (m.edge === 'baseline' ? 'baseline' : 'line') +
+        ': share the same container padding, margin or grid track instead of nudging one element.');
+  }
+
   // ------------------------------ helpers ------------------------------
   function copyExempt(el) {
     var host = el.closest('[data-ui-audit-copy-exempt]');
@@ -3274,13 +5884,31 @@
       if (cls.length) sel += '.' + cls.map(cssEscape).join('.');
       var parent = n.parentElement;
       if (parent) {
-        var same = Array.prototype.filter.call(parent.children, function (c) { return c.tagName === n.tagName; });
-        if (same.length > 1) sel += ':nth-of-type(' + (Array.prototype.indexOf.call(same, n) + 1) + ')';
+        var nth = nthOfType(parent);
+        if (nth.counts[n.tagName] > 1) sel += ':nth-of-type(' + nth.index.get(n) + ')';
       }
       parts.unshift(sel);
       n = n.parentElement;
     }
     return parts.join(' > ');
+  }
+  // Same-tag positions per parent, counted once: filtering a parent's children on every call made
+  // reporting on a long flat list quadratic. The cache lives only inside one synchronous audit
+  // run, when the DOM cannot change; cssPath called between runs (the layout-shift observer)
+  // counts afresh, because a list can be swapped for another of the same length meanwhile.
+  var nthCache = new WeakMap();
+  var nthCacheOn = false;
+  function nthOfType(parent) {
+    var info = nthCacheOn ? nthCache.get(parent) : null;
+    if (info && info.length === parent.children.length) return info;
+    info = { length: parent.children.length, counts: {}, index: new Map() };
+    for (var i = 0; i < parent.children.length; i++) {
+      var child = parent.children[i];
+      info.counts[child.tagName] = (info.counts[child.tagName] || 0) + 1;
+      info.index.set(child, info.counts[child.tagName]);
+    }
+    if (nthCacheOn) nthCache.set(parent, info);
+    return info;
   }
   function cssEscape(s) { return String(s).replace(/([^a-zA-Z0-9_-])/g, '\\$1'); }
   // A finding is whitelisted when its own element matches, or sits inside, a
