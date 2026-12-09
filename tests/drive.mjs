@@ -22,6 +22,7 @@ for (let index = 0; index < args.length; index++) {
   if (flag === '--port') { port = Number(value); index++; continue; }
   if (flag === '--host') { host = value; index++; continue; }
   if (flag === '--close') { steps.push({ kind: 'close' }); continue; }
+  if (flag === '--close-now') { steps.push({ kind: 'close', now: true }); continue; }
   if (flag === '--back') { steps.push({ kind: 'back' }); continue; }
   if (['--goto', '--click', '--wait', '--type', '--enter', '--newtab'].includes(flag)) {
     steps.push({ kind: flag.slice(2), value });
@@ -117,7 +118,7 @@ const { sessionId } = await client.send('Target.attachToTarget', { targetId: pag
 await client.send('Page.enable', {}, sessionId);
 await client.send('Runtime.enable', {}, sessionId);
 
-for (const step of steps) {
+for (const [index, step] of steps.entries()) {
   if (step.kind === 'goto') {
     await client.send('Page.navigate', { url: step.value }, sessionId);
     await sleep(900);
@@ -127,7 +128,8 @@ for (const step of steps) {
   if (step.kind === 'close') {
     // Give the recorder time to settle on the last screen before the tab it is watching
     // disappears; closing is how a driver tells it the session is over.
-    await sleep(1500);
+    // `--close-now` skips that, leaving the last press unanswered when the tab goes.
+    if (!step.now) await sleep(1500);
     await client.send('Target.closeTarget', { targetId: pageTarget.targetId }).catch(() => {});
     break;
   }
@@ -177,7 +179,7 @@ for (const step of steps) {
   await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at, button: 'none', buttons: 0 }, sessionId);
   await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', buttons: 1, clickCount: 1 }, sessionId);
   await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', buttons: 0, clickCount: 1 }, sessionId);
-  await sleep(900);
+  if (!steps[index + 1]?.now) await sleep(900);
 }
 
 client.ws.close();

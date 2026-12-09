@@ -702,18 +702,37 @@ export function carryRecorded(map, previous) {
 }
 
 /**
- * Coverage by status. `notExecuted` deliberately excludes `observed`: those edges *were*
- * executed, just not by this tool, and filing them under "never pressed" would understate
- * what is known about the app by exactly the amount a recording contributed.
+ * The one meaning of "not executed", for every count and list that shows it. It excludes
+ * `observed`: those edges *were* executed, just not by this tool, and filing them under
+ * "never pressed" would understate what is known about the app by exactly the amount a
+ * recording contributed.
  */
+export const NOT_EXECUTED = new Set(['unexplored', 'sampled', 'blocked', 'failed']);
+
+export const isNotExecuted = transition => NOT_EXECUTED.has(transition && transition.status);
+
 export function statusCounts(transitions = []) {
   const counts = { verified: 0, observed: 0, unexplored: 0, sampled: 0, blocked: 0, failed: 0 };
   for (const transition of transitions) {
     if (counts[transition.status] === undefined) continue;
     counts[transition.status] += 1;
   }
-  counts.notExecuted = counts.unexplored + counts.sampled + counts.blocked + counts.failed;
+  counts.notExecuted = [...NOT_EXECUTED].reduce((sum, status) => sum + counts[status], 0);
   return counts;
+}
+
+/** No landmark, no heading, no action: a render caught mid-flight, or an app that never drew. */
+export function isEmptyObservation(observation) {
+  const fingerprint = (observation && observation.fingerprint) || {};
+  return !(fingerprint.landmarks || []).length && !(fingerprint.headings || []).length
+    && !((observation && observation.actions) || []).length;
+}
+
+/** Why an entrypoint cannot start a crawl, or null. `status` is the document's HTTP status. */
+export function entrypointProblem(status, observation) {
+  if (typeof status === 'number' && status >= 400) return `answered HTTP ${status}`;
+  if (isEmptyObservation(observation)) return 'rendered an empty screen (no landmark, heading or action)';
+  return null;
 }
 
 // ---------- graph queries ----------
@@ -928,6 +947,15 @@ function nameMatcher(name, quoted) {
  */
 const SCOPABLE_OVERLAY_ROLES = new Set(['dialog', 'alertdialog', 'menu', 'listbox', 'menubar']);
 
+/** A CSS string literal, serialized the way CSSOM does: `\n` in CSS is the letter n, not a newline. */
+export function cssString(value) {
+  return '"' + String(value).replace(/[\0-\x1f\x7f"\\]/g, char => {
+    if (char === '\0') return '\uFFFD';
+    if (char === '"' || char === '\\') return '\\' + char;
+    return '\\' + char.charCodeAt(0).toString(16) + ' ';
+  }) + '"';
+}
+
 export function playwrightExpr(action = {}, { within = null } = {}) {
   const name = action.name ? String(action.name) : '';
   const quoted = text => "'" + text.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
@@ -938,7 +966,7 @@ export function playwrightExpr(action = {}, { within = null } = {}) {
   if (name && action.role) {
     const semantic = `${root}.getByRole(${quoted(action.role)}, { name: ${nameMatcher(name, quoted)} })`;
     if (action.kind === 'link' && action.hrefRaw) {
-      const hrefSelector = `a[href=${JSON.stringify(String(action.hrefRaw))}]`;
+      const hrefSelector = `a[href=${cssString(action.hrefRaw)}]`;
       return `${semantic}.and(page.locator(${quoted(hrefSelector)}))`;
     }
     return semantic;
@@ -1341,7 +1369,7 @@ export function renderMarkdown(map, freshness = {}) {
   }
   lines.push('');
 
-  const notExecuted = (map.transitions || []).filter(transition => transition.status !== 'verified');
+  const notExecuted = (map.transitions || []).filter(isNotExecuted);
   if (notExecuted.length) {
     lines.push('## Not executed');
     lines.push('');

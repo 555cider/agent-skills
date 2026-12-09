@@ -3,6 +3,7 @@
 import { createServer } from 'node:http';
 
 import { SandboxRefused, launchBrowser, Page } from '../scripts/browser.mjs';
+import { playwrightExpr } from '../scripts/model.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -33,7 +34,10 @@ function check(name, condition, detail = '') {
 }
 
 const html = '<!doctype html><html><body><main><h1>Final</h1>'
-  + '<button id="target" type="button">Old name</button></main></body></html>';
+  + '<button id="target" type="button" onclick="window.__pressed=(window.__pressed||0)+1">보기</button>'
+  + '<p><a id="l1" href="/items/1">Open</a></p><p><a id="l2" href="/items/2">Open</a></p>'
+  + '<p><a id="l3" href="/items/3">상세</a></p>'
+  + '<p><a id="odd" href="/x&#10;y&quot;z\\w">Odd</a></p></main></body></html>';
 // A controlled input the way React builds one: `value` is shadowed on the node to track the
 // last rendered value, and an `input` event that leaves the real value equal to it is not
 // a change. Assigning `el.value` updates the tracker too, so the change is never seen.
@@ -76,11 +80,45 @@ try {
     page.inflight === 0 && elapsed < 1000,
     JSON.stringify({ inflight: page.inflight, completions: page.completions, elapsed }));
 
-  const action = observation.actions.find(entry => entry.name === 'Old name');
-  await page.evaluateJson('(()=>{document.querySelector("#target").textContent="New name";return true})()');
-  const clicked = await page.click(action.key, action.cssFallback);
-  check('a CSS fallback reports its provenance to the crawler', clicked.ok && clicked.via === 'css',
-    JSON.stringify(clicked));
+  // Run the generated locator against the real DOM rather than pin its spelling.
+  const selectorOf = action => {
+    const captured = [];
+    const fake = { getByRole: () => ({ and: locator => locator }), locator: selector => { captured.push(selector); return {}; } };
+    new Function('page', `return ${playwrightExpr(action)};`)(fake);
+    return captured[0];
+  };
+  const linkTo = id => observation.actions.find(entry => entry.cssFallback === '#' + id);
+  const picks = await page.evaluateJson(`(${JSON.stringify(['l1', 'l2', 'odd'].map(id => [id, selectorOf(linkTo(id))]))})`
+    + '.map(([id, selector]) => { const found = document.querySelectorAll(selector); return found.length === 1 && found[0].id === id; })');
+  check('each same-name link, and one whose href holds a newline, quote and backslash, gets a locator that selects it alone',
+    Array.isArray(picks) && picks.every(Boolean), JSON.stringify({ picks, odd: selectorOf(linkTo('odd')) }));
+
+  const fallbackFor = (action, cls) => ({ css: action.cssFallback, name: action.name, href: action.href, class: cls, policy: {} });
+  const button = observation.actions.find(entry => entry.name === '보기');
+  await page.evaluateJson('(()=>{document.querySelector("#target").textContent="삭제";return true})()');
+  const renamed = await page.click(button.key, fallbackFor(button, 'safe'));
+  check('a different control at the old CSS position is not pressed: the click reports stale',
+    !renamed.ok && renamed.reason === 'stale' && !(await page.evaluateJson('window.__pressed')),
+    JSON.stringify(renamed));
+
+  const details = linkTo('l3');
+  await page.evaluateJson('(()=>{document.querySelector("#l3").textContent="삭제";return true})()');
+  const reclassed = await page.click(details.key, fallbackFor(details, 'safe'));
+  check('a link to the same place whose class changed (상세 to 삭제) is not pressed either',
+    !reclassed.ok && reclassed.reason === 'stale' && reclassed.found?.class === 'destructive',
+    JSON.stringify(reclassed));
+
+  const second = linkTo('l2');
+  await page.evaluateJson('(()=>{document.querySelector("#l2").setAttribute("href","/items/9");return true})()');
+  const moved = await page.click(second.key, fallbackFor(second, 'safe'));
+  check('the same control whose key moved is still found by CSS position, and says so',
+    moved.ok && moved.via === 'css', JSON.stringify(moved));
+
+  // A timer left pending after `navigate` holds the process open after the work is done.
+  const timers = () => process.getActiveResourcesInfo().filter(kind => kind === 'Timeout').length;
+  const timersBefore = timers();
+  await page.navigate(base + '/final');
+  check('navigate leaves no timer behind', timers() <= timersBefore, JSON.stringify({ before: timersBefore, after: timers() }));
 
   await page.navigate(base + '/controlled');
   await page.settle({ timeout: 1200, interval: 50, stableRounds: 1, quietMs: 100 });

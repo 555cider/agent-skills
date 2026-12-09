@@ -1,14 +1,17 @@
 /** Pure-model regression checks. No browser, no network. */
 
+import { runInNewContext } from 'node:vm';
+
 import {
   SCHEMA_VERSION, VERIFIED_OR_OBSERVED,
-  authTarget, canonicalRoute, carryRecorded, classifyAction, countsTowardSettle, createRegistry, fingerprintSignature,
-  globalNavigationKeys, migrateMap,
+  authTarget, canonicalRoute, carryRecorded, classifyAction, countsTowardSettle, createRegistry, entrypointProblem,
+  fingerprintSignature, globalNavigationKeys, migrateMap,
   normalizePath, observeTarget, pathFromEntrypoints,
   playwrightExpr, reachability, renderMarkdown, renderMermaid, replaysMutating,
   routeTemplate, routeToMcpSteps, routeToSteps, shortestSafePath,
-  storageSeedSource,
+  statusCounts, storageSeedSource,
 } from '../scripts/model.mjs';
+import { recordSession } from '../scripts/record.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -43,8 +46,19 @@ eq('a query survives into the auth target', authTarget('/login//?next=/dashboard
 
 // ---------- storage seed ----------
 
-check('a quote in a seeded value cannot break out of the script',
-  storageSeedSource({ localStorage: { note: '");alert(1);//' } }).includes('\\");alert(1);//'));
+{
+  const hostile = '");alert(1);//\\\'`${x}';
+  const stored = {};
+  const sandbox = {
+    alerted: false,
+    alert() { sandbox.alerted = true; },
+    localStorage: { setItem: (key, value) => { stored[key] = value; } },
+    sessionStorage: { setItem: () => {} },
+  };
+  runInNewContext(storageSeedSource({ localStorage: { note: hostile } }), sandbox);
+  check('a quote in a seeded value cannot break out of the script: the app reads back exactly what was seeded',
+    stored.note === hostile && !sandbox.alerted, JSON.stringify({ stored, alerted: sandbox.alerted }));
+}
 
 // ---------- what counts as "still loading" ----------
 //
@@ -245,9 +259,9 @@ eq('a control only position could tell apart is matched by CSS, not by a name th
 
 const firstOpenLink = playwrightExpr({ kind: 'link', role: 'link', name: 'Open', hrefRaw: '/items/1', cssFallback: 'main li:nth-of-type(1) > a' });
 const secondOpenLink = playwrightExpr({ kind: 'link', role: 'link', name: 'Open', hrefRaw: '/items/2', cssFallback: 'main li:nth-of-type(2) > a' });
+// That each one selects its own link is checked against a real DOM in assert-browser.mjs.
 check('same-name links with different hrefs get different executable locators',
-  firstOpenLink !== secondOpenLink && firstOpenLink.includes('[href="/items/1"]'),
-  JSON.stringify({ firstOpenLink, secondOpenLink }));
+  firstOpenLink !== secondOpenLink, JSON.stringify({ firstOpenLink, secondOpenLink }));
 const mailbox = playwrightExpr({ kind: 'click', role: 'button', name: '메일함 12' });
 const mailboxRe = new RegExp(mailbox.match(/name: \/(.*)\/ \}/)[1]);
 check('a name holding a count matches the count moving, and stays anchored',
@@ -425,6 +439,58 @@ eq('a history step is safe and walked, not clicked',
     merged.entrypoints.some(id => route(id) === '/typed') && merged.recordings?.length === 1
       && JSON.stringify(crawl) === frozen && carried === 4,
     JSON.stringify({ entrypoints: merged.entrypoints, carried }));
+}
+
+// ---------- "not executed" has one meaning ----------
+//
+// The count left `observed` out while `status` and map.md's list put it in, so the same map
+// gave three answers to "how much was never pressed".
+{
+  const at = (id, status) => ({ id, from: 's0', to: status === 'observed' ? 's0' : null, class: 'safe', status,
+    action: { kind: 'click', role: 'button', name: 'n' + id, key: 'click:button:n' + id } });
+  const transitions = [at('t0', 'verified'), at('t1', 'observed'), at('t2', 'blocked'), at('t3', 'unexplored')];
+  const counts = statusCounts(transitions);
+  const report = renderMarkdown({
+    app: {}, run: {}, entrypoints: ['s0'], states: [{ id: 's0', route: '/', title: 'home', kind: 'page' }],
+    transitions, coverage: { ...counts, states: 1, actionsSeen: 4, executed: 1, frontier: [] },
+  });
+  const listed = (report.split('## Not executed')[1] || '').split('\n## ')[0];
+  check('the not-executed count and the report list both leave out what a recording watched',
+    counts.notExecuted === 2 && listed.includes('nt2') && listed.includes('nt3') && !listed.includes('nt1'),
+    JSON.stringify({ notExecuted: counts.notExecuted, listed }));
+}
+
+// ---------- an entrypoint that cannot start a crawl ----------
+
+{
+  const drawn = { fingerprint: { landmarks: ['main'], headings: [] }, actions: [] };
+  const blank = { fingerprint: { landmarks: [], headings: [] }, actions: [] };
+  check('an entrypoint that answers 4xx/5xx or draws nothing is a problem; a drawn 200 is not',
+    /HTTP 404/.test(entrypointProblem(404, drawn) || '') && /empty/.test(entrypointProblem(200, blank) || '')
+      && entrypointProblem(200, drawn) === null && entrypointProblem(null, drawn) === null);
+}
+
+// ---------- a tab the recorder cannot instrument ----------
+//
+// `Runtime.addBinding` failing used to be swallowed: the tab produced no reports at all and
+// the recording finished `ok: true` with zero edges.
+{
+  const fakeCdp = {
+    listen: () => () => {},
+    async send(method) {
+      if (method === 'Target.getTargets') return { targetInfos: [{ targetId: 'tab-0000000', type: 'page' }] };
+      if (method === 'Target.attachToTarget') return { sessionId: 'session-0' };
+      if (method === 'Runtime.addBinding') throw new Error('Runtime.addBinding: refused');
+      return {};
+    },
+  };
+  let refusal = null;
+  try {
+    await recordSession({ cdp: fakeCdp, config: {}, registry: createRegistry({}), allowHosts: ['127.0.0.1'], forMs: 50 });
+  } catch (error) { refusal = error; }
+  check('a recording whose tab cannot be instrumented fails instead of recording nothing',
+    /could not instrument/.test(refusal?.message || '') && /addBinding/.test(refusal?.message || ''),
+    refusal ? refusal.message : 'recordSession resolved');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

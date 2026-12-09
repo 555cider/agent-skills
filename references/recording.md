@@ -25,7 +25,7 @@ that changes the session is recording itself. For the same reason **it closes on
 opened** — attach with `--port` and your window survives the recording, socket dropped and nothing
 else. On an abrupt kill a `--launch`ed browser can outlive it; it is a visible window, so close it.
 
-Stop with Ctrl-C, or `--for <ms>` where signals are unreliable — MSYS `kill -INT` does not reach a
+Stop with Ctrl-C, or `--for <ms>` (a positive number) where signals are unreliable — MSYS `kill -INT` does not reach a
 Node process on Windows as SIGINT, and Git Bash is the ordinary way to run this there. Either way
 the map is written, and it is checkpointed as the session goes. A recording that never reported
 finishing says `stoppedBy: "incomplete"` in `recordings`, exactly as a crashed crawl does.
@@ -60,7 +60,12 @@ Three things a recording will not do, each of which would be a lie:
   answer until freshness is computed from them.
 
 Report `droppedActions` and `skippedHosts` when you report the run. They are clicks the user made
-that the map does not contain.
+that the map does not contain. A press still waiting for its screen when its tab closes is dropped as
+`tab-closed`.
+
+A tab the recorder cannot instrument (the binding or the page-side script fails) is a failure, not a
+quiet tab: at the start the command exits 2; for a tab opened mid-session the map is still written,
+`uninstrumentedTabs` counts it, and the result is `ok: false` with exit 2.
 
 Nothing promotes a recorded edge on its own. To find out whether one reproduces, replay it by hand:
 `verify --to '/cart'` walks an `observed` path when no proved one exists and says which it used. It

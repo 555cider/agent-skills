@@ -68,6 +68,13 @@ GATE_CODE=$?
 if [ "$GATE_CODE" -eq 3 ]; then pass "a host outside allowHosts is refused (exit 3)"
 else fail "a host outside allowHosts is refused (exit 3)" "exit $GATE_CODE: $(cat "$WORK/gate.json" "$WORK/gate.err" 2>/dev/null | tr '\n' ' ')"; fi
 
+# `Number("abc")` is NaN, and a NaN deadline never passes: the recording never ended.
+printf '%s' '{"baseUrl":"http://127.0.0.1:1"}' > "$WORK/local.json"
+node "$CLI" record --config "$WORK/local.json" --for abc > "$WORK/for.json" 2> "$WORK/for.err"
+FOR_CODE=$?
+if [ "$FOR_CODE" -eq 2 ] && grep -q -- '--for' "$WORK/for.json"; then pass "a --for that is not a number is refused before anything is opened (exit 2)"
+else fail "a --for that is not a number is refused before anything is opened (exit 2)" "exit $FOR_CODE: $(cat "$WORK/for.json" "$WORK/for.err" 2>/dev/null | tr '\n' ' ')"; fi
+
 echo
 echo "── fixture app ──────────────────────────────────────────"
 # Everything past this point drives a real browser. Chrome missing is an environment
@@ -422,16 +429,40 @@ if node "$CLI" crawl --config "$WORK/wizard/.screen-map/config.json" > "$WORK/wi
     fail "the block says the screen could not be re-entered, not that the map failed" \
       "$(map_field "$WIZ" 'JSON.stringify(map.transitions.map(t => t.blockedReason))')"
   fi
-  if [ "$(map_field "$WIZ" '(map.run.timing.phases.find(p => p.label === "reach.replay-skipped") || {count: 0}).count >= 1')" = "true" ]; then
-    pass "the second action reads the remembered verdict instead of touching the browser again"
+  # The first visit, then one attempt to re-enter; the third action asks no one.
+  WIZARD_VISITS="$(node -e 'fetch(process.argv[1] + "/__visits").then(r => r.json()).then(v => process.stdout.write(String(v["/wizard"])))' "$BASE")"
+  if [ "$WIZARD_VISITS" = "2" ]; then
+    pass "the third action reads the remembered verdict instead of loading the screen again"
   else
-    fail "the second action reads the remembered verdict instead of touching the browser again" \
-      "$(map_field "$WIZ" 'map.run.timing.phases.map(p => p.label).join(",")')"
+    fail "the third action reads the remembered verdict instead of loading the screen again" \
+      "the server served /wizard $WIZARD_VISITS times"
   fi
 else
   fail "a crawl of the non-reproducible screen completes" \
     "$(cat "$WORK/wizard.json" "$WORK/wizard.err" 2>/dev/null | tr '\n' ' ' | head -c 300)"
 fi
+
+echo
+echo "── an entrypoint that cannot start a crawl ──────────────"
+# A wrong baseUrl, a 404 or an app that never drew used to come back as a one-screen map
+# with `ok: true`. Both have to fail, and leave no map behind that reads as a result.
+for bad in "/does-not-exist:HTTP 404" "/blank:empty screen"; do
+  entry="${bad%%:*}"; expect="${bad#*:}"
+  fixture_app "$WORK/entry$entry" "{
+    \"baseUrl\": \"$BASE\",
+    \"entrypoints\": [\"$entry\"],
+    \"budget\": { \"maxStates\": 5, \"maxActions\": 5, \"maxMillis\": 60000 }
+  }"
+  node "$CLI" crawl --config "$WORK/entry$entry/.screen-map/config.json" --quiet > "$WORK/entry.json" 2> "$WORK/entry.err"
+  ENTRY_CODE=$?
+  if [ "$ENTRY_CODE" -eq 2 ] && grep -q "\"ok\": false" "$WORK/entry.json" && grep -q "$expect" "$WORK/entry.json" \
+    && [ ! -e "$WORK/entry$entry/.screen-map/map.json" ]; then
+    pass "an entrypoint that answers with an $expect fails the crawl and writes no map"
+  else
+    fail "an entrypoint that answers with an $expect fails the crawl and writes no map" \
+      "exit $ENTRY_CODE: $(cat "$WORK/entry.json" "$WORK/entry.err" 2>/dev/null | tr '\n' ' ' | head -c 300)"
+  fi
+done
 
 echo
 echo "── storage seed (first-run overlay) ─────────────────────"
@@ -651,6 +682,22 @@ if record_session "$APPSPA" --goto "$BASE/spa" --wait 600 --click "SPA 둘로" -
     pass "in a single-page app, back and the next click are filed from the screen actually shown"
   else
     fail "in a single-page app, back and the next click are filed from the screen actually shown" "$(cat "$WORK/spa.err")"
+  fi
+fi
+
+# A press still waiting for its screen when the tab closes is a click the map does not
+# contain. It used to vanish with the tab; it has to be counted like every other drop.
+APPCLOSE="$WORK/app-close"
+fixture_app "$APPCLOSE" "{ \"baseUrl\": \"$BASE\", \"entrypoints\": [\"/items\"] }"
+reset_fixture
+if record_session "$APPCLOSE" --goto "$BASE/items" --wait 600 --click "필터" --close-now; then
+  if node -e '
+    const result = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (result.dropReasons?.["tab-closed"] !== 1 || result.droppedActions < 1) throw new Error(JSON.stringify(result.dropReasons));
+  ' "$WORK/record.json" 2> "$WORK/close.err"; then
+    pass "a press left waiting when its tab closes is counted as dropped"
+  else
+    fail "a press left waiting when its tab closes is counted as dropped" "$(cat "$WORK/close.err")"
   fi
 fi
 

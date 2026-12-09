@@ -47,6 +47,7 @@ export function newRecordStats() {
     dropReasons: {},
     skippedHosts: {},
     sessions: 0,
+    uninstrumentedTabs: 0,
     stoppedBy: 'incomplete',
   };
 }
@@ -112,7 +113,6 @@ export async function recordSession({
       busy: false, dirty: true,
     };
     recorders.set(id, recorder);
-    stats.sessions += 1;
 
     cleanups.push(cdp.listen('Runtime.bindingCalled', sessionId, params => {
       if (params.name !== BINDING) return;
@@ -136,18 +136,19 @@ export async function recordSession({
     // An iframe's own pushState wakes it too; that costs one settle and files nothing.
     cleanups.push(cdp.listen('Page.navigatedWithinDocument', sessionId, wake));
 
-    await cdp.send('Runtime.enable', {}, sessionId).catch(() => {});
-    // The binding has to exist before the harvest script runs, or the page-side recorder
-    // sees no way to report and quietly installs no listeners at all.
-    await cdp.send('Runtime.addBinding', { name: BINDING }, sessionId).catch(() => {});
-
     try {
+      await cdp.send('Runtime.enable', {}, sessionId);
+      // The binding has to exist before the harvest script runs, or the page-side recorder
+      // sees no way to report and quietly installs no listeners at all.
+      await cdp.send('Runtime.addBinding', { name: BINDING }, sessionId);
       recorder.page = await Page.attach(cdp, { targetId: id, sessionId }, { recording: true });
     } catch (error) {
       recorders.delete(id);
-      progress(`could not instrument a tab: ${error.message}`);
-      return;
+      const { targetInfos } = await cdp.send('Target.getTargets').catch(() => ({ targetInfos: [] }));
+      if (!targetInfos.some(info => info.targetId === id)) return;   // closed while attaching
+      throw new Error(`could not instrument tab ${id.slice(0, 8)}: ${error.message}`);
     }
+    stats.sessions += 1;
     progress(`recording tab ${id.slice(0, 8)}`);
   }
 
@@ -269,9 +270,15 @@ export async function recordSession({
     const info = params.targetInfo;
     if (!info || info.type !== 'page') return;
     if (targetId && info.targetId !== targetId) return;
-    attachTo(info.targetId).catch(() => {});
+    // A tab opened mid-session that cannot be recorded is counted: its clicks are missing.
+    attachTo(info.targetId).catch(error => {
+      stats.uninstrumentedTabs += 1;
+      progress(error.message);
+    });
   }));
   cleanups.push(cdp.listen('Target.targetDestroyed', null, params => {
+    const recorder = recorders.get(params.targetId);
+    if (recorder) for (const _ of recorder.pending) drop('tab-closed');
     recorders.delete(params.targetId);
   }));
 

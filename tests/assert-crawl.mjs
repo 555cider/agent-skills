@@ -112,9 +112,9 @@ check('all five list items are edges, three walked and two marked sampled with t
 // `blocked` once held every non-verified transition, so the sampled links above were
 // counted twice. The parts must now add up to the total.
 const cov = map.coverage;
-check('coverage parts add up to the not-executed total, which matches the unverified edges',
+check('coverage parts add up to the not-executed total, which matches the edges neither verified nor observed',
   cov.sampled === 2 && cov.blocked + cov.unexplored + cov.sampled + cov.failed === cov.notExecuted
-    && cov.notExecuted === map.transitions.filter(transition => transition.status !== 'verified').length,
+    && cov.notExecuted === map.transitions.filter(transition => !['verified', 'observed'].includes(transition.status)).length,
   JSON.stringify(cov));
 
 // ---------- identity survives a drifting label ----------

@@ -22,8 +22,8 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { connectBrowser, launchBrowser, Page, SandboxRefused, sleep } from './browser.mjs';
 import { newRecordStats, recordSession } from './record.mjs';
 import {
-  SCHEMA_VERSION, VERIFIED_OR_OBSERVED, authTarget, canonicalRoute, carryRecorded, createRegistry, fingerprintSignature,
-  migrateMap, mutatingDetour, normalizePath, observeTarget, pathFromEntrypoints, playwrightExpr,
+  SCHEMA_VERSION, VERIFIED_OR_OBSERVED, authTarget, canonicalRoute, carryRecorded, createRegistry, entrypointProblem,
+  fingerprintSignature, isNotExecuted, migrateMap, mutatingDetour, normalizePath, observeTarget, pathFromEntrypoints, playwrightExpr,
   reachability, renderMarkdown, replayPathKey, routeTemplate, routeToMcpSteps, routeToSteps,
   shortestSafePath, stateById, stateKey, statesByRoute, statusCounts, transitionsFrom,
 } from './model.mjs';
@@ -272,6 +272,19 @@ function freshnessOf(map, mapPath) {
 
 // ---------- crawl ----------
 
+/** What `Page.click` needs to let a CSS position stand in for a missed key, and no more. */
+function fallbackOf(transition, config) {
+  const action = transition.action;
+  if (!action.cssFallback) return null;
+  return { css: action.cssFallback, name: action.name, href: action.href, class: transition.class, policy: config.actionPolicy };
+}
+
+function missReason(clicked) {
+  if (!clicked.found) return clicked.reason;
+  return `${clicked.reason}: its position now holds "${clicked.found.name}"`
+    + (clicked.found.class ? ` (${clicked.found.class})` : '');
+}
+
 async function commandCrawl(options) {
   if (!options.config) fail(EXIT_ERROR, 'crawl requires --config <path>');
   let config;
@@ -514,7 +527,7 @@ async function commandCrawl(options) {
     let observation = null;
     for (const transition of path) {
       const blockedBefore = page.blockedNavigations.length;
-      const clicked = await page.click(transition.action.key, transition.action.cssFallback);
+      const clicked = await page.click(transition.action.key, fallbackOf(transition, config));
       if (!clicked.ok) {
         // Where the walk actually stood matters more than which step failed: the
         // usual cause is landing somewhere other than the step's `from` screen.
@@ -524,7 +537,7 @@ async function commandCrawl(options) {
         const drifted = at && expected && actual !== stateKey(expected.route, expected.signature);
         return {
           ok: false,
-          reason: `replay failed at ${transition.id} (${transition.action.name || transition.action.kind}): ${clicked.reason}`
+          reason: `replay failed at ${transition.id} (${transition.action.name || transition.action.kind}): ${missReason(clicked)}`
             + (at ? `; stood on ${at.pathname}${at.scope === 'overlay' ? ' with an overlay open' : ''}` : '')
             + (drifted ? `, expected ${expected.route}` : ''),
         };
@@ -580,7 +593,7 @@ async function commandCrawl(options) {
         const remembered = replayFailures.get(state.id);
         if (remembered && remembered.pathKey === pathKey) {
           spend('reach.replay-skipped', 0);
-          return { ok: false, reason: remembered.reason, viaCache: true };
+          return { ok: false, reason: remembered.reason };
         }
 
         const origin = byId(resolved.origin);
@@ -655,10 +668,21 @@ async function commandCrawl(options) {
     }
 
     for (const entry of config.entrypoints) {
+      let response = null;
       const observation = await timed('setup.entrypoint', async () => {
-        await page.navigate(baseOrigin + entry);
+        response = await page.navigate(baseOrigin + entry);
         return page.settle();
       });
+      // A wrong baseUrl, a 404 or an app that never drew must not come back as a one-screen map.
+      const problem = entrypointProblem(response?.status, observation);
+      if (problem) {
+        try { await page.close(); } catch { /* closing anyway */ }
+        await browser.close();
+        fail(EXIT_ERROR, `entrypoint ${entry} ${problem}`, {
+          entrypoint: baseOrigin + entry, status: response?.status ?? null,
+          hint: 'check config.baseUrl and config.entrypoints, and that the app is running; the existing map was left as it was',
+        });
+      }
       const { state, isNew } = registerState(observation);
       if (!entrypoints.includes(state.id)) entrypoints.push(state.id);
       if (isNew) registerActions(state, observation);
@@ -676,7 +700,6 @@ async function commandCrawl(options) {
       const item = queue.shift();
       const state = byId(item.stateId);
       const transition = transitions.find(entry => entry.id === item.transitionId);
-      if (!state || !transition) continue;
 
       step += 1;
       lastAttempt = { screen: state.route, title: state.title, action: item.actionKey, transition: transition.id };
@@ -707,20 +730,20 @@ async function commandCrawl(options) {
       // the screen cannot be re-entered fresh, the old walk and the fallback still run, so
       // an app that used to be served by CSS position is not made worse.
       const stale = !!reached.via;
-      let clicked = await timed('act.click', () => page.click(item.actionKey, stale ? null : transition.action.cssFallback));
+      let clicked = await timed('act.click', () => page.click(item.actionKey, stale ? null : fallbackOf(transition, config)));
       if (!clicked.ok && clicked.reason === 'not-found' && stale) {
         let again = await timed('reach.fresh-retry', () => reachState(page, state, { fresh: true }));
         if (!again.ok) again = await reachState(page, state);
         if (again.ok) {
           completionsBefore = page.completions;
           urlBefore = again.observation && again.observation.url;
-          clicked = await timed('act.click', () => page.click(item.actionKey, transition.action.cssFallback));
+          clicked = await timed('act.click', () => page.click(item.actionKey, fallbackOf(transition, config)));
         }
       }
       if (clicked.via === 'css') transition.action.fallbackUsed = true;
       if (!clicked.ok) {
         transition.status = 'failed';
-        transition.blockedReason = 'could not resolve the element: ' + clicked.reason;
+        transition.blockedReason = 'could not resolve the element: ' + missReason(clicked);
         transition.ms = Date.now() - actionStartedAt;
         chargeState(state.id, transition.ms);
         trace(state, item.actionKey, transition);
@@ -796,8 +819,8 @@ async function commandCrawl(options) {
   out({
     ok: true, map: mapFile, report: join(config.__dir, 'map.md'),
     coverage: map.coverage, budgetHit, timing: map.run.timing,
-    notExecuted: transitions.filter(transition => transition.status !== 'verified')
-      .map(transition => ({ from: byId(transition.from)?.route, action: transition.action.name, class: transition.class, reason: transition.blockedReason })),
+    notExecuted: map.transitions.filter(isNotExecuted)
+      .map(transition => ({ from: stateById(map, transition.from)?.route, action: transition.action.name, class: transition.class, reason: transition.blockedReason })),
     // Recorded edges are not re-walked; they are kept so a re-crawl does not erase them.
     ...(previous ? { carriedFromRecordings: lastCarried } : {}),
   });
@@ -822,7 +845,13 @@ async function commandRecord(options) {
     }
   }
   if (port === 0 && !launch) fail(EXIT_ERROR, '--port 0 picks a free port for a browser this command opens; add --launch, or name the port of the running browser');
-  const forMs = options.for ? Number(options.for) : null;
+  let forMs = null;
+  if (options.for !== undefined) {
+    forMs = Number(options.for);
+    if (options.for === true || String(options.for).trim() === '' || !Number.isFinite(forMs) || forMs <= 0) {
+      fail(EXIT_ERROR, `invalid --for ${JSON.stringify(options.for)}; expected a positive number of milliseconds`);
+    }
+  }
   const quiet = options.quiet === true || options.quiet === 'true';
   const progress = line => { if (!quiet) process.stderr.write(line + '\n'); };
 
@@ -860,9 +889,7 @@ async function commandRecord(options) {
   // `--port 0` lets the OS pick, which is the only way to open a browser without risking
   // a port another worktree or session is already using — so the port that matters is the
   // one Chrome actually took, not the one that was asked for.
-  const actualPort = launch
-    ? Number(new URL(browser.wsUrl.replace(/^ws/, 'http')).port) || port
-    : port;
+  const actualPort = launch ? browser.port : port;
   const endpoint = `http://127.0.0.1:${actualPort}`;
   if (options.endpointFile) {
     writeFileSync(resolve(process.cwd(), String(options.endpointFile)), endpoint + '\n');
@@ -965,8 +992,11 @@ async function commandRecord(options) {
   progress(`done: ${stats.edges} edges observed, ${stats.states} new screens`
     + (stats.droppedActions ? `, ${stats.droppedActions} actions dropped` : ''));
 
+  // The map is still written: what the other tabs showed is real.
+  const uninstrumented = stats.uninstrumentedTabs > 0;
   out({
-    ok: true, map: mapFile, report: join(config.__dir, 'map.md'),
+    ok: !uninstrumented, map: mapFile, report: join(config.__dir, 'map.md'),
+    ...(uninstrumented ? { error: `${stats.uninstrumentedTabs} tab(s) opened during the session could not be recorded; their clicks are not in the map` } : {}),
     stoppedBy: stats.stoppedBy,
     observed: { edges: stats.edges, newStates: stats.states, observations: stats.observations, tabs: stats.sessions },
     // Never a footnote: an action that was dropped is a click the user made and the map
@@ -980,6 +1010,7 @@ async function commandRecord(options) {
       'Freshness still reflects the commit the map was based on; a recording does not advance it.',
     ],
   });
+  if (uninstrumented) process.exit(EXIT_ERROR);
 }
 
 /**
@@ -1091,8 +1122,7 @@ function openedByUrl(map, state) {
   return !map.entrypoints.some(id => stateById(map, id)?.evidence?.urlSample === state.evidence?.urlSample);
 }
 
-function resolveRoute(map, options, command) {
-  if (!options.to) fail(EXIT_ERROR, `${command} requires --to <route|state id>`);
+function resolveRoute(map, options) {
   const targets = screensNamed(map, options.to);
   if (!targets.length) noScreen(map, options.to);
 
@@ -1108,11 +1138,14 @@ function resolveRoute(map, options, command) {
   // A path from a screen that is not an entrypoint starts with `goto` to that screen's URL,
   // which on a URL-less app — or for an overlay anywhere — is not that screen. Walk to the
   // origin first, so route and verify hand out something that runs from a fresh page.
+  let unopenedOrigin = null;
   if (best && !openedByUrl(map, stateById(map, best.resolved.origin))) {
-    const lead = bestPath(map, [stateById(map, best.resolved.origin)], map.entrypoints);
+    const origin = stateById(map, best.resolved.origin);
+    const lead = bestPath(map, [origin], map.entrypoints);
     if (lead.best) {
-      best.via = best.resolved.origin;
       best.resolved = { origin: lead.best.resolved.origin, path: [...lead.best.resolved.path, ...best.resolved.path] };
+    } else {
+      unopenedOrigin = { id: origin.id, route: origin.route, kind: origin.kind };
     }
   }
   if (!best) {
@@ -1132,7 +1165,13 @@ function resolveRoute(map, options, command) {
       mutatingPath: detour || undefined,
     });
   }
-  return { best, evidence };
+  return { best, evidence, unopenedOrigin };
+}
+
+/** Said wherever a path is handed out whose first `goto` does not open the screen it starts from. */
+function unopenedOriginNote(origin) {
+  return `Step 1 opens a URL that does not show \`${origin.route}\` (${origin.id}, ${origin.kind}), and no safe path`
+    + ' from an entrypoint reaches it. Bring the page to that screen yourself before step 2.';
 }
 
 /**
@@ -1223,7 +1262,8 @@ function commandRoute(options) {
   }
   if (!options.to) fail(EXIT_ERROR, 'route requires --to <route|state id> or --all');
   const { map, path } = loadMap(options);
-  const { best, evidence } = resolveRoute(map, options, 'route');
+  const { best, evidence, unopenedOrigin } = resolveRoute(map, options);
+  const originNote = unopenedOrigin ? [unopenedOriginNote(unopenedOrigin)] : [];
 
   const freshness = freshnessOf(map, path);
   const steps = routeToSteps(map, best.resolved, map.app.baseUrl);
@@ -1249,8 +1289,10 @@ function commandRoute(options) {
       to: best.target.route, title: best.target.title,
       confidence: freshness.status, evidence,
       mcp,
+      ...(unopenedOrigin ? { unopenedOrigin } : {}),
       notes: [
         '`ref` cannot be precomputed: it is minted per snapshot. Take each `browser_snapshot`, find the element matching `match`, and pass that ref to `browser_click`.',
+        ...originNote,
         ...unstableNote,
         ...mutatingNote,
         ...oneWayNote,
@@ -1268,7 +1310,9 @@ function commandRoute(options) {
     steps,
     playwright: steps.map(step => step.playwright).join('\n'),
     mcp,
+    ...(unopenedOrigin ? { unopenedOrigin } : {}),
     notes: [
+      ...originNote,
       ...(freshness.status === 'stale'
         ? ['The app has changed since this map was crawled. If any step fails, discard this route and re-crawl or explore directly.']
         : []),
@@ -1339,7 +1383,7 @@ function commandActions(options) {
 function commandStatus(options) {
   const { map, path } = loadMap(options);
   const freshness = freshnessOf(map, path);
-  const notVerified = map.transitions.filter(transition => transition.status !== 'verified');
+  const notExecuted = map.transitions.filter(isNotExecuted);
   // Derived on read, never stored: a reachability field on disk is one more thing that can
   // disagree with the transitions it was computed from.
   const { oneWay, isolated } = reachability(map);
@@ -1352,7 +1396,7 @@ function commandStatus(options) {
     crawledAt: map.run?.finishedAt || null,
     states: map.states.length,
     transitions: map.transitions.length,
-    notExecuted: notVerified.length,
+    notExecuted: notExecuted.length,
     oneWay: oneWay.length,
     isolated: isolated.length,
     budgetHit: map.run?.budgetHit || null,
@@ -1395,7 +1439,7 @@ async function commandVerify(options) {
   // A recorded path is the one most worth replaying: it is the only kind the map holds
   // that has never been proved. `resolveRoute` falls back to it the way `route` does, so
   // verify replays exactly the path route would hand out.
-  const { best, evidence } = resolveRoute(map, options, 'verify');
+  const { best, evidence, unopenedOrigin } = resolveRoute(map, options);
   // A replayMutating map hands out paths that press mutating controls. Pressing them is a
   // decision about the environment verify points at now, which may not be the disposable
   // one the map was built against — so it takes the same flag the crawl did.
@@ -1422,19 +1466,24 @@ async function commandVerify(options) {
     });
     const storagePath = join(dirname(path), 'storage-state.json');
     const origin = stateById(map, best.resolved.origin);
-    await page.navigate(baseUrl.origin + (origin?.evidence.urlSample || '/'));
+    let loaded = await page.navigate(baseUrl.origin + (origin?.evidence.urlSample || '/'));
     if (existsSync(storagePath)) {
       await page.applyStorageState(JSON.parse(readFileSync(storagePath, 'utf8')));
-      await page.navigate(baseUrl.origin + (origin?.evidence.urlSample || '/'));
+      loaded = await page.navigate(baseUrl.origin + (origin?.evidence.urlSample || '/'));
+    }
+    if (loaded.status >= 400) {
+      out({ ok: false, reached: false, failedAt: 'goto', reason: `the start page answered HTTP ${loaded.status}`, walked: [] });
+      await page.close(); await browser.close();
+      process.exit(EXIT_NO_ANSWER);
     }
 
     let observation = await page.settle();
     const walked = [];
     for (const transition of best.resolved.path) {
       const blockedBefore = page.blockedNavigations.length;
-      const clicked = await page.click(transition.action.key, transition.action.cssFallback);
+      const clicked = await page.click(transition.action.key, fallbackOf(transition, config));
       if (!clicked.ok) {
-        out({ ok: false, reached: false, failedAt: transition.id, reason: clicked.reason, walked });
+        out({ ok: false, reached: false, failedAt: transition.id, reason: missReason(clicked), walked });
         await page.close(); await browser.close();
         process.exit(EXIT_NO_ANSWER);
       }
@@ -1453,6 +1502,7 @@ async function commandVerify(options) {
     const reached = arrived === expected;
     out({
       ok: reached, reached, to: best.target.route, evidence,
+      ...(unopenedOrigin ? { unopenedOrigin, originNote: unopenedOriginNote(unopenedOrigin) } : {}),
       landedOn: observation.pathname, steps: walked.length, walked,
       detail: reached ? 'the stored route still works' : 'the route no longer lands on the mapped screen',
       // Replaying does not write. Saying what a successful replay would have earned is the

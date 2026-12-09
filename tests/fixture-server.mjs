@@ -75,6 +75,9 @@ const server = createServer((req, res) => {
   if (path === '/__clicks') {
     return send(res, 200, JSON.stringify(counters), 'application/json');
   }
+  if (path === '/__visits') {
+    return send(res, 200, JSON.stringify({ '/': visits, '/items': itemsVisits, '/wizard': wizardVisits }), 'application/json');
+  }
   if (req.method === 'POST' && path === '/items') {
     counters.submit += 1;
     res.writeHead(303, { location: '/items' });
@@ -120,6 +123,8 @@ const server = createServer((req, res) => {
   // counts nothing, so no other test's arithmetic moves when it is hit.
   if (path === '/api/ping') return send(res, 200, '{"ok":true}', 'application/json');
   if (path === '/gated') return send(res, 200, page('gated.html'));
+  // A single-page app that never drew: a 200 with nothing on it.
+  if (path === '/blank') return send(res, 200, '<!doctype html><html><body><div id="root"></div></body></html>');
   if (path === '/items') {
     itemsVisits += 1;
     return send(res, 200, page('items.html').replace('{{STASH}}', itemsVisits === 1 ? '비어 있음' : '항목 있음'));
