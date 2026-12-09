@@ -152,6 +152,7 @@
     ruleDef('textLineHeightOverlap', ruleTextLineHeightOverlap, 'document', 'typography'),
     ruleDef('bodyTextAlignment', ruleBodyTextAlignment, 'document', 'typography'),
     ruleDef('bodyTextLineHeight', ruleBodyTextLineHeight, 'document', 'typography'),
+    ruleDef('textWrapFill', ruleTextWrapFill, 'document', 'typography'),
     ruleDef('emptyInteractiveTarget', ruleEmptyInteractiveTarget, 'document', 'accessibility', 'WCAG 4.1.2'),
     ruleDef('misalignedRowItems', ruleMisalignedRowItems, 'document', 'heuristic'),
     ruleDef('accidentalFlexWrap', ruleAccidentalFlexWrap, 'document', 'heuristic'),
@@ -5337,6 +5338,367 @@
       rectOf(m.mover.el),
       'Put both on one ' + (m.edge === 'baseline' ? 'baseline' : 'line') +
         ': share the same container padding, margin or grid track instead of nudging one element.');
+  }
+
+  var WRAP = { minGapPx: 4, spaceEm: 0.35, narrowRatio: 0.85, fillRatio: 0.95, hostDepth: 4, columnMaxNodes: 300 };
+  var WRAP_SKIP = 'button,[role=button],[role=tab],[role=menuitem],[role=option],select,option,textarea,input,' +
+    'pre,code,kbd,samp,svg,math,address,[contenteditable]:not([contenteditable=false])';
+  var WRAP_BLOCK = /^(block|flow-root|list-item|table-cell|table-caption|inline-block)$/;
+  var WRAP_FLOW = /^(block|flow-root|list-item)$/;
+  var WRAP_ATOMIC = /^(img|svg|video|canvas|input|select|textarea|button|iframe|object|embed|progress|meter|picture|audio)$/;
+  var WRAP_COLUMN_BREAKERS = /^(img|picture|video|canvas|iframe|input|select|textarea|button|form|nav|header|footer|aside|section|article|main|table)$/;
+  var WRAP_BREAK = /[ \t\n\r\f\u1680\u2000-\u2006\u2008-\u200b\u205f\u3000]/;
+  var WRAP_SPACE = /[ \t\n\r\f\u3000]/;
+  var WRAP_GLUE = /[\u00a0\u2007\u202f\u2060\ufeff]/;
+  var WRAP_INK = /[^\s\u2060\u200b\u00ad\ufeff]/;
+  var WRAP_HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
+  var WRAP_WORD = /[\p{L}\p{N}]/u;
+  var WRAP_TEXT_SIBLING = /^(p|h[1-6]|ul|ol|dl|li|blockquote|figure|figcaption|pre|table)$/;
+  var WRAP_CLOSE = /[)\]}」』》〉·,.、。:;!?%]/;
+  var WRAP_FIX = {
+    '<br>': 'remove the <br> and let the line run to the box edge',
+    'text-wrap: balance': 'drop text-wrap: balance',
+    'text-wrap: pretty': 'drop text-wrap: pretty',
+    nbsp: 'replace the non-breaking space or word joiner with a normal space',
+    'white-space: nowrap': 'drop white-space: nowrap from the inline run',
+    'inline-block': 'make the inline-block inline so its words can wrap'
+  };
+
+  function ruleTextWrapFill(ctx) {
+    var range = document.createRange(), floats = null, hosts = new Set(), seen = new Set();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.parentElement || !WRAP_INK.test(n.nodeValue)) continue;
+      var block = textBlockOf(n.parentElement);
+      if (seen.has(block)) continue;
+      seen.add(block);
+      if (!wrapCandidate(block)) continue;
+      var runs = wrapLines(block, range);
+      var total = runs.reduce(function (sum, run) { return sum + run.length; }, 0);
+      if (total < 2) continue;
+      if (!floats) floats = wrapFloats(ctx);
+      wrapBlockFindings(ctx, block, runs, total, range, floats);
+      var narrow = wrapNarrowHost(block);
+      if (!narrow || hosts.has(narrow.host)) continue;
+      hosts.add(narrow.host);
+      var pct = Math.round((1 - narrow.width / narrow.parentWidth) * 100);
+      ctx.findings.push(mk('textWrapFill', 'Polish', 'auto-measured', cssPath(narrow.host),
+        'Text is held to ' + Math.round(narrow.width) + 'px by ' + narrow.limit + ' while its sibling <' + narrow.sibling.localName + '> "' +
+          labelText(narrow.sibling).slice(0, 24) + '" fills the ' + Math.round(narrow.parentWidth) + 'px parent (' + pct +
+          '% narrower); it wraps over ' + total + ' lines inside the narrowed box.',
+        { kind: 'narrowMeasure', widthPx: Math.round(narrow.width), parentWidthPx: Math.round(narrow.parentWidth), narrowerPct: pct,
+          limit: narrow.limit, sibling: cssPath(narrow.sibling), lines: total },
+        { maxNarrowerPct: Math.round((1 - WRAP.narrowRatio) * 100) }, rectOf(narrow.host),
+        'Remove the max-width so the text fills its parent like its siblings and wraps at the parent edge; to shorten lines, narrow the parent column for every sibling instead.'));
+    }
+  }
+
+  function wrapBlockFindings(ctx, block, runs, total, range, floats) {
+    var cs = getComputedStyle(block), box = wrapContentBox(block), early = [], mid = [], punct = [];
+    var title = /^h[1-6]$/.test(block.localName) || parseFloat(cs.fontSize) >= 1.25 * (parseFloat(getComputedStyle(document.body).fontSize) || 16);
+    runs.forEach(function (run) {
+      for (var k = 0; k + 1 < run.length; k++) {
+        var b = run[k + 1];
+        if (b.br > 1 || wrapNewlineBetween(run[k], b)) continue;
+        var e = b.br && !title ? null : wrapEarly(block, cs, box, run[k], b, range, floats);
+        if (e) early.push(e);
+        var edge = wrapBoundary(run, k, box, range);
+        if (edge) (edge.punct ? punct : mid).push(edge.at);
+      }
+    });
+    if (early.length) {
+      var worst = early.reduce(function (w, x) { return x.gap - x.need > w.gap - w.need ? x : w; });
+      var causes = [];
+      early.forEach(function (x) { x.causes.forEach(function (c) { if (causes.indexOf(c) < 0) causes.push(c); }); });
+      var fix = causes.map(function (c) { return WRAP_FIX[c]; });
+      if (!fix.length) fix.push('look for a width-reserving inline box or an invisible glue character before the next word');
+      ctx.findings.push(mk('textWrapFill', 'Polish', 'auto-measured', cssPath(block),
+        'Text breaks early on ' + early.length + ' of ' + (total - 1) + ' wrapped line' + (total > 2 ? 's' : '') + ': "' + worst.at + '" leaves ' +
+          Math.round(worst.gap) + 'px free at the line end, and the next word "' + worst.word + '" needs ' + Math.round(worst.need) + 'px' +
+          (causes.length ? '; cause: ' + causes.join(', ') : '; cause not identified') + '.',
+        { kind: 'earlyBreak', lines: total, earlyLines: early.length, gapPx: Math.round(worst.gap), nextWord: worst.word,
+          needPx: Math.round(worst.need), causes: causes },
+        { needPx: 'next word + max(' + WRAP.minGapPx + 'px, ' + WRAP.spaceEm + 'em)' }, rectOf(block),
+        fix.join('; ').replace(/^./, function (c) { return c.toUpperCase(); }) + '. Text should fill the width it is given and wrap at the edge.'));
+    }
+    if (mid.length) {
+      ctx.findings.push(mk('textWrapFill', 'Polish', 'auto-measured', cssPath(block),
+        'Korean text breaks inside a word on ' + mid.length + ' line' + (mid.length > 1 ? 's' : '') + ' ("' + mid[0] +
+          '"); word-break is ' + cs.wordBreak + ', so lines split between syllables instead of between words.',
+        { kind: 'midWordBreak', lines: total, midWordLines: mid.length, at: mid[0], wordBreak: cs.wordBreak, overflowWrap: cs.overflowWrap },
+        { wordFitsLine: true }, rectOf(block),
+        'Set word-break: keep-all with overflow-wrap: break-word on the text (once on body covers the page): lines break between words, and a word longer than the line still wraps.'));
+    }
+    if (punct.length) {
+      ctx.findings.push(mk('textWrapFill', 'Polish', 'auto-measured', cssPath(block),
+        'A line starts with a punctuation mark split from the word before it on ' + punct.length + ' line' + (punct.length > 1 ? 's' : '') +
+          ' ("' + punct[0] + '").',
+        { kind: 'punctuationStartsLine', lines: total, punctuationLines: punct.length, at: punct[0] }, {}, rectOf(block),
+        'Rephrase so the mark is not a break point (a comma and space instead of a middle dot: 보고, 변경), or remove what adds the break opportunity before it (<wbr>, U+200B, a nowrap span).'));
+    }
+  }
+
+  function wrapCandidate(el) {
+    var cs = getComputedStyle(el);
+    if (!WRAP_BLOCK.test(cs.display) || !isVisible(el) || isExempt(el) || el.closest(WRAP_SKIP) || craftExempt(el, 'wrap')) return false;
+    var link = el.closest('a[class]');
+    if (link && /(^|[\s_-])(btn|button)([\s_-]|$)/i.test(link.className || '')) return false;
+    if (cs.columnCount !== 'auto' || cs.columnWidth !== 'auto') return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    if (r.right <= 0 || r.bottom + root.scrollY <= 0 || r.left >= Math.max(document.documentElement.scrollWidth, root.innerWidth)) return false;
+    var lh = parseFloat(cs.lineHeight);
+    if (!isFinite(lh)) lh = (parseFloat(cs.fontSize) || 16) * 1.2;
+    return r.height - regionPx(cs, 'paddingTop') - regionPx(cs, 'paddingBottom') - regionPx(cs, 'borderTopWidth') - regionPx(cs, 'borderBottomWidth') >= lh * 1.5;
+  }
+
+  function wrapContentBox(el) {
+    var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    var left = r.left + regionPx(cs, 'borderLeftWidth') + regionPx(cs, 'paddingLeft');
+    var right = r.right - regionPx(cs, 'borderRightWidth') - regionPx(cs, 'paddingRight');
+    return { left: left, right: right, width: right - left };
+  }
+
+  function wrapFloats(ctx) {
+    return ctx.elements.filter(function (el) { return getComputedStyle(el).float !== 'none' && isVisible(el); }).map(function (el) {
+      var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return { top: r.top - regionPx(cs, 'marginTop'), bottom: r.bottom + regionPx(cs, 'marginBottom'),
+        left: r.left - regionPx(cs, 'marginLeft'), right: r.right + regionPx(cs, 'marginRight') };
+    });
+  }
+
+  function wrapCharEnd(s, i) {
+    var c = s.charCodeAt(i);
+    return c >= 0xd800 && c <= 0xdbff && i + 1 < s.length ? i + 2 : i + 1;
+  }
+  function wrapCharRect(node, i, range) {
+    var s = node.nodeValue, c = s.charCodeAt(i);
+    if (c >= 0xdc00 && c <= 0xdfff && i > 0) i--;
+    range.setStart(node, i);
+    range.setEnd(node, wrapCharEnd(s, i));
+    var rs = range.getClientRects();
+    for (var k = 0; k < rs.length; k++) if (rs[k].height > 0) return rs[k];
+    return null;
+  }
+  function wrapTopAt(node, i, range) {
+    for (var len = node.nodeValue.length; i < len; i++) {
+      var r = wrapCharRect(node, i, range);
+      if (r) return r.top;
+    }
+    return Infinity;
+  }
+
+  // One binary search per soft wrap: rect reads grow with lines × log(length), not with characters.
+  function wrapTextSegs(node, range) {
+    var s = node.nodeValue, len = s.length, tops = [], rects = [];
+    range.selectNodeContents(node);
+    Array.prototype.forEach.call(range.getClientRects(), function (r) {
+      if (r.height < 1) return;
+      rects.push(r);
+      if (!tops.some(function (t) { return Math.abs(t - r.top) < r.height / 2; })) tops.push(r.top);
+    });
+    tops.sort(function (a, b) { return a - b; });
+    var cuts = [0], segs = [];
+    for (var j = 1; j < tops.length; j++) {
+      var threshold = (tops[j - 1] + tops[j]) / 2, lo = cuts[j - 1], hi = len;
+      while (lo < hi) {
+        var m = (lo + hi) >> 1;
+        if (wrapTopAt(node, m, range) >= threshold) hi = m; else lo = m + 1;
+      }
+      cuts.push(lo);
+    }
+    for (j = 0; j < cuts.length && tops.length; j++) {
+      var start = cuts[j], end = j + 1 < cuts.length ? cuts[j + 1] : len, fv = -1, lv = -1;
+      if (end <= start) continue;
+      for (var i = start; i < end; i++) if (WRAP_INK.test(s[i])) { if (fv < 0) fv = i; lv = i; }
+      var fr = fv < 0 ? null : wrapCharRect(node, fv, range), lr = fv < 0 ? null : wrapCharRect(node, lv, range);
+      if (!fr || !lr) { segs.push({ t: 'space', node: node, start: start, end: end }); continue; }
+      var seg = { t: 'text', node: node, start: start, end: end, top: fr.top, bottom: fr.bottom,
+        left: Math.min(fr.left, lr.left), right: Math.max(fr.right, lr.right) };
+      rects.forEach(function (r) {
+        if (r.width > 0 && Math.abs(r.top - tops[j]) < r.height / 2) { seg.left = Math.min(seg.left, r.left); seg.right = Math.max(seg.right, r.right); }
+      });
+      segs.push(seg);
+    }
+    return segs;
+  }
+
+  function wrapLines(block, range) {
+    var runs = [], run = null, line = null, pend = { br: 0, wbr: false };
+    function charsOf(seg) {
+      var s = seg.node.nodeValue, pre = /^(pre|pre-wrap|pre-line|break-spaces)$/.test(getComputedStyle(seg.node.parentElement).whiteSpace);
+      for (var i = seg.start; i < seg.end; i++) line.chars.push({ ch: s[i], node: seg.node, i: i, pre: pre });
+    }
+    function place(seg) {
+      if (seg.t === 'space') { if (line) charsOf(seg); return; }
+      if (!line || (seg.top + seg.bottom) / 2 > line.bottom) {
+        if (!run) { run = []; runs.push(run); }
+        line = { top: seg.top, bottom: seg.bottom, left: seg.left, right: seg.right, chars: [], br: pend.br, wbr: pend.wbr };
+        run.push(line);
+      } else {
+        line.top = Math.min(line.top, seg.top);
+        line.bottom = Math.max(line.bottom, seg.bottom);
+        line.left = Math.min(line.left, seg.left);
+        line.right = Math.max(line.right, seg.right);
+      }
+      pend = { br: 0, wbr: false };
+      if (seg.t === 'atomic') line.chars.push({ atomic: seg.el }); else charsOf(seg);
+    }
+    (function walk(node) {
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) { wrapTextSegs(c, range).forEach(place); continue; }
+        if (c.nodeType !== 1) continue;
+        var cs = getComputedStyle(c);
+        if (c.localName === 'br' && cs.display !== 'none') { pend.br++; continue; }
+        if (c.localName === 'wbr') { pend.wbr = true; continue; }
+        if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed' || cs.float !== 'none') continue;
+        var atomic = WRAP_ATOMIC.test(c.localName);
+        if (!atomic && (cs.display === 'inline' || cs.display === 'contents' || cs.display.indexOf('ruby') === 0)) { walk(c); continue; }
+        if (!atomic && cs.display.indexOf('inline') !== 0) { run = null; line = null; pend = { br: 0, wbr: false }; continue; }
+        var r = c.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          place({ t: 'atomic', el: c, top: r.top, bottom: r.bottom, left: r.left - regionPx(cs, 'marginLeft'), right: r.right + regionPx(cs, 'marginRight') });
+        }
+      }
+    })(block);
+    return runs;
+  }
+
+  function wrapEdgeInk(chars, fromEnd) {
+    for (var n = 0; n < chars.length; n++) {
+      var i = fromEnd ? chars.length - 1 - n : n;
+      if (chars[i].atomic || WRAP_INK.test(chars[i].ch)) return i;
+    }
+    return -1;
+  }
+  function wrapText(chars) {
+    return chars.map(function (c) { return c.atomic ? '' : c.ch; }).join('').replace(/\s+/g, ' ').trim();
+  }
+  function wrapNewlineBetween(a, b) {
+    var p = wrapEdgeInk(a.chars, true), f = wrapEdgeInk(b.chars, false);
+    return a.chars.slice(p + 1).concat(b.chars.slice(0, Math.max(f, 0))).some(function (c) { return c.pre && c.ch === '\n'; });
+  }
+
+  function wrapEarly(block, cs, box, a, b, range, floats) {
+    if (!a.chars.some(function (c) { return !c.atomic && WRAP_WORD.test(c.ch); })) return null;
+    if (floats.some(function (f) { return f.top < a.bottom - 1 && f.bottom > a.top + 1 && f.left < box.right - 1 && f.right > box.left + 1; })) return null;
+    var align = cs.textAlign, rtl = cs.direction === 'rtl', gap;
+    if (/center/.test(align)) gap = box.width - (a.right - a.left);
+    else if (/right/.test(align) || (!/left/.test(align) && (align === 'end') !== rtl)) gap = a.left - box.left;
+    else gap = box.right - a.right;
+    var unit = wrapUnit(b, block, range);
+    if (!unit) return null;
+    var need = unit.width + Math.max(WRAP.minGapPx, (parseFloat(cs.fontSize) || 16) * WRAP.spaceEm);
+    if (gap < need) return null;
+    var causes = [], tw = ((cs.textWrapStyle || '') + ' ' + (cs.textWrap || '')).match(/balance|pretty/);
+    if (b.br === 1) causes.push('<br>');
+    if (tw) causes.push('text-wrap: ' + tw[0]);
+    if (unit.glue) causes.push('nbsp');
+    if (unit.nowrap) causes.push('white-space: nowrap');
+    if (unit.inlineBlock) causes.push('inline-block');
+    var tail = wrapText(a.chars);
+    return { gap: gap, need: need, word: unit.text, causes: causes, at: (tail.length > 16 ? '…' + tail.slice(-16) : tail) + ' | ' + unit.text };
+  }
+
+  function wrapUnit(line, block, range) {
+    var chars = line.chars, f = wrapEdgeInk(chars, false);
+    if (f < 0) return null;
+    if (chars[f].atomic) return wrapInlineBlockWord(chars[f].atomic, range);
+    var e = f, glue = false;
+    for (; e < chars.length && !chars[e].atomic && !WRAP_BREAK.test(chars[e].ch); e++) {
+      if (WRAP_GLUE.test(chars[e].ch)) { glue = chars.slice(e + 1).some(function (c) { return c.atomic || WRAP_INK.test(c.ch); }); break; }
+    }
+    var last = e - 1;
+    while (last > f && !WRAP_INK.test(chars[last].ch)) last--;
+    range.setStart(chars[f].node, chars[f].i);
+    range.setEnd(chars[last].node, wrapCharEnd(chars[last].node.nodeValue, chars[last].i));
+    var left = Infinity, right = -Infinity;
+    Array.prototype.forEach.call(range.getClientRects(), function (r) {
+      if (r.width <= 0 || Math.min(r.bottom, line.bottom) - Math.max(r.top, line.top) <= r.height / 2) return;
+      left = Math.min(left, r.left);
+      right = Math.max(right, r.right);
+    });
+    if (!(right > left)) return null;
+    var nowrap = false;
+    for (var p = chars[f].node.parentElement; p && p !== block && !nowrap; p = p.parentElement) {
+      var pcs = getComputedStyle(p);
+      nowrap = pcs.textWrapMode === 'nowrap' || /^(nowrap|pre)$/.test(pcs.whiteSpace);
+    }
+    return { width: right - left, text: wrapText(chars.slice(f, last + 1)).slice(0, 24), glue: glue, nowrap: nowrap };
+  }
+
+  function wrapInlineBlockWord(el, range) {
+    if (WRAP_ATOMIC.test(el.localName)) return null;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), node, start = -1;
+    for (node = walker.nextNode(); node && (start = node.nodeValue.search(WRAP_INK)) < 0; node = walker.nextNode());
+    if (!node) return null;
+    var s = node.nodeValue, end = start;
+    while (end < s.length && !WRAP_BREAK.test(s[end]) && !WRAP_GLUE.test(s[end])) end++;
+    if (!WRAP_INK.test((el.textContent || '').replace(s.slice(start, end), ''))) return null;
+    var wr = wrapCharRect(node, end - 1, range);
+    if (!wr) return null;
+    var width = wr.right - el.getBoundingClientRect().left + regionPx(getComputedStyle(el), 'marginLeft');
+    return { width: width, text: s.slice(start, end).slice(0, 24), inlineBlock: true };
+  }
+
+  function wrapBoundary(run, k, box, range) {
+    var a = run[k], b = run[k + 1], ac = a.chars, bc = b.chars;
+    if (b.br) return null;
+    var p = wrapEdgeInk(ac, true), f = wrapEdgeInk(bc, false);
+    if (p < 0 || f < 0 || ac[p].atomic || bc[f].atomic) return null;
+    var between = ac.slice(p + 1).concat(bc.slice(0, f));
+    if (between.some(function (c) { return c.atomic || WRAP_SPACE.test(c.ch); })) return null;
+    var x = ac[p].ch, y = bc[f].ch, punct = WRAP_CLOSE.test(y);
+    if (!punct && (b.wbr || between.some(function (c) { return WRAP_BREAK.test(c.ch) || c.ch === '\u00ad'; }))) return null;
+    if (!punct && (!WRAP_WORD.test(x) || !WRAP_WORD.test(y) || !(WRAP_HANGUL.test(x) || WRAP_HANGUL.test(y)))) return null;
+    var q = p, e = f;
+    while (q > 0 && !ac[q - 1].atomic && !WRAP_BREAK.test(ac[q - 1].ch)) q--;
+    if (wrapEdgeInk(ac.slice(0, q), false) < 0) return null;
+    while (e + 1 < bc.length && !bc[e + 1].atomic && !WRAP_BREAK.test(bc[e + 1].ch)) e++;
+    if (e + 1 >= bc.length && k + 2 < run.length && !run[k + 2].br) return null;
+    while (q < p && !WRAP_INK.test(ac[q].ch)) q++;
+    while (e > f && !WRAP_INK.test(bc[e].ch)) e--;
+    var qa = wrapCharRect(ac[q].node, ac[q].i, range), pa = wrapCharRect(ac[p].node, ac[p].i, range);
+    var fb = wrapCharRect(bc[f].node, bc[f].i, range), eb = wrapCharRect(bc[e].node, bc[e].i, range);
+    if (!qa || !pa || !fb || !eb) return null;
+    var width = Math.max(pa.right, qa.right) - Math.min(pa.left, qa.left) + Math.max(eb.right, fb.right) - Math.min(eb.left, fb.left);
+    return width > box.width - 0.5 ? null : { punct: punct, at: wrapText(ac).slice(-12) + '|' + wrapText(bc).slice(0, 12) };
+  }
+
+  function wrapNarrowHost(block) {
+    for (var cur = block, depth = 0; depth < WRAP.hostDepth && cur !== document.body; depth++, cur = cur.parentElement) {
+      var parent = cur.parentElement, cs = getComputedStyle(cur);
+      if (!parent || !WRAP_FLOW.test(cs.display) || !WRAP_FLOW.test(getComputedStyle(parent).display)) return null;
+      if (cs.float !== 'none' || cs.position === 'absolute' || cs.position === 'fixed') return null;
+      var pw = wrapContentBox(parent).width, w = cur.getBoundingClientRect().width;
+      if (pw <= 0) return null;
+      if (w >= pw * WRAP.narrowRatio) continue;
+      var mw = cs.maxWidth, v = /%$/.test(mw) ? parseFloat(mw) / 100 * pw : parseFloat(mw);
+      if (mw === 'none' || (isFinite(v) && v > w + 1) || craftExempt(cur, 'wrap') || (cur !== block && !wrapTextColumn(cur))) return null;
+      var sibling = wrapFillingSibling(parent, cur, pw);
+      return sibling ? { host: cur, width: w, parentWidth: pw, limit: 'max-width: ' + mw, sibling: sibling } : null;
+    }
+    return null;
+  }
+
+  function wrapTextColumn(el) {
+    var all = el.getElementsByTagName('*');
+    if (all.length > WRAP.columnMaxNodes) return false;
+    for (var i = 0; i < all.length; i++) {
+      if (WRAP_COLUMN_BREAKERS.test(all[i].localName) || /flex|grid/.test(getComputedStyle(all[i]).display)) return false;
+    }
+    return true;
+  }
+
+  function wrapFillingSibling(parent, cur, pw) {
+    for (var c = parent.firstElementChild; c; c = c.nextElementSibling) {
+      if (c === cur || !isVisible(c) || isExempt(c) || /^(hr|br|script|style|template)$/.test(c.localName)) continue;
+      var cs = getComputedStyle(c), r = c.getBoundingClientRect();
+      if (cs.position === 'absolute' || cs.position === 'fixed' || cs.float !== 'none' || /^(inline|contents)$/.test(cs.display)) continue;
+      if (r.height < 1 || r.width < pw * WRAP.fillRatio || !WRAP_INK.test(c.textContent || '')) continue;
+      if (WRAP_TEXT_SIBLING.test(c.localName) || (c.localName === 'div' && hasOwnText(c) && !c.firstElementChild)) return c;
+    }
+    return null;
   }
 
   // ------------------------------ helpers ------------------------------

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>줄 바꿈 품질</title>
+<style>
+  body { margin: 0; font: 16px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #111; background: #fff; }
+  main { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; padding: 24px 32px; }
+  h1 { font-size: 24px; margin: 0; }
+  p, h2, h3, blockquote, address { margin: 0; }
+  .ko { word-break: keep-all; overflow-wrap: break-word; }
+  section { width: 1000px; }
+  section > * + * { margin-top: 12px; }
+  .float-box { float: left; width: 200px; height: 80px; margin: 0 16px 8px 0; background: #ddd; }
+  .hide { display: none; }
+  .rtl { font-family: Arial, "Noto Sans Hebrew", "Noto Naskh Arabic", sans-serif; }
+  .site { padding: 8px 12px; background: #f4f4f4; }
+  .chip { display: inline-block; padding: 0 6px; border: 1px solid #999; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>줄 바꿈 품질</h1>
+
+  <div style="width:560px"><h1 id="bad-br" class="ko" style="font-size:28px;line-height:1.3">새 기능 소개<br>이제 더 빠르고 간편하게 문서를 정리</h1></div>
+
+  <div style="width:560px"><h2 id="bad-title-hidden-br" class="ko" style="font-size:24px;line-height:1.3">짧은 제목<br><br class="hide">이어지는 제목 문구</h2></div>
+
+  <div style="width:640px"><h2 id="bad-balance" class="ko" style="font-size:28px;line-height:1.3;text-wrap:balance">팀 전체가 같은 화면에서 계획을 세우고 진행 상황을 한눈에 확인하는 방법</h2></div>
+
+  <div style="width:420px"><p id="bad-nbsp" class="ko">결제 금액은 아래와 같이 합계&nbsp;금액&nbsp;십이만&nbsp;삼천&nbsp;원&nbsp;부가세&nbsp;포함 으로 청구됩니다.</p></div>
+
+  <div style="width:420px"><p id="bad-nowrap" class="ko">결제 금액은 아래와 같이 <span style="white-space:nowrap">합계 금액 십이만 삼천 원 부가세 포함</span> 으로 청구됩니다.</p></div>
+
+  <div style="width:420px"><p id="bad-inline-block" class="ko">결제 금액은 아래와 같이 <span class="chip">합계 금액 십이만 삼천 원 부가세 포함</span> 으로 청구됩니다.</p></div>
+
+  <div style="width:300px"><p id="bad-midword">데이터베이스 마이그레이션 작업이 완료되면 관리자에게 알림이 전송되고 사용자 대시보드에서 진행 상황과 오류 보고서를 확인할 수 있습니다.</p></div>
+
+  <div style="width:88px"><p id="bad-punct" class="ko">가나다 보고<wbr>·변경 절차</p></div>
+
+  <section>
+    <h2>제목은 부모 폭을 채움</h2>
+    <p id="bad-measure-p" class="ko" style="max-width:32em">본문 문단에만 폭 제한을 걸면 제목과 표는 부모 폭을 다 쓰는데 이 문단만 좁은 칸에 갇혀 일찍 줄을 바꿉니다. 같은 칸의 다른 블록과 오른쪽 끝이 맞지 않아 화면이 들쭉날쭉해 보이고, 남는 폭은 빈 공간으로 버려집니다.</p>
+  </section>
+
+  <section>
+    <h3>묶음 전체에 폭 제한</h3>
+    <div id="bad-measure-div" style="max-width:520px">
+      <p class="ko">글 묶음을 감싼 상자에 폭 제한을 걸어도 결과는 같습니다. 바로 위 제목은 부모 폭을 채우는데 글만 좁은 칸에서 줄을 바꿉니다.</p>
+      <p class="ko">두 번째 문단도 같은 좁은 칸 안에서 일찍 줄을 바꾸며, 오른쪽에 넓은 빈 공간이 남습니다.</p>
+    </div>
+  </section>
+
+  <div style="width:560px"><p id="ok-keepall" class="ko">어절 단위로 줄을 바꾸는 한글 문단은 주어진 폭을 끝까지 채운 뒤 다음 줄로 넘어갑니다. 줄 끝에 남는 폭은 다음 어절이 들어가지 못할 만큼만 남고, 단어 가운데에서 끊기는 일도 없습니다.</p></div>
+
+  <div style="width:240px"><p id="ok-longword" class="ko">짧은 어절 다음에 아주긴복합명사로이루어진한덩어리의어절이줄폭보다길게이어짐 그리고 다시 짧은 어절.</p></div>
+
+  <div style="width:480px"><p id="ok-english">An English paragraph wraps at spaces and fills each line up to the edge of its box before the next word moves down to the following line, so no line ends early.</p></div>
+
+  <div style="width:300px"><p id="ok-inline-edges" class="ko">이번 회의에서는 <b>요약·초안</b>, <code>config.json</code> 설정과 <a href="#a">변경&nbsp;이력</a>을 차례로 보고 <em>검토</em>했습니다. 다음 주에는 <strong>배포 일정</strong>과 남은 작업을 정리합니다.</p></div>
+
+  <div style="width:560px"><p id="ok-lines" class="ko">서울특별시 중구 세종대로 110<br>대표 전화 02-120<br>평일 9시부터 18시까지</p></div>
+
+  <div style="width:560px"><address id="ok-address" class="ko">주식회사 예시<br>서울특별시 강남구 테헤란로 1</address></div>
+
+  <div style="width:560px"><p id="ok-exempt" class="ko" data-ui-audit-wrap-exempt="시의 행갈이">바람이 분다<br>살아야겠다</p></div>
+
+  <div style="width:560px"><pre id="ok-pre">첫 줄
+둘째 줄</pre></div>
+
+  <button id="ok-button" type="button" style="width:120px">아주 긴 단추 이름이 두 줄로 넘어감</button>
+
+  <div style="width:560px"><div class="float-box" aria-hidden="true"></div><p id="ok-float" class="ko">왼쪽에 띄운 상자 옆을 흐르는 문단은 상자 옆에서 좁은 줄로 바뀌고, 상자 아래로 내려가면 다시 넓은 줄을 채웁니다. 상자 옆 줄은 남은 폭이 커 보여도 일찍 끊긴 것이 아닙니다. 상자를 지난 뒤에도 문단은 계속 폭을 채웁니다.</p></div>
+
+  <div style="width:560px"><p id="ok-center" class="ko" style="text-align:center">가운데 정렬한 문단도 줄마다 폭을 채운 뒤에 넘어가면 일찍 끊긴 줄이 아닙니다. 마지막 줄만 짧게 남습니다.</p></div>
+
+  <section>
+    <header class="site">사이트 이름과 전체 폭 머리글</header>
+    <div class="ok-column-wrap" style="max-width:560px;margin:0 auto">
+      <h3>칸 전체를 좁힌 글</h3>
+      <p id="ok-column" class="ko">제목과 문단을 함께 감싼 칸 전체에 폭을 정하면 모든 블록이 같은 오른쪽 끝을 공유하므로 이 경우는 좁힌 글 폭으로 보지 않습니다. 형제가 모두 같은 폭을 씁니다.</p>
+    </div>
+  </section>
+
+  <section>
+    <h3>들여 쓴 인용</h3>
+    <blockquote id="ok-indent" class="ko" style="margin-left:200px">왼쪽 여백으로 들여 쓴 인용문은 폭 제한이 아니라 여백 때문에 좁아진 것이므로 좁힌 글 폭으로 보지 않습니다. 오른쪽 끝은 부모 상자와 같습니다.</blockquote>
+  </section>
+  <div style="width:560px"><p id="ok-sign">Thanks for reading,<br>Kim</p></div>
+
+  <table><tr><td id="ok-cell" style="width:200px">Seoul office<br>Korea</td><td>Main branch</td></tr></table>
+
+  <div style="width:420px"><p id="ok-hidden-br" class="ko">안내 문구의 첫 부분<br class="hide"> 다음에 이어지는 문장이 상자 폭을 채운 뒤에 자연스럽게 줄을 바꿉니다.</p></div>
+
+  <table style="table-layout:fixed;width:7ch;border-collapse:collapse"><tr><td id="ok-filename" style="padding:0;overflow-wrap:anywhere;font-family:monospace">aaaaaaa.bbbbbbb</td></tr></table>
+
+  <div style="width:420px"><p id="ok-rtl" class="rtl" dir="rtl" lang="ar">يملأ النص العربي عرض الصندوق من اليمين إلى اليسار ثم ينتقل إلى السطر التالي عندما لا تتسع الكلمة التالية في نهاية السطر الحالي.</p></div>
+
+  <div style="width:420px"><p id="ok-rtl-auto" class="rtl" dir="auto" lang="he">הטקסט העברי ממלא את רוחב התיבה מימין לשמאל ועובר לשורה הבאה רק כאשר המילה הבאה אינה נכנסת בסוף השורה הנוכחית.</p></div>
+
+  <div style="width:420px"><p id="ok-rtl-center" class="rtl" dir="rtl" lang="ar" style="text-align:center">يملأ النص العربي الموسط عرض الصندوق ثم ينتقل إلى السطر التالي عندما لا تتسع الكلمة التالية في نهاية السطر الحالي.</p></div>
+
+  <div style="width:318px"><p id="ok-ltr-hebrew" class="rtl">Each line of this English paragraph ends in a Hebrew phrase שלום עולם יפה and then goes on with more English words שלום עולם יפה until the box edge שלום עולם יפה is reached again.</p></div>
+</main>
+</body>
+</html>

@@ -677,6 +677,26 @@
       ]
     },
     {
+      "file": "text-wrap.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustAdvise": [
+        { "rule": "textWrapFill", "matches": "\"#bad-br\"", "severity": "Polish", "confidence": "auto-measured", "review": "optional", "note": "h1 line forced by <br> while the next word fits" },
+        { "rule": "textWrapFill", "matches": "\"#bad-title-hidden-br\"", "review": "optional", "note": "a display:none <br> beside a visible one is not a blank line" },
+        { "rule": "textWrapFill", "matches": "cause: text-wrap: balance", "review": "optional", "note": "balanced heading leaves room for the next word" },
+        { "rule": "textWrapFill", "matches": "cause: nbsp", "review": "optional", "note": "nbsp-glued run pushed to the next line" },
+        { "rule": "textWrapFill", "matches": "cause: white-space: nowrap", "review": "optional", "note": "nowrap span pushed to the next line" },
+        { "rule": "textWrapFill", "matches": "cause: inline-block", "review": "optional", "note": "multi-word inline-block pushed to the next line" },
+        { "rule": "textWrapFill", "matches": "midWordBreak", "review": "optional", "note": "Korean paragraph with word-break: normal splits a word" },
+        { "rule": "textWrapFill", "matches": "punctuationStartsLine", "review": "optional", "note": "<wbr> before a middle dot starts a line with the mark" },
+        { "rule": "textWrapFill", "matches": "#bad-measure-p", "review": "optional", "note": "paragraph max-width while the heading fills the parent" },
+        { "rule": "textWrapFill", "matches": "#bad-measure-div", "review": "optional", "note": "text wrapper max-width while the heading fills the parent" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "textWrapFill", "matches": "ok-", "note": "keep-all paragraph, over-long word, English, br line list, address, exempt poem, pre, button, float, centred text, inline element edges, whole narrowed column under a site header, margin indent, two-line <br> signature and cell, hidden <br>, overflow-split filename, RTL and bidi lines" }
+      ]
+    },
+    {
       "file": "region-layout.html",
       "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
       "theme": "light",
