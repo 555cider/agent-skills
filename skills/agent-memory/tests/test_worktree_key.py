@@ -250,9 +250,21 @@ def test_repository_lookup_asks_git_for_what_it_does_not_read(tmp_path, monkeypa
     _git(root, "config", "include.path", "origin.inc")
     assert util.root_identity(root) == "origin:https://example.invalid/inc"
 
+    sub = root / "pkg"
+    sub.mkdir()
     monkeypatch.setenv("GIT_DIR", str(root / ".git"))
+    # With GIT_DIR and no work tree, git takes the current directory as the top.
+    answer = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=sub,
+        check=True,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    ).stdout.strip()
+    assert Path(answer).resolve() == sub.resolve()
     calls = []
     real_run = util.subprocess.run
     monkeypatch.setattr(util.subprocess, "run", lambda *a, **k: calls.append(a) or real_run(*a, **k))
-    util.git_root(root)
+    assert util.git_root(sub) == Path(answer).resolve()
     assert calls

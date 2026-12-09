@@ -89,7 +89,8 @@ A relative `--path` is read from the current directory, and a directory path
 selects every plan scoped inside it. An explicit query/path does not mix in an
 unrelated dirty worktree unless you add `--worktree`. Use `--plan <id>` when the user names a plan directly.
 `other_worktrees` lists the other worktrees touching the routed paths, as in
-`overlap`; act on it the same way.
+`overlap`; act on it the same way. An `other_worktrees_incomplete` warning
+names a worktree that was not compared, so an empty list is not a clean result.
 
 The decision pack separates:
 

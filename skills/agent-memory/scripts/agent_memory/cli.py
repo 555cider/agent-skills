@@ -33,8 +33,7 @@ from .instructions import loaded_rules, native_memory_dirs
 # shell command pays this module's import time.
 from .models import Candidate
 from .providers import NullProvider, ProviderError, UnavailableProvider, provider_from_env
-from .redaction import redact_text
-from .retrieval import Retriever
+from .retrieval import Retriever, record_session_exposures
 from .service import MemoryService
 from .util import (
     MemoryError,
@@ -137,8 +136,7 @@ def _open(
         try:
             selected = provider_from_env()
         except ProviderError as exc:
-            safe_error = redact_text(f"{type(exc).__name__}: {exc}"[:2000]).value[:1000]
-            db.set_meta("last_provider_error", safe_error)
+            safe_error = db.note_error("last_provider_error", exc)
             selected = UnavailableProvider(
                 os.environ.get("AGENT_MEMORY_PROVIDER", "unavailable"), safe_error
             )
@@ -329,11 +327,26 @@ def command_adopt(args: argparse.Namespace) -> int:
     built = build_payload(selected, include_episodic=args.include_episodic)
     db, service = _open(args, provider=args.llm)
     try:
+        refinement: dict[str, Any] | None = None
         if args.llm:
-            built["payload"]["memories"] = refine_with_provider(
-                service.provider, built["payload"]["memories"]
-            )
-            built["groups"] = group_counts(built["payload"]["memories"])
+            refinement = {"provider": service.provider.name, "refined": False}
+            if isinstance(service.provider, NullProvider):
+                refinement["reason"] = "no provider configured (AGENT_MEMORY_PROVIDER is off)"
+            else:
+                outcome: dict[str, Any] = {}
+                built["payload"]["memories"] = refine_with_provider(
+                    service.provider, built["payload"]["memories"], outcome=outcome
+                )
+                built["groups"] = group_counts(built["payload"]["memories"])
+                refinement.update(
+                    refined=not outcome["failed_batches"],
+                    batches=outcome["batches"],
+                    failed_batches=outcome["failed_batches"],
+                )
+                if outcome["error"]:
+                    refinement["reason"] = outcome["error"]
+            if not refinement["refined"]:
+                print(f"WARN=--llm did not refine: {refinement['reason']}", file=sys.stderr)
         report = service.import_records(
             built["payload"], project=None, trust=False, scope="all", dry_run=args.dry_run
         )
@@ -343,8 +356,15 @@ def command_adopt(args: argparse.Namespace) -> int:
         report["skipped"] = built["skipped"] + report["skipped"]
         report["read"] = built["read"]
         report["groups"] = built["groups"]
+        if refinement is not None:
+            report["llm"] = refinement
         produced = set(report.pop("memory_ids", []))
-        if args.replace:
+        if args.replace and refinement is not None and not refinement["refined"]:
+            # Parser wording differs from the model's, so every record an earlier
+            # refined run stored would look unproduced and be retracted.
+            report["retracted"] = []
+            report["replace_skipped"] = "--llm did not refine every record"
+        elif args.replace:
             # A file whose checkout could not be resolved produced nothing this
             # time, which says nothing about the records it gave earlier.
             unresolved = {
@@ -608,6 +628,21 @@ def _spawn_detached(args: argparse.Namespace, argv: list[str], stdin: bytes | No
 
 
 DEFERRED_CAPTURE_ENV = "AGENT_MEMORY_DEFERRED_CAPTURE"
+# What recall showed but a busy store kept it from logging, carried in the
+# deferred capture's payload so one background process records both.
+HANDED_EXPOSURES_KEY = "_agent_memory_unrecorded_exposures"
+
+
+def _record_handed_exposures(db: Database, handed: Any) -> None:
+    if not isinstance(handed, dict) or not handed.get("ids"):
+        return
+    try:
+        with db.transaction(immediate=True):
+            record_session_exposures(
+                db, str(handed["session_id"]), [str(item) for item in handed["ids"]], str(handed["at"])
+            )
+    except (sqlite3.Error, KeyError):
+        pass
 
 
 def _defer_capture(args: argparse.Namespace, data: dict[str, Any], kind: str) -> None:
@@ -627,6 +662,8 @@ def _defer_capture(args: argparse.Namespace, data: dict[str, Any], kind: str) ->
         deferred = argparse.Namespace(**{**vars(args), "event": kind})
         db, service = _open(deferred)
         try:
+            data = dict(data)
+            _record_handed_exposures(db, data.pop(HANDED_EXPOSURES_KEY, None))
             cwd = resolve_cwd(str(data.get("cwd") or args.cwd or os.getcwd()))
             service.capture_event(harness=args.harness, kind=kind, data=data, cwd=cwd)
         finally:
@@ -719,6 +756,17 @@ class _HookAnswer:
         self._lock = threading.Lock()
         self._done = False
         self._timer: threading.Timer | None = None
+        self._fallback: Any = None
+
+    def on_give_up(self, fallback: Any) -> None:
+        """Run `fallback` before exiting at the budget, unless taken back first."""
+        with self._lock:
+            self._fallback = fallback
+
+    def take_fallback(self) -> Any:
+        with self._lock:
+            fallback, self._fallback = self._fallback, None
+            return fallback
 
     def arm(self, started: float, budget: float) -> None:
         remaining = started + budget - time.time()
@@ -744,6 +792,8 @@ class _HookAnswer:
             try:
                 sys.stdout.write("{}\n")
                 sys.stdout.flush()
+                if self._fallback is not None:
+                    self._fallback()
             finally:
                 os._exit(0)
 
@@ -776,8 +826,10 @@ def command_hook(args: argparse.Namespace) -> int:
     # Hooks are a fail-open isolation boundary. Never block a host prompt.
     started, budget = _hook_clock()
     answer = _HookAnswer()
+    unrecorded: dict[str, Any] | None = None
     try:
         data = _read_hook_input(args)
+        handed = data.pop(HANDED_EXPOSURES_KEY, None)
         if args.harness == "auto":
             args.harness = detect_hook_harness(data)
         event_name = args.event or str(data.get("hook_event_name") or data.get("event") or "")
@@ -798,6 +850,8 @@ def command_hook(args: argparse.Namespace) -> int:
         identity, root = repo_identity(cwd)
         project = key_for(root, identity)
         try:
+            if deferred:
+                _record_handed_exposures(db, handed)
             try:
                 capture = service.capture_event(
                     harness=args.harness, kind=kind, data=data, cwd=cwd, project=project
@@ -812,7 +866,9 @@ def command_hook(args: argparse.Namespace) -> int:
                 # The store is known to be busy: recall's own bookkeeping write
                 # (it fails open) should not wait out the same lock a second time.
                 db.conn.execute("PRAGMA busy_timeout=0")
-                _defer_capture(args, data, kind)
+                # Handed over after recall, with what recall could not log; at the
+                # budget the event alone is handed over before the process exits.
+                answer.on_give_up(lambda: _defer_capture(args, data, kind))
                 session_id = service._session_id(data, args.harness, project)
                 capture = {
                     "captured": False,
@@ -840,6 +896,13 @@ def command_hook(args: argparse.Namespace) -> int:
                     suppress_maintenance=bool(capture.get("forgotten")),
                 )
                 context = packet["context"]
+                logged = packet.get("logged", True)
+                if not logged and capture.get("session_id"):
+                    unrecorded = {
+                        "session_id": capture["session_id"],
+                        "at": packet["freshness"]["generated_at"],
+                        "ids": [item["id"] for item in [*packet["items"], *packet["conflicts"]]],
+                    }
                 if context:
                     answer.write(
                         json.dumps(
@@ -849,7 +912,7 @@ def command_hook(args: argparse.Namespace) -> int:
                                     "additionalContext": context,
                                 },
                                 "context": context,
-                                "query_id": packet["query_id"],
+                                "query_id": packet["query_id"] if logged else None,
                                 "visibility": packet["visibility"],
                             },
                             ensure_ascii=False,
@@ -861,11 +924,48 @@ def command_hook(args: argparse.Namespace) -> int:
                 answer.write("{}")
         finally:
             db.close()
+            if answer.take_fallback() is not None:
+                _defer_capture(args, {**data, HANDED_EXPOSURES_KEY: unrecorded} if unrecorded else data, kind)
+                unrecorded = None
+        if unrecorded:
+            _defer_exposures(args, unrecorded)
         if capture.get("queued"):
             _launch_worker(args)
     except Exception:
         answer.write("{}")
     return 0
+
+
+def _defer_exposures(args: argparse.Namespace, unrecorded: dict[str, Any]) -> None:
+    """Record in the background what recall showed but could not log.
+
+    Without it the next prompts of the session are handed the same records again.
+    """
+    if os.environ.get("AGENT_MEMORY_SYNC_WORKER") in {"1", "true", "yes"}:
+        command_record_exposures(
+            argparse.Namespace(
+                memory_home=args.memory_home,
+                session_id=unrecorded["session_id"],
+                at=unrecorded["at"],
+                memory_id=unrecorded["ids"],
+            )
+        )
+        return
+    _spawn_detached(
+        args,
+        ["record-exposures", "--session-id", unrecorded["session_id"], "--at", unrecorded["at"],
+         *unrecorded["ids"]],
+    )
+
+
+def command_record_exposures(args: argparse.Namespace) -> int:
+    db = Database(memory_home(getattr(args, "memory_home", None)))
+    try:
+        with db.transaction(immediate=True):
+            record_session_exposures(db, args.session_id, args.memory_id, args.at)
+        return 0
+    finally:
+        db.close()
 
 
 def command_worker(args: argparse.Namespace) -> int:
@@ -1139,6 +1239,13 @@ def build_parser(*, hook_only: bool = False) -> argparse.ArgumentParser:
     doctor.set_defaults(func=command_doctor)
 
     _add_hook_parser(sub)
+
+    # Internal: the prompt hook hands it what a busy store kept recall from logging.
+    exposures = sub.add_parser("record-exposures")
+    exposures.add_argument("--session-id", required=True)
+    exposures.add_argument("--at", required=True)
+    exposures.add_argument("memory_id", nargs="+")
+    exposures.set_defaults(func=command_record_exposures)
 
     worker = sub.add_parser("worker", help="Process queued extraction and reconciliation jobs")
     worker.add_argument("--once", action="store_true", required=True)

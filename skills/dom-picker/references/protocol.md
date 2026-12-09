@@ -132,7 +132,8 @@ for an agent-selected target. Its provenance is `trusted-chat` with `trustedUser
 authority comes from the active chat request. Without the instruction option, `snapshot` emits
 evidence only. `--artifacts` can write a standalone compatibility bundle, but it does not enter a
 FIFO. The selector must match exactly one element, and session mode fails on a manifest/runtime
-mismatch.
+mismatch. `snapshot` reads evidence without selecting: the user's picks in the panel stay as they
+were.
 
 The driver injects each frame. The top frame owns the panel, but each child frame owns its canonical
 element and Widen/Narrow history. Trusted top-panel commands are routed to that exact frame, then the

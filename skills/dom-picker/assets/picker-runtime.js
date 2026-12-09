@@ -138,8 +138,14 @@
       .replace(/^(-?)([0-9])/, function (_, dash, digit) { return dash + "\\3" + digit + " "; });
   }
 
+  // CSSOM "serialize a string": control characters such as a newline in an aria-label are
+  // invalid raw inside a quoted selector string and need a hex escape.
   function attrEscape(value) {
-    return String(value).replace(/["\\]/g, "\\$&");
+    return String(value).replace(/[\0-\x1f\x7f"\\]/g, function (char) {
+      if (char === "\0") return "\ufffd";
+      if (char === "\"" || char === "\\") return "\\" + char;
+      return "\\" + char.charCodeAt(0).toString(16) + " ";
+    });
   }
 
   function uniqueSelector(selector, element) {
@@ -1104,6 +1110,10 @@
         return true;
       },
       findCandidates: findCandidates,
+      describe: function (element) {
+        if (!element || element.nodeType !== 1 || element === host || host.contains(element)) return null;
+        return makeEvidence(element, { exact: false });
+      },
       ack: function (requestId) {
         if (!state.pending.has(requestId)) return false;
         state.pending.set(requestId, "delivered");
@@ -1296,7 +1306,6 @@
           reacquisitionConfidence: "none"
         };
       },
-      pause: function (reason) { state.pausedReason = reason || "host"; disarm(); render(); },
       audit: function () {
         var controls = Array.from(root.querySelectorAll ? root.querySelectorAll("button,textarea") : []);
         var overlayLabels = Array.from(overlays.querySelectorAll(".dp-overlay:not(.dp-hidden)>span")).map(function (label) {

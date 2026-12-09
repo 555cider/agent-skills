@@ -10,12 +10,36 @@
   #complex-focus:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(0,90,255,.55)}
   #parent-focus-link:focus-visible{outline:none}
   #parent-focus:has(> #parent-focus-link:focus-visible){outline:3px solid #111;outline-offset:2px}
+  .oklch-panel{padding:8px;background:oklch(0.3 0.05 260)}
+  #oklch-bg-focus:focus-visible{outline:3px solid oklch(0.38 0.05 260);outline-offset:2px}
+  #alpha-focus:focus-visible{outline:3px solid rgba(0,0,0,.15);outline-offset:2px}
+  #bottom-focus{border:2px solid #e5e7eb}
+  #bottom-focus:focus-visible{outline:none;border-bottom-color:#1d4ed8}
+  #alpha-border-focus:focus-visible{outline:none;border-color:rgba(29,78,216,.2)}
+  /* Tailwind v3 focus:outline-none focus:ring-2 (and with focus:border-transparent) */
+  #tw-ring:focus{outline:2px solid transparent;outline-offset:2px;box-shadow:0 0 0 0 #fff,0 0 0 2px #2563eb,0 0 #0000}
+  #tw-ring-faint:focus{outline:2px solid transparent;outline-offset:2px;box-shadow:0 0 0 0 #fff,0 0 0 2px #eee,0 0 #0000}
+  /* shadcn/ui focus-visible:ring-2 ring-ring ring-offset-2: a white offset ring under the ring */
+  #shadcn-ring:focus-visible{outline:2px solid transparent;outline-offset:2px;box-shadow:0 0 0 2px #fff,0 0 0 4px #0f172a,0 0 #0000}
+  #shadcn-ring-faint:focus-visible{outline:2px solid transparent;outline-offset:2px;box-shadow:0 0 0 2px #fff,0 0 0 4px #e5e7eb,0 0 #0000}
+  #white-outer-ring:focus-visible{outline:2px solid transparent;box-shadow:0 0 0 2px #1d4ed8,0 0 0 4px #fff}
+  #tw-border:focus{outline:2px solid transparent;outline-offset:2px;border-color:transparent;box-shadow:0 0 0 0 #fff,0 0 0 3px #2563eb,0 0 #0000}
 </style></head><body>
   <button id="entry">Entry</button>
   <button id="bad-focus">Missing focus indicator</button>
   <button id="good-focus">Strong focus indicator</button>
   <button id="low-focus">Low contrast focus indicator</button>
   <button id="complex-focus">Complex focus indicator</button>
+  <div class="oklch-panel"><button id="oklch-bg-focus">Ring on an oklch panel</button></div>
+  <button id="alpha-focus">Translucent focus ring</button>
+  <button id="bottom-focus">Bottom border focus</button>
+  <button id="alpha-border-focus">Translucent border focus</button>
+  <button id="tw-ring">Tailwind ring</button>
+  <button id="tw-ring-faint">Tailwind faint ring</button>
+  <button id="shadcn-ring">shadcn ring</button>
+  <button id="shadcn-ring-faint">shadcn faint ring</button>
+  <button id="white-outer-ring">Ring inside a white ring</button>
+  <button id="tw-border">Tailwind ring with transparent border</button>
   <div id="parent-focus"><a id="parent-focus-link" href="#parent-focus">Parent focus indicator</a></div>
   <label for="caret">Caret field</label><input id="caret" value="editable">
   <details><summary>Closed details</summary><button id="hidden-details-button">Not a tab stop until opened</button></details>

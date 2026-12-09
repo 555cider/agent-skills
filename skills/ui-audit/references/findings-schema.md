@@ -157,7 +157,7 @@ Leave the pending cell unverified when the mutation cannot be held deterministic
 }
 ```
 
-The first scroll position runs all rules. Later positions run only `phase: viewport` rules, currently the scroll-dependent sticky/occlusion checks. `rulesExpected` is the applicable rule manifest for that invocation. Every report must provide array-valued `rulesExpected`, `rulesRun`, and `rulesSkipped`; the expected manifest must be non-empty. The runner validates every invocation independently before aggregating it into a cell, so a rule reported at the top cannot mask its omission from a later viewport report. Whitelist and baseline suppression happen before per-rule and advisory caps. `maxPolish` keeps optional advisories round-robin by rule, rarest rule first, so when more rules fire than the cap holds, the rules repeating most lose their tail and each rule with a single signal keeps it; the rest are counted in `suppressed.advisoryCap` and `byRule`.
+The first scroll position runs all rules. Later positions run only `phase: viewport` rules, currently the scroll-dependent sticky/occlusion checks. `rulesExpected` is the applicable rule manifest for that invocation. Every report must provide array-valued `rulesExpected`, `rulesRun`, and `rulesSkipped`; the expected manifest must be non-empty. The runner validates every invocation independently before aggregating it into a cell, so a rule reported at the top cannot mask its omission from a later viewport report. Whitelist and baseline suppression happen before per-rule and advisory caps. A `selector` names exactly one element: `#id` when no other element has that id, otherwise `tag.class:nth-of-type(n)` steps joined by ` > ` up to such an id or six steps, run on to the root when six steps still match another element. The keyboard and hover probes use the same shape, so a baseline entry covers one copy of a repeated component, and a whitelist entry suppresses a finding whose own element sits inside a match. A baseline entry matches a finding with the same `rule` when its `selector` is the same string or names, in the page, exactly the finding's element, so entries in an older shape (`button#save`, a full path) keep working; an invalid selector or one that names several elements matches only as the same string. `maxPolish` keeps optional advisories round-robin by rule, rarest rule first, so when more rules fire than the cap holds, the rules repeating most lose their tail and each rule with a single signal keeps it; the rest are counted in `suppressed.advisoryCap` and `byRule`.
 
 ## Signal shape
 
@@ -168,9 +168,9 @@ The first scroll position runs all rules. Later positions run only `phase: viewp
   "confidence": "auto-measured",
   "category": "accessibility",
   "standard": "WCAG 2.5.8",
-  "selector": "button#compact",
+  "selector": "#compact",
   "message": "Pointer target 20×20px is below 24px and its spacing exception fails.",
-  "measured": { "w": 20, "h": 20, "nearestGapPx": -2, "nearestSelector": "button#peer" },
+  "measured": { "w": 20, "h": 20, "nearestGapPx": -2, "nearestSelector": "#peer" },
   "threshold": { "min": 24, "spacingCircleDiameter": 24 },
   "rect": { "x": 16, "y": 120, "w": 20, "h": 20 },
   "suggestedFix": "Increase the hit area or provide enough separation.",
@@ -244,7 +244,7 @@ Unless `--no-screenshots` is passed, each cell writes `screens/<route>_<viewport
     "keyboardProbe": { "status": "checked", "expected": 8, "visited": 8, "maxSteps": 120 },
     "hoverProbe": { "status": "not-applicable", "expected": 0, "checked": 0, "missing": 0 },
     "reducedMotionProbe": { "status": "checked", "running": 2, "reported": 1 },
-    "escapeProbe": { "status": "checked", "dialogs": 1, "modalSelector": "div#confirm", "probed": 1, "closed": 1 },
+    "escapeProbe": { "status": "checked", "dialogs": 1, "modalSelector": "#confirm", "probed": 1, "closed": 1 },
     "scriptErrors": { "status": "checked", "uncaught": 0, "reported": 0 },
     "rulesExpected": ["effectiveContrast", "stickyOverlapContent"],
     "rulesRun": ["effectiveContrast", "stickyOverlapContent"],

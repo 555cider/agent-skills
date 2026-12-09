@@ -189,7 +189,7 @@ async function chooseTarget(port, { targetId, match, preferredUrl } = {}) {
   if (targetId) matches = pages.filter((page) => page.id === targetId);
   else if (match) matches = pages.filter((page) => `${page.url || ""}\n${page.title || ""}`.includes(match));
   else if (preferredUrl) {
-    matches = pages.filter((page) => page.url === preferredUrl || page.url.startsWith(preferredUrl));
+    matches = pages.filter((page) => page.url.startsWith(preferredUrl));
   }
   if (matches.length !== 1) {
     const reason = matches.length === 0 ? "no targets matched" : `${matches.length} targets matched`;
@@ -523,11 +523,9 @@ class PickerSession {
     this.topFrameId = null;
     this.topWorldContextId = null;
     const restoredUi = this.resumed ? readUiState(resumeSession.sessionPath) : null;
-    this.savedState = restoredUi
-      ? { ...restoredUi, frameStates: undefined }
-      : { armed: !!arm, panelOpen: false, draft: "", picks: [] };
-    delete this.savedState.frameStates;
-    this.frameStates = new Map(Object.entries(restoredUi?.frameStates || {}));
+    const { frameStates, ...restoredState } = restoredUi || {};
+    this.savedState = restoredUi ? restoredState : { armed: !!arm, panelOpen: false, draft: "", picks: [] };
+    this.frameStates = new Map(Object.entries(frameStates || {}));
     this.runtimeContextByFrame = new Map();
     this.requests = new Set();
     this.stopping = false;
@@ -887,28 +885,23 @@ class PickerSession {
     }
     this.requests.add(requestId);
     const enrichedPicks = [];
-    for (const original of payload.picks || []) {
+    for (const original of payload.picks) {
       const pick = { ...original, frameId: original.frameId || frameId };
       const locator = (pick.locators || []).find((item) => item.unique && item.selector) || (pick.locators || [])[0];
-      const defaultContext = this.defaultContextForFrame(pick.frameId || frameId);
+      const defaultContext = this.defaultContextForFrame(pick.frameId);
       pick.sourceHints = {
         react: await collectReactHints(this.connection, locator?.selector, defaultContext?.id),
         matchedStyles: pick.frameId === this.topFrameId ? await collectMatchedStyles(this.connection, locator?.selector, this.styleSheets) : [],
       };
       enrichedPicks.push(pick);
     }
-    let capturedEvidence = { fullData: null, crops: [], pickerHidden: false, padding: 24 };
-    try {
-      capturedEvidence = await captureCleanEvidence(
-        this.connection,
-        enrichedPicks,
-        this.topFrameId,
-        Array.from(this.runtimeContextByFrame.values()),
-        24,
-      );
-    } catch (error) {
-      diagnostic(`screenshot capture failed for ${requestId}: ${error.message}`);
-    }
+    const capturedEvidence = await captureCleanEvidence(
+      this.connection,
+      enrichedPicks,
+      this.topFrameId,
+      Array.from(this.runtimeContextByFrame.values()),
+      24,
+    );
     const requestRecord = {
       protocolVersion: PROTOCOL_VERSION,
       protocolRevision: PROTOCOL_REVISION,
@@ -930,30 +923,8 @@ class PickerSession {
         receivedAt: new Date().toISOString(),
       },
     };
-    const committed = commitQueuedRequest(this.sessionPath, requestRecord);
-    const requestDirectory = committed.directory;
-    const requestPath = committed.requestPath;
-    let screenshotPath = null;
-    if (capturedEvidence.fullData) {
-      screenshotPath = join(requestDirectory, "before.png");
-      writeFileSync(screenshotPath, Buffer.from(capturedEvidence.fullData, "base64"), { mode: 0o600 });
-    }
-    const cropPaths = capturedEvidence.crops.map((crop, index) => {
-      if (!crop?.data) return null;
-      const cropPath = join(requestDirectory, `before-pick-${index + 1}.png`);
-      writeFileSync(cropPath, Buffer.from(crop.data, "base64"), { mode: 0o600 });
-      return cropPath;
-    });
-    const storedRecord = readJsonInput(requestPath);
-    storedRecord.payload.artifacts = {
-      directory: requestDirectory,
-      beforeScreenshot: screenshotPath,
-      beforeTargetCrops: cropPaths,
-      targetCropClips: capturedEvidence.crops.map((crop) => crop?.clip || null),
-      pickerHidden: capturedEvidence.pickerHidden,
-      cropPadding: capturedEvidence.padding,
-    };
-    atomicJson(requestPath, storedRecord);
+    const { requestPath } = commitQueuedRequest(this.sessionPath, requestRecord);
+    const storedRecord = persistBeforeEvidence(requestPath, capturedEvidence);
     const ackContext = this.topWorldContextId || contextId;
     await evaluate(this.connection, `globalThis.__domPicker&&globalThis.__domPicker._host.ack(${JSON.stringify(requestId)})`, ackContext);
     this.line("request", {
@@ -988,6 +959,21 @@ function valueAt(object, dottedPath) {
   return String(dottedPath || "").split(".").filter(Boolean).reduce((value, key) => value == null ? undefined : value[key], object);
 }
 
+// Lists the keys of the deepest object the path reaches: computedStyle.textDecoration names the
+// collected style keys, not every top-level pick field.
+function unmeasuredMetricError(pick, dottedPath) {
+  let scope = pick;
+  const reached = [];
+  for (const key of String(dottedPath || "").split(".").filter(Boolean)) {
+    const next = scope[key];
+    if (next === null || typeof next !== "object") break;
+    scope = next;
+    reached.push(key);
+  }
+  const available = Object.keys(scope).sort();
+  return `metric ${JSON.stringify(dottedPath)} is not measured; ${reached.length ? reached.join(".") : "the pick"} has: ${available.join(", ")}`;
+}
+
 function compareAssertion(actual, assertion) {
   const operator = assertion.operator || "==";
   const expected = assertion.expected;
@@ -1002,6 +988,13 @@ function compareAssertion(actual, assertion) {
   if (operator === "matches") return new RegExp(String(expected)).test(String(actual));
   throw new Error(`unsupported assertion operator: ${operator}`);
 }
+
+const NOT_REACQUIRED = {
+  currentPick: null,
+  matchedLocator: null,
+  identityEvidence: { accepted: false, tagMatches: false, corroborators: [], strongUniqueLocator: false },
+  reacquisitionConfidence: "none",
+};
 
 async function verifyRequest() {
   const requestPath = option("request", null);
@@ -1037,25 +1030,12 @@ async function verifyRequest() {
     if (!world && pick.frame?.isTop !== false) world = topWorld;
     if (!world) {
       currentPicks.push(null);
-      reacquisitions.push({
-        currentPick: null,
-        matchedLocator: null,
-        identityEvidence: { accepted: false, tagMatches: false, corroborators: [], strongUniqueLocator: false },
-        reacquisitionConfidence: "none",
-      });
+      reacquisitions.push(NOT_REACQUIRED);
       continue;
     }
     captureContextIds.add(world.id);
     const result = await evaluate(connection, `globalThis.__domPicker&&globalThis.__domPicker._host.reacquire(${JSON.stringify(pick)})`, world.id);
-    const value = result.result?.value || null;
-    const reacquisition = value?.currentPick !== undefined
-      ? value
-      : {
-          currentPick: value,
-          matchedLocator: null,
-          identityEvidence: { accepted: !!value, tagMatches: !!value, corroborators: [], strongUniqueLocator: false },
-          reacquisitionConfidence: value ? "medium" : "none",
-        };
+    const reacquisition = result.result?.value?.identityEvidence ? result.result.value : NOT_REACQUIRED;
     reacquisitions.push(reacquisition);
     currentPicks.push(reacquisition.currentPick ? { ...reacquisition.currentPick, frameId: pick.frameId || frameTree.frameTree.frame.id } : null);
   }
@@ -1065,8 +1045,11 @@ async function verifyRequest() {
     const actual = current ? valueAt(current, assertion.metric) : undefined;
     let passed = false;
     let error = null;
-    try { passed = current != null && compareAssertion(actual, assertion); }
-    catch (assertionError) { error = assertionError.message; }
+    if (current && actual === undefined) error = unmeasuredMetricError(current, assertion.metric);
+    else {
+      try { passed = current != null && compareAssertion(actual, assertion); }
+      catch (assertionError) { error = assertionError.message; }
+    }
     return { ...assertion, actual: actual ?? null, passed, ...(error ? { error } : {}) };
   });
   const requestDirectory = requestRecord.payload?.artifacts?.directory || dirname(resolve(requestPath));
@@ -1134,24 +1117,19 @@ async function oneShotRuntime(target, action) {
   await connection.send("Page.enable");
   const frameTree = await connection.send("Page.getFrameTree");
   await delay(100);
-  const existingWorld = await installedWorld(connection, contexts, frameTree.frameTree.frame.id)
-    || await installedWorld(connection, contexts);
-  if (existingWorld) {
-    try {
-      const installed = await evaluate(connection, "!!(globalThis.__domPicker&&globalThis.__domPicker.__installed)", existingWorld.id);
-      if (installed.result?.value) {
-        const value = await action(connection, existingWorld.id);
-        connection.close();
-        return { mode: "isolated", value };
-      }
-    } catch { /* use the evidence-only main-world fallback */ }
+  try {
+    // installedWorld already swallows only the install probe; a failing action must surface
+    // rather than fall back to injecting a main-world runtime beside the live session.
+    const existingWorld = await installedWorld(connection, contexts, frameTree.frameTree.frame.id)
+      || await installedWorld(connection, contexts);
+    if (existingWorld) return { mode: "isolated", value: await action(connection, existingWorld.id) };
+    const sessionId = randomUUID();
+    const source = `globalThis.__DOM_PICKER_CONFIG__=${JSON.stringify({ mode: "fallback", sessionId, allowedOrigin: urlOrigin(target.url), shadowMode: "closed" })};\n${RUNTIME_SOURCE}`;
+    await evaluate(connection, source, null, false);
+    return { mode: "fallback", value: await action(connection, null) };
+  } finally {
+    connection.close();
   }
-  const sessionId = randomUUID();
-  const source = `globalThis.__DOM_PICKER_CONFIG__=${JSON.stringify({ mode: "fallback", sessionId, allowedOrigin: urlOrigin(target.url), shadowMode: "closed" })};\n${RUNTIME_SOURCE}`;
-  await evaluate(connection, source, null, false);
-  const value = await action(connection, null);
-  connection.close();
-  return { mode: "fallback", value };
 }
 
 async function reloadTarget(target) {
@@ -1408,7 +1386,7 @@ async function main() {
       const selector = positionals[0];
       if (!selector) fail("snapshot requires a CSS selector");
       const runtimeResult = await oneShotRuntime(target, async (connection, contextId) => {
-        const evaluated = await evaluate(connection, `JSON.stringify((function(){var matches;try{matches=document.querySelectorAll(${JSON.stringify(selector)})}catch(error){return {matchCount:-1,error:String(error&&error.message||error),pick:null}}return {matchCount:matches.length,runtimeSessionId:globalThis.__domPicker&&globalThis.__domPicker.sessionId||null,pick:matches.length===1&&globalThis.__domPicker?globalThis.__domPicker.snapshot(matches[0],{exact:false,multi:false}):null}})())`, contextId);
+        const evaluated = await evaluate(connection, `JSON.stringify((function(){var matches;try{matches=document.querySelectorAll(${JSON.stringify(selector)})}catch(error){return {matchCount:-1,error:String(error&&error.message||error),pick:null}}return {matchCount:matches.length,runtimeSessionId:globalThis.__domPicker&&globalThis.__domPicker.sessionId||null,pick:matches.length===1&&globalThis.__domPicker?globalThis.__domPicker._host.describe(matches[0]):null}})())`, contextId);
         return evaluated.result?.value ? JSON.parse(evaluated.result.value) : null;
       });
       const captured = runtimeResult.value;

@@ -27,6 +27,10 @@
     #oklab-fail { color: oklab(0.75 -0.01 -0.04); }
     /* ~2.5:1 on white, written with color(srgb …). */
     #srgb-fail { color: color(srgb 0.62 0.62 0.62); }
+    /* ~2.4:1 on white in lab, lch, and display-p3: Chrome returns these verbatim too. */
+    #lab-fail { color: lab(70 0 -10); }
+    #lch-fail { color: lch(70 10 250); }
+    #p3-fail { color: color(display-p3 0.62 0.62 0.62); }
     /* Comfortably passing — a parser that mangles the conversion would flag these too. */
     #oklch-pass { color: oklch(0.35 0.05 250); }
     #srgb-pass { color: color(srgb 0.1 0.1 0.1); }
@@ -49,6 +53,9 @@
     <p id="oklch-fail">Low contrast label written in oklch notation</p>
     <p id="oklab-fail">Low contrast label written in oklab notation</p>
     <p id="srgb-fail">Low contrast label written in srgb notation</p>
+    <p id="lab-fail">Low contrast label written in lab notation</p>
+    <p id="lch-fail">Low contrast label written in lch notation</p>
+    <p id="p3-fail">Low contrast label written in display-p3 notation</p>
     <p id="oklch-pass">Readable label written in oklch notation</p>
     <p id="srgb-pass">Readable label written in srgb notation</p>
   </main>

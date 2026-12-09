@@ -9,9 +9,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CDP, closeChrome, launchChrome, sleep } from './chrome-cdp.mjs';
-import { countsTowardSettle, storageSeedSource } from './model.mjs';
+import { classifyAction, countsTowardSettle, isEmptyObservation, storageSeedSource } from './model.mjs';
 
-export { findChrome, sleep } from './chrome-cdp.mjs';
+export { sleep } from './chrome-cdp.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HARVEST_SOURCE = readFileSync(join(HERE, 'harvest.js'), 'utf8');
@@ -40,7 +40,6 @@ export async function connectBrowser({ host = '127.0.0.1', port } = {}) {
   const cdp = await CDP.connect(info.webSocketDebuggerUrl);
   return {
     cdp,
-    owned: false,
     browser: info.Browser || 'unknown',
     async close() { cdp.close(); },
   };
@@ -81,8 +80,6 @@ export async function launchBrowser({ headless = true, noSandbox = false, port =
   }
   return {
     cdp,
-    owned: true,
-    wsUrl: chrome.wsUrl,
     port: chrome.port,
     async close() {
       try { await cdp.send('Browser.close'); } catch { /* fall through to kill */ }
@@ -171,7 +168,11 @@ export class Page {
       // The document that is already open never gets an on-new-document script, and in a
       // recording that is the very document the session starts on.
       const bootstrap = (marker || '') + HARVEST_SOURCE;
-      await cdp.send('Runtime.evaluate', { expression: bootstrap }, sessionId).catch(() => {});
+      const injected = await cdp.send('Runtime.evaluate', { expression: bootstrap }, sessionId)
+        .catch(error => ({ error }));
+      // A document swapped mid-evaluate still gets the on-new-document copy, so only a
+      // page that never becomes ready is a failure; that one throws.
+      if (injected.error || injected.exceptionDetails) await this.waitForHarvest();
     }
 
     if (allowedOrigin) {
@@ -276,15 +277,31 @@ export class Page {
     } catch { return null; }
   }
 
+  /** Resolves to `{ status }`: the HTTP status of the document this navigation loaded, or null. */
   async navigate(url, { timeout = 20000 } = {}) {
-    const loaded = new Promise(resolve => {
-      const stop = this.cdp.listen('Page.loadEventFired', this.sessionId, () => { stop(); resolve(true); });
-      setTimeout(() => { stop(); resolve(false); }, timeout);
+    // The response can arrive before `Page.navigate` replies with its loaderId.
+    const statuses = new Map();
+    const stopResponses = this.cdp.listen('Network.responseReceived', this.sessionId, params => {
+      if (params.type === 'Document' && params.loaderId) statuses.set(params.loaderId, params.response?.status ?? null);
     });
-    const result = await this.cdp.send('Page.navigate', { url }, this.sessionId);
-    if (result.errorText) throw new Error(`navigation failed for ${url}: ${result.errorText}`);
-    await loaded;
-    await this.waitForHarvest();
+    let stopLoad = () => {};
+    let timer = null;
+    const loaded = new Promise(resolve => {
+      stopLoad = this.cdp.listen('Page.loadEventFired', this.sessionId, () => resolve(true));
+      // Left pending, this timer held the process open for its full length after a crawl.
+      timer = setTimeout(() => resolve(false), timeout);
+    });
+    try {
+      const result = await this.cdp.send('Page.navigate', { url }, this.sessionId);
+      if (result.errorText) throw new Error(`navigation failed for ${url}: ${result.errorText}`);
+      await loaded;
+      await this.waitForHarvest();
+      return { status: statuses.get(result.loaderId) ?? null };
+    } finally {
+      clearTimeout(timer);
+      stopLoad();
+      stopResponses();
+    }
   }
 
   async waitForHarvest(timeout = 10000) {
@@ -328,9 +345,7 @@ export class Page {
       const quiet = this.inflight === 0 && Date.now() - this.idleSince >= quietMs;
       // A screen with no landmarks, no headings and no actions is not a screen —
       // it is a render the crawler caught mid-flight. Never settle on one.
-      const empty = !(observation.fingerprint.landmarks || []).length
-        && !(observation.fingerprint.headings || []).length
-        && !(observation.actions || []).length;
+      const empty = isEmptyObservation(observation);
       const key = observation.pathname + '|' + JSON.stringify(observation.fingerprint);
       if (key === previous && quiet && !empty) {
         stable += 1;
@@ -347,10 +362,25 @@ export class Page {
     return this.observe();
   }
 
-  async click(key, cssFallback = null) {
-    const target = await this.evaluateJson(
-      `window.__screenMap.resolve(${JSON.stringify(key)}, ${JSON.stringify(cssFallback)})`);
-    if (!target || !target.ok) return { ok: false, reason: (target && target.reason) || 'unresolvable' };
+  /**
+   * `fallback` is `{ css, name, href, class, policy }` from the stored action, or null for
+   * key only. A control found by CSS position is pressed only when it is the stored one by
+   * name (or link destination) and by class: the position may now hold a different control.
+   */
+  async click(key, fallback = null) {
+    const expected = { name: String(fallback?.name || ''), href: fallback?.href || null };
+    const target = await this.evaluateJson(`window.__screenMap.resolve(${JSON.stringify(key)}, `
+      + `${JSON.stringify(fallback?.css || null)}, ${JSON.stringify(expected)})`);
+    if (!target || !target.ok) {
+      return { ok: false, reason: (target && target.reason) || 'unresolvable', ...(target?.found ? { found: target.found } : {}) };
+    }
+    if (target.via === 'css') {
+      // Classified as the stored control, so an `actionPolicy` entry for that key still applies.
+      const found = classifyAction({ ...target.action, key }, fallback.policy || {}).class;
+      if (found !== fallback.class) {
+        return { ok: false, reason: 'stale', found: { name: target.action.name, class: found } };
+      }
+    }
     const point = { x: Math.round(target.x), y: Math.round(target.y) };
     // Move first: hover-revealed controls are common and a bare press misses them.
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'none', buttons: 0 }, this.sessionId);

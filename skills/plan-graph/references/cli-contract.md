@@ -104,7 +104,8 @@ These six top-level keys are stable across commands.
   loose plan, and, when `replaces` is non-empty, `lineage`. Overlapping items
   omit section excerpts. `other_worktrees` lists overlap entries as in
   `overlap.data.overlaps` for the routed paths; empty when there are none or
-  they cannot be read.
+  they cannot be read. What could not be read or compared is an
+  `other_worktrees_incomplete` warning.
 - `overlap.data` contains `available` (false outside a git worktree), `here`
   (`path`, `branch`, `base`, `changed`), `selectors`, `overlaps`, `worktrees`,
   and `warnings`. An overlap entry is `{"path", "branch", "base", "main",
@@ -152,6 +153,7 @@ keys and the exit codes are stable.
 | `invalid_plan_dir` | warning | A `plan-graph.dir` value is absolute or leaves the repository; it is ignored. |
 | `legacy_store` | warning | The v1 `.agents/plan/graph.yaml` exists at the root; it is ignored. |
 | `nested_legacy_store` | warning | A v1 graph exists below the root; it is ignored. |
+| `other_worktrees_incomplete` | warning | `context` could not read or compare another worktree (its base is missing or unknown, `git status` failed, its plans did not parse); its `other_worktrees` entry may be missing. |
 | `id_history_unchecked` | warning | `create`, `rename`, or `replace` could not finish the Git history ID check within 10 s; the command proceeded. |
 | `scope_overlap` | warning | Two unordered active plans, at least one of them a CLI plan, currently match the same concrete files. |
 | `possible_duplicate` | warning | Two active CLI plans share a tag and files or near-identical titles. |
@@ -217,7 +219,7 @@ error becomes the command's error).
 | `active_dependents` | `drop`, `replace`, or `close --force` refused while active plans, or done plans kept as ancestors of active ones, rely on the target (for `replace --subtree`, on anything in the subtree). |
 | `active_children` | `close`, `close --force`, `drop`, or `replace` without `--subtree` refused while the target has active descendants. |
 | `path_escape` | A routing path or write target resolves outside the repository or store. |
-| `root_not_found` | No `--root` and the working directory is not inside a Git worktree. |
+| `root_not_found` | `--root` is not an existing directory, or no `--root` and the working directory is not inside a Git worktree. |
 | `root_not_toplevel` | `--root` points inside a Git worktree but not at its toplevel. |
 | `git_failed` | Git could not be run or printed non-UTF-8 output. |
 | `git_timeout` | A required Git call did not answer within 10 s. |

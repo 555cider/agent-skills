@@ -4,6 +4,8 @@
 # Run: bash skills/ui-audit/tests/run.sh
 set -u
 export UI_AUDIT_SETTLE_MS=0
+# The runs assert the default rendering path; a caller's launch overrides would change it.
+unset UI_AUDIT_HEADED UI_AUDIT_DISABLE_GPU UI_AUDIT_CHROME_ARGS
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUNNER="$HERE/../scripts/audit-chrome.mjs"
@@ -298,12 +300,31 @@ check_py "theme init error is preserved" theme-error 'assert "theme boom" in cel
 # ---- whitelist suppresses ALL matching instances and their subtree ----
 # adbanners.html has two low-contrast `.ad-banner` slots. The buggy safeMatch only compared the
 # first match of each selector, so it leaked every finding past the first whitelisted instance.
-audit whitelist "$(config_file "{\"routes\":[\"/whitelist.html\",\"/adbanners.html\"],\"viewports\":[{\"name\":\"desktop\",\"width\":1280,\"height\":900,\"isMobile\":false,\"dpr\":1}],$BASE_CFG,\"auditConfig\":{\"whitelist\":[\".wl\",\".ad-banner\"]}}")"
+# component-twins.html has three copies of one component deeper than six steps: a whitelist or
+# baseline entry for one copy must leave the others reported.
+TWIN_B_FAINT='#app > section.twin.twin-b:nth-of-type(2) > div.l1 > div.l2 > div.l3 > div.l4 > div.l5 > p.faint'
+audit whitelist "$(config_file "{\"routes\":[\"/whitelist.html\",\"/adbanners.html\",\"/component-twins.html\"],\"viewports\":[{\"name\":\"desktop\",\"width\":1280,\"height\":900,\"isMobile\":false,\"dpr\":1}],$BASE_CFG,\"auditConfig\":{\"whitelist\":[\".wl\",\".ad-banner\",\".twin-a\"]},\"baseline\":[{\"rule\":\"effectiveContrast\",\"selector\":\"$TWIN_B_FAINT\"}]}")"
 check_py "whitelist suppresses every matching element and its subtree" whitelist '
 contrast = [f for f in findings if f["rule"] == "effectiveContrast"]
 assert any("other" in f["selector"] for f in contrast), f"un-whitelisted .other was not flagged: {contrast}"
 leaked = [f["selector"] for f in findings if ".wl" in f["selector"] or ".ad-banner" in f["selector"]]
 assert not leaked, f"whitelist leaked: {leaked}"'
+check_py "whitelist and baseline for one component copy leave its twins reported" whitelist '
+twins = [f["selector"] for f in findings if f["rule"] == "effectiveContrast" and "twin" in f["selector"]]
+assert any("twin-c" in s for s in twins), twins
+assert not any("twin-a" in s or "twin-b" in s for s in twins), twins'
+
+# ---- a baseline written in an older selector shape still matches its element ----
+# button#bad-focus (old keyboard probe shape) and a full path with main#app name one element
+# each; p.faint names several, so it matches no finding.
+TWIN_C_FULL='html > body > main#app > section.twin.twin-c:nth-of-type(3) > div.l1 > div.l2 > div.l3 > div.l4 > div.l5 > p.faint'
+audit legacy-baseline "$(config_file "{\"routes\":[\"/focus-indicator.html\",\"/component-twins.html\"],\"viewports\":[$D_VP],$BASE_CFG,\"baseline\":[{\"rule\":\"focusIndicatorMissing\",\"selector\":\"button#bad-focus\"},{\"rule\":\"effectiveContrast\",\"selector\":\"$TWIN_C_FULL\"},{\"rule\":\"effectiveContrast\",\"selector\":\"p.faint\"}]}")"
+check_py "baseline entries match by element across selector shapes" legacy-baseline '
+assert not any(f["rule"] == "focusIndicatorMissing" and "bad-focus" in f["selector"] for f in findings), findings
+assert any(f["rule"] == "focusIndicatorContrast" and "low-focus" in f["selector"] for f in findings), findings
+twins = [f["selector"] for f in findings if f["rule"] == "effectiveContrast" and "twin" in f["selector"]]
+assert not any("twin-c" in s for s in twins), twins
+assert any("twin-a" in s for s in twins) and any("twin-b" in s for s in twins), twins'
 
 # ---- runner-generated keyboard and pointer findings honor whitelist and baseline ----
 audit runner-signals "$(config_file "{\"routes\":[\"/focus-obscured.html\",\"/interaction-layout.html\"],\"viewports\":[$M_VP,$D_VP],$BASE_CFG,\"auditConfig\":{\"whitelist\":[\"#covered-action\"]},\"baseline\":[{\"rule\":\"missingHoverFeedback\",\"selector\":\"#search-action\"},{\"rule\":\"missingHoverFeedback\",\"selector\":\"#sort-order\"}]}")"

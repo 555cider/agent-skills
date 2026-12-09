@@ -107,8 +107,12 @@ check('verify --from walks in a real browser exactly the path route --from hands
   const synthetic = {
     schema: 2, app: { baseUrl: 'http://127.0.0.1:1', commit: null },
     run: { finishedAt: null, budgetHit: null },
-    states: [screen('s0', '/a', 'page'), screen('s1', '/a', 'overlay'), screen('s2', '/b', 'page')],
-    transitions: [edge('t0', 's0', 's1', 'menu'), edge('t1', 's1', 's2', 'b')],
+    states: [screen('s0', '/a', 'page'), screen('s1', '/a', 'overlay'), screen('s2', '/b', 'page'), screen('s3', '/c', 'overlay')],
+    transitions: [
+      edge('t0', 's0', 's1', 'menu'), edge('t1', 's1', 's2', 'b'), edge('t2', 's3', 's2', 'c'),
+      { ...edge('t3', 's2', 's0', 'home'), status: 'observed' },
+      { ...edge('t4', 's2', null, 'later'), status: 'blocked' },
+    ],
     entrypoints: ['s0'],
   };
   const syntheticMap = join(dir, 'map.json');
@@ -117,6 +121,38 @@ check('verify --from walks in a real browser exactly the path route --from hands
   check('route --from starts at the page screen, not the overlay that shares its route',
     fromPage.code === 0 && JSON.stringify((fromPage.json?.steps || []).slice(1).map(step => step.transition)) === '["t0","t1"]',
     JSON.stringify(fromPage.json?.steps || fromPage.json));
+
+  // Step 1 opens `/c`, which shows the page, not the sheet the path starts on, and nothing
+  // walks to that sheet. The answer still comes back, saying so.
+  const fromSheet = cli('route', '--to', '/b', '--from', 's3', '--map', syntheticMap);
+  check('a path whose first goto does not open its starting screen says so',
+    fromSheet.code === 0 && fromSheet.json?.unopenedOrigin?.id === 's3'
+      && fromSheet.json.notes.some(note => note.includes('s3')),
+    JSON.stringify(fromSheet.json));
+
+  const status = cli('status', '--map', syntheticMap);
+  check('status counts not-executed edges the way coverage does: a watched edge was executed',
+    status.json?.notExecuted === 1, JSON.stringify(status.json));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ---------- verify from a start page that answers 404 ----------
+{
+  const dir = mkdtempSync(join(tmpdir(), 'screen-map-gone-'));
+  const { baseUrl } = JSON.parse(readFileSync(join(appDir, '.screen-map', 'config.json'), 'utf8'));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ baseUrl }));
+  const screen = (id, route) => ({ id, route, signature: 'h:' + id, kind: 'page', title: route, evidence: { urlSample: route } });
+  writeFileSync(join(dir, 'map.json'), JSON.stringify({
+    schema: 2, app: { baseUrl, commit: null }, run: { finishedAt: null, budgetHit: null },
+    states: [screen('s0', '/does-not-exist'), screen('s1', '/cart')],
+    transitions: [{ id: 't0', from: 's0', to: 's1', class: 'safe', status: 'verified',
+      action: { kind: 'link', role: 'link', name: 'cart', key: 'link:link:cart', cssFallback: null } }],
+    entrypoints: ['s0'],
+  }));
+  const gone = cli('verify', '--to', 's1', '--map', join(dir, 'map.json'));
+  check('verify says the start page answered 404 instead of blaming the first step',
+    gone.code === 1 && gone.json?.failedAt === 'goto' && /HTTP 404/.test(gone.json?.reason || ''),
+    JSON.stringify(gone.json));
   rmSync(dir, { recursive: true, force: true });
 }
 

@@ -97,7 +97,9 @@ does not carry keys, so the trimming cannot be done for you.
 `--to` also takes a state id (`--to s7`). An app whose URL never moves has every screen at `/`, and
 there a route names nothing; the id from `state`, `route --all` or `map.md` is the handle. `--from`
 takes one too; a path from a screen no URL opens (an overlay, any screen of a URL-less app) first walks
-there from an entrypoint, so it runs from a fresh page.
+there from an entrypoint, so it runs from a fresh page. When no safe path reaches that screen, the
+answer carries `unopenedOrigin` and a note: its first `goto` does not show the screen the path starts
+from, so get there before step 2.
 
 **Visiting every screen** — a screenshot per screen and state, a smoke pass — is one query:
 
@@ -124,7 +126,10 @@ screen-map invalidate --transition t7 --reason '…'   # downgrade an edge that 
 ```
 
 `verify` replays exactly the path `route` would hand out, `--from` included, and `--headed` shows
-the window while it does. `invalidate` rewrites `map.md` along with `map.json`.
+the window while it does. A step whose control is missing by key is pressed by its stored CSS
+position only when the control there has the same name (or, for a link, the same destination) and
+the same class; otherwise the step fails `stale` and nothing is pressed. `invalidate` rewrites
+`map.md` along with `map.json`.
 
 On a map built with `replayMutating`, `verify` refuses (exit 3) a path that presses mutating controls
 unless it is given `--allow-mutating` too: where it points now may not be the disposable environment

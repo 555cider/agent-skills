@@ -305,6 +305,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # (e.g., --reviewer=2, --reviewer=1-3) — reject to keep the CLI unambiguous.
 NUMERIC_RE = re.compile(r"^[0-9]+(-[0-9]+)*$")
 RESERVED = {"all"}
+KNOWN_KEYS = {"cli", "model", "effort"}
 
 path = sys.argv[1]
 try:
@@ -342,6 +343,9 @@ for name, p in reviewers.items():
     if cli not in KNOWN_CLIS:
         print(f"skipping {name!r}: unknown cli {cli!r}", file=sys.stderr)
         continue
+    for key in p:
+        if key not in KNOWN_KEYS:
+            print(f"profile {name!r}: unknown key {key!r} ignored (known: cli, model, effort)", file=sys.stderr)
     model = p.get("model", "") or ""
     effort = p.get("effort", "") or ""
     if not isinstance(model, str) or not isinstance(effort, str):
@@ -678,7 +682,7 @@ fi
 
 for p in "${REVIEWERS_LIST[@]}"; do
   if [ -n "${HOST_WARNING[$p]:-}" ]; then
-    echo "WARN=reviewer_matches_host reviewer=$p host=$HOST_CLI self_opt_in=0"
+    echo "WARN=reviewer_matches_host reviewer=$p host=$HOST_CLI"
   fi
 done
 
@@ -1117,11 +1121,17 @@ load_cli_help() {
       # opencode 1.x lists --pure in the top-level help; 2.x dropped it and
       # lists --agent/--archived only under `run --help`.
       CLI_HELP[$cli]="$(opencode --help 2>&1 || true)"
-      grep -qF -- "--pure" <<<"${CLI_HELP[$cli]}" \
+      help_has "$cli" --pure \
         || CLI_HELP[$cli]+=$'\n'"$(opencode run --help 2>&1 || true)"
       ;;
     *)     CLI_HELP[$cli]="$("$cli" --help 2>&1 || true)" ;;
   esac
+}
+
+# help_has <cli> <flag>: --help lists <flag> as a whole option, so --mode does not
+# match --model and --effort does not match --effort-level.
+help_has() {
+  grep -qE -- "(^|[^[:alnum:]_-])$2([^[:alnum:]_-]|$)" <<<"${CLI_HELP[$1]}"
 }
 
 # require_flags <cli> <what> <flag>...: fail the build unless --help lists every flag.
@@ -1129,7 +1139,7 @@ require_flags() {
   local cli="$1" what="$2" flag
   shift 2
   for flag in "$@"; do
-    grep -qF -- "$flag" <<<"${CLI_HELP[$cli]}" || {
+    help_has "$cli" "$flag" || {
       BUILD_ERROR="$cli CLI lacks required $what flag: $flag"
       return 3
     }
@@ -1193,12 +1203,12 @@ build_cmd() {
       fi
       CMD=(claude -p --permission-mode plan --tools Read,Glob,Grep \
         --mcp-config "$CLAUDE_MCP_CONFIG" --strict-mcp-config)
-      grep -qF -- "--no-session-persistence" <<<"${CLI_HELP[claude]}" && CMD+=(--no-session-persistence)
+      help_has claude --no-session-persistence && CMD+=(--no-session-persistence)
       [ -n "$model" ] && CMD+=(--model "$model")
-      [ -n "$effort" ] && grep -qF -- "--effort" <<<"${CLI_HELP[claude]}" && CMD+=(--effort "$effort")
+      [ -n "$effort" ] && help_has claude --effort && CMD+=(--effort "$effort")
       ;;
     opencode)
-      if grep -qF -- "--pure" <<<"${CLI_HELP[opencode]}"; then
+      if help_has opencode --pure; then
         # opencode 1.x: --pure skips ambient plugins and config.
         ensure_opencode_readonly_agent v1 || return
         CMD=(opencode --pure run --agent "$OPENCODE_AGENT_NAME")
@@ -1209,14 +1219,13 @@ build_cmd() {
         # repo root, so it loads the generated agent; the shared background
         # service may run elsewhere and fall back to the full-access default
         # agent. The variant rides on the model as provider/model#variant.
-        if ! grep -qF -- "--standalone" <<<"${CLI_HELP[opencode]}" \
-          || ! grep -qF -- "--agent" <<<"${CLI_HELP[opencode]}"; then
+        if ! help_has opencode --standalone || ! help_has opencode --agent; then
           BUILD_ERROR="opencode CLI lacks required isolated reviewer flags: --pure (1.x) or --standalone and run --agent (2.x)"
           return 3
         fi
         ensure_opencode_readonly_agent v2 || return
         CMD=(opencode run --standalone --agent "$OPENCODE_AGENT_NAME")
-        grep -qF -- "--archived" <<<"${CLI_HELP[opencode]}" && CMD+=(--archived)
+        help_has opencode --archived && CMD+=(--archived)
         if [ -n "$model" ]; then
           [ -n "$effort" ] && [[ "$model" != *"#"* ]] && model="$model#$effort"
           CMD+=(-m "$model")
@@ -1323,7 +1332,9 @@ for p in "${REVIEWERS_LIST[@]}"; do
     continue
   fi
 
-  out_nonws=$(tr -d '[:space:]' < "${TMP_OUTS[$p]}" 2>/dev/null | wc -c)
+  # Strip first: a reply of colour codes alone must count as empty.
+  strip_ansi "${TMP_OUTS[$p]}"
+  out_nonws=$(tr -d '[:space:][:cntrl:]' < "${TMP_OUTS[$p]}" 2>/dev/null | wc -c)
   if [ "$out_nonws" -eq 0 ]; then
     if [ "$MULTI" -eq 1 ]; then
       echo "ERROR=$p empty/whitespace-only response" >&2
@@ -1335,7 +1346,6 @@ for p in "${REVIEWERS_LIST[@]}"; do
     continue
   fi
 
-  strip_ansi "${TMP_OUTS[$p]}"
   mv "${TMP_OUTS[$p]}" "${OUT_FILES[$p]}"
   FINALIZED[$p]=1
   ANY_OK=1

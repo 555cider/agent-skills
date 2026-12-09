@@ -25,6 +25,8 @@ settings in one review.
   silently ignored elsewhere.
 - An empty profile entry (`"opencode": { "cli": "opencode" }`) is
   equivalent to `--reviewer=opencode` with no config at all.
+- Any other key (a misspelling such as `"Model"` or `"reasoning_effort"`)
+  is ignored with a `config:` warning on stderr; the profile still loads.
 
 Exact flag spellings for `model` and `effort` live in `build_cmd()` in
 `scripts/run-peer-review.sh` — do not duplicate them here.

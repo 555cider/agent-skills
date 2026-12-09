@@ -132,7 +132,6 @@ while [ $# -gt 0 ]; do
     --strategy)    [ $# -ge 2 ] || die "--strategy requires a value (squash, merge, ff or pr)"
                    STRATEGY="$2"; STRATEGY_SET=1; shift 2;;
     --dry-run)     DRY=1; shift;;
-    --autostash)          AUTOSTASH=1; shift;;
     --no-autostash)       AUTOSTASH=0; shift;;
     --autostash-tracked)  AUTOSTASH_TRACKED=1; shift;;
     -h|--help)     usage; exit 0;;
@@ -262,20 +261,41 @@ git show-ref --verify --quiet "refs/heads/$BRANCH" || die "no such branch: '$BRA
 # a false "landed" that would delete unmerged work. So every path the branch changed that has a
 # merge driver must be byte-identical in ref. That can refuse a landed PR whose file base changed
 # again later; refusing is the safe side, and the message says what to do.
+#
+# Returns 0 landed, 1 not landed, 2 cannot tell (CMP_ERROR says why). Paths come from -z: the
+# default output quotes non-ASCII names ("\355..."), which check-attr and rev-parse then miss.
+CMP_ERROR=""
 content_in() {
-  local ref="$1" tree mb path attr
+  local ref="$1" tree mb changed path out rc attr in_ref in_branch
   git merge-base --is-ancestor "$BRANCH" "$ref" 2>/dev/null && return 0
   tree="$(git merge-tree --write-tree "$ref" "$BRANCH" 2>/dev/null)" || return 1
   [ "$tree" = "$(git rev-parse "$ref^{tree}")" ] || return 1
   mb="$(git merge-base "$ref" "$BRANCH" 2>/dev/null)" || return 1
+  changed="$(git diff -z --name-only "$mb" "$BRANCH" | tr '\0' '\n')" \
+    || { CMP_ERROR="could not list the files '$BRANCH' changes"; return 2; }
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    attr="$(git check-attr --source="$BRANCH" merge -- "$path" 2>/dev/null | sed 's/.*: merge: //')"
+    # check-attr --source is git 2.40+; older git rejects it as a usage error (129), and the
+    # attributes of the current checkout are the closest stand-in.
+    rc=0; out="$(git check-attr --source="$BRANCH" merge -- "$path" 2>/dev/null)" || rc=$?
+    if [ "$rc" = 129 ]; then
+      rc=0; out="$(git check-attr merge -- "$path")" || rc=$?
+    fi
+    [ "$rc" = 0 ] || { CMP_ERROR="could not read the merge attribute of '$path'"; return 2; }
+    attr="${out##*: merge: }"
     case "$attr" in unspecified|set|unset|"") continue ;; esac
-    [ "$(git rev-parse -q --verify "$ref:$path" 2>/dev/null)" = "$(git rev-parse -q --verify "$BRANCH:$path" 2>/dev/null)" ] \
-      || return 1
+    in_ref="$(git rev-parse -q --verify "$ref:$path" 2>/dev/null)" || in_ref=""
+    in_branch="$(git rev-parse -q --verify "$BRANCH:$path" 2>/dev/null)" || in_branch=""
+    [ -n "$in_ref$in_branch" ] || continue
+    if [ -z "$in_ref" ]; then
+      CMP_ERROR="'$path' has a merge driver, exists in $BRANCH and is missing from $ref"; return 2
+    fi
+    if [ -z "$in_branch" ]; then
+      CMP_ERROR="'$path' has a merge driver, exists in $ref and is missing from $BRANCH"; return 2
+    fi
+    [ "$in_ref" = "$in_branch" ] || return 1
   done <<EOF
-$(git diff --name-only "$mb" "$BRANCH" 2>/dev/null)
+$changed
 EOF
   return 0
 }
@@ -285,7 +305,10 @@ if [ "$STRATEGY" = "pr" ]; then
   ahead=0
   for ref in "$(upstream_counterpart "$BASE")" "$BASE"; do
     [ -n "$ref" ] || continue
-    if content_in "$ref"; then LANDED_REF="$ref"; break; fi
+    rc=0; content_in "$ref" || rc=$?
+    if [ "$rc" = 0 ]; then LANDED_REF="$ref"; break; fi
+    [ "$rc" = 1 ] || die "cannot tell whether '$BRANCH' landed in $ref: $CMP_ERROR. Nothing was changed.
+    Check by hand, then remove the worktree and branch yourself if it did land."
   done
   remote_ref="$(upstream_counterpart "$BASE")"
   [ -n "$LANDED_REF" ] || die "'$BRANCH' is not in ${remote_ref:+$remote_ref or }$BASE yet, so the pull request has not landed — nothing was changed.
@@ -306,7 +329,9 @@ fi
 
 # D. The worktree itself is clean, so nothing uncommitted is lost when it is removed.
 if [ -n "$WT" ] && [ -d "$WT" ]; then
-  [ -z "$(git -C "$WT" status --porcelain)" ] || die "the worktree ($WT) has uncommitted changes. Commit them first"
+  wt_status="$(git -C "$WT" status --porcelain)" \
+    || die "could not read the status of the worktree ($WT), so it cannot be proven clean. Nothing was changed"
+  [ -z "$wt_status" ] || die "the worktree ($WT) has uncommitted changes. Commit them first"
 fi
 
 # E. Untracked files in the main worktree that the merge would overwrite. Guard B deliberately
@@ -315,9 +340,11 @@ fi
 #    then committed from the worktree. Detect it now so the failure is named accurately instead
 #    of surfacing later as a misleading "conflict".
 incoming=""
-[ "$STRATEGY" = "pr" ] || incoming="$(git diff --name-only "$BASE...$BRANCH" 2>/dev/null)" \
+# -z: the default output quotes non-ASCII names ("\355..."), and --pathspec-file-nul below takes
+# them literally, so a quoted name stashes nothing.
+[ "$STRATEGY" = "pr" ] || incoming="$(git diff -z --name-only "$BASE...$BRANCH" 2>/dev/null | tr '\0' '\n')" \
   || die "'$BRANCH' and '$BASE' have no common ancestor, so this is not a worktree branched from '$BASE'. Nothing was changed; merge by hand if that is really what you want"
-untracked="$(git ls-files --others --exclude-standard)"
+untracked="$(git ls-files -z --others --exclude-standard | tr '\0' '\n')"
 collide="$(
   { printf '%s\n' "$untracked" | sed 's/^/U\t/'
     printf '%s\n' "$incoming"  | sed 's/^/I\t/'
@@ -409,7 +436,7 @@ else
 fi
 trap 'release_lock' EXIT
 
-STASHED=0; STASH_SHA=""; TSTASHED=0
+STASHED=0; STASH_SHA=""; TSTASHED=0; TSTASH_SHA=""
 
 # pr merged on the server: nothing to stash, merge or commit here — straight to cleanup.
 if [ "$STRATEGY" = "pr" ]; then
@@ -426,62 +453,81 @@ fi
 
 # 0) Park the colliding untracked files in a stash. Nothing is deleted: a stash is recoverable
 #    and visible in `git stash list`, unlike moving the files aside by hand.
-# Stash ORDER IS A CONTRACT. `git stash pop`/`drop` reject a raw commit SHA ("is not a stash
-# reference"), so entries must be addressed positionally as stash@{0} — which makes the push
-# order the only thing keeping them apart. Untracked collisions go in FIRST (kept after a
-# successful merge, since the merge supersedes them) and tracked changes SECOND (popped after
-# the commit). So right after the commit, stash@{0} is always the tracked one, and once it is
-# popped the untracked one takes its place at stash@{0} — which is what the closing report
-# points at.
+# Each stash is identified by the SHA it got at push time, never by position: the user's own
+# stashes and other sessions' pushes move stash@{0}. `git stash pop`/`drop` reject a raw SHA
+# ("is not a stash reference"), so stash_ref_of maps it to its current stash@{n} first.
+# `git stash push` exits 0 when it saved nothing, so success is a new refs/stash, not the exit.
 STASHED=0          # untracked-collision stash exists
 STASH_SHA=""
 TSTASHED=0         # tracked-changes stash exists (--autostash-tracked only)
-if [ "$COLLIDE_N" -gt 0 ]; then
-  # --pathspec-from-file keeps a large collision set off the command line, where Windows caps
-  # the total argv length.
-  printf '%s\0' "${COLLIDE_LIST[@]}" \
-    | git stash push -u -m "worktree-cycle: untracked files overwritten by $BRANCH → $BASE" \
-        --pathspec-from-file=- --pathspec-file-nul \
-    || die "could not stash the colliding untracked files — nothing was merged"
-  STASHED=1
-  STASH_SHA="$(git rev-parse -q --verify 'stash@{0}')" || STASH_SHA=""   # display / stash show only
-  info "stashed $COLLIDE_N untracked file(s) into stash@{0}${STASH_SHA:+ ($(git rev-parse --short "$STASH_SHA"))}"
-fi
-
-if [ "$TRACKED_DIRTY" = "1" ]; then
-  git stash push -m "worktree-cycle: tracked changes parked across $BRANCH → $BASE" \
-    || die "could not stash the tracked changes — nothing was merged"
-  TSTASHED=1
-  info "stashed the main worktree's tracked changes (restored after the commit)"
-fi
+TSTASH_SHA=""
+stash_top() { git rev-parse -q --verify refs/stash 2>/dev/null || true; }
+stash_ref_of() {
+  local n
+  n="$(git stash list --format=%H | awk -v s="$1" '$0 == s { print NR - 1; exit }')"
+  [ -z "$n" ] || printf 'stash@{%s}\n' "$n"
+}
+# stash_hint <sha> — what to type to reach that stash: its stash@{n}, else the SHA itself.
+stash_hint() { local r; r="$(stash_ref_of "$1")"; printf '%s\n' "${r:-$1}"; }
 
 # restore_untracked_stash — put the parked untracked files back after a failed merge, so a run
 # that changed nothing really leaves nothing changed.
 restore_untracked_stash() {
   [ "$STASHED" = "1" ] || return 0
-  if git stash pop --index 'stash@{0}' >/dev/null 2>&1 || git stash pop 'stash@{0}' >/dev/null 2>&1; then
+  local ref; ref="$(stash_ref_of "$STASH_SHA")"
+  if [ -n "$ref" ] && { git stash pop --index "$ref" >/dev/null 2>&1 || git stash pop "$ref" >/dev/null 2>&1; }; then
     STASHED=0
     info "restored the stashed untracked file(s)"
   else
     echo "⚠️  could not restore the stashed untracked file(s) automatically." >&2
-    echo "    They are safe in the stash: git stash pop stash@{0}" >&2
+    echo "    They are safe in the stash: git stash pop $(stash_hint "$STASH_SHA")" >&2
   fi
 }
 
 # restore_tracked_stash — returns 0 when the tracked changes are back in the worktree.
 restore_tracked_stash() {
   [ "$TSTASHED" = "1" ] || return 0
-  if git stash pop --index 'stash@{0}' >/dev/null 2>&1 || git stash pop 'stash@{0}' >/dev/null 2>&1; then
+  local ref; ref="$(stash_ref_of "$TSTASH_SHA")"
+  if [ -n "$ref" ] && { git stash pop --index "$ref" >/dev/null 2>&1 || git stash pop "$ref" >/dev/null 2>&1; }; then
     TSTASHED=0
     info "restored the main worktree's tracked changes"
     return 0
   fi
   echo "⚠️  could not restore the stashed tracked changes automatically." >&2
-  echo "    They are safe in the stash: git stash pop stash@{0}" >&2
+  echo "    They are safe in the stash: git stash pop $(stash_hint "$TSTASH_SHA")" >&2
   return 1
 }
 
-# Undo both stashes, newest first, so each pop addresses stash@{0}.
+if [ "$COLLIDE_N" -gt 0 ]; then
+  before="$(stash_top)"
+  # --pathspec-from-file keeps a large collision set off the command line, where Windows caps
+  # the total argv length. --literal-pathspecs: a name like "a[1].txt" must not glob.
+  printf '%s\0' "${COLLIDE_LIST[@]}" \
+    | git --literal-pathspecs stash push -u -m "worktree-cycle: untracked files overwritten by $BRANCH → $BASE" \
+        --pathspec-from-file=- --pathspec-file-nul \
+    || die "could not stash the colliding untracked files — nothing was merged"
+  STASH_SHA="$(stash_top)"
+  [ -n "$STASH_SHA" ] && [ "$STASH_SHA" != "$before" ] \
+    || die "stashing the $COLLIDE_N colliding untracked file(s) saved nothing — nothing was merged:
+    $(printf '%s ' "${COLLIDE_LIST[@]}")"
+  STASHED=1
+  info "stashed $COLLIDE_N untracked file(s) into $(stash_hint "$STASH_SHA") ($(git rev-parse --short "$STASH_SHA"))"
+fi
+
+if [ "$TRACKED_DIRTY" = "1" ]; then
+  before="$(stash_top)"
+  pushed=1
+  git stash push -m "worktree-cycle: tracked changes parked across $BRANCH → $BASE" || pushed=0
+  TSTASH_SHA="$(stash_top)"
+  if [ "$pushed" = 0 ] || [ -z "$TSTASH_SHA" ] || [ "$TSTASH_SHA" = "$before" ]; then
+    TSTASH_SHA=""
+    restore_untracked_stash
+    die "could not stash the tracked changes — nothing was merged"
+  fi
+  TSTASHED=1
+  info "stashed the main worktree's tracked changes (restored after the commit)"
+fi
+
 restore_all_stashes() {
   restore_tracked_stash || true
   restore_untracked_stash
@@ -530,7 +576,7 @@ if ! git commit -F "$msgfile"; then
   # working tree, so a pop would fail or clobber. Name the ref instead.
   stash_note=""
   [ "$TSTASHED" = "1" ] && stash_note="$stash_note
-    Your tracked changes are parked in the newest stash: git stash pop stash@{0}"
+    Your tracked changes are parked in the stash: git stash pop $(stash_hint "$TSTASH_SHA")"
   [ "$STASHED" = "1" ] && stash_note="$stash_note
     Your stashed untracked file(s) are parked too — see 'git stash list'."
   why="a rejecting hook"
@@ -658,7 +704,7 @@ if [ "$cleanup_failed" -ne 0 ]; then
     echo "        3. git -C \"$MAIN\" worktree prune" >&2
   fi
   [ "$BRANCH_LEFTOVER" = "1" ] && echo "      - git -C \"$MAIN\" branch -D $BRANCH" >&2
-  [ "$tracked_restore_failed" = "1" ] && echo "      - your tracked changes are still stashed: git -C \"$MAIN\" stash pop stash@{0}" >&2
+  [ "$tracked_restore_failed" = "1" ] && echo "      - your tracked changes are still stashed: git -C \"$MAIN\" stash pop $(stash_hint "$TSTASH_SHA")" >&2
   exit 1
 fi
 
@@ -674,8 +720,8 @@ if [ "$STASHED" = "1" ]; then
   # Not popped on purpose: the merged commit supersedes those drafts, and popping would
   # overwrite the merged content. Kept so the pre-merge version is never silently lost.
   echo "   $COLLIDE_N untracked file(s) were stashed and left there — the merge supersedes them:"
-  echo "     inspect: git -C \"$MAIN\" stash show -p --include-untracked ${STASH_SHA:-stash@{0\}}"
-  echo "     discard: git -C \"$MAIN\" stash drop stash@{0}"
+  echo "     inspect: git -C \"$MAIN\" stash show -p --include-untracked $STASH_SHA"
+  echo "     discard: git -C \"$MAIN\" stash drop $(stash_hint "$STASH_SHA")"
 fi
 if [ "$STRATEGY" = "pr" ]; then
   # The server may have kept the remote branch; deleting it is a network step, so it is named

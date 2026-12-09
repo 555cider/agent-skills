@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shutil
 import subprocess
@@ -9,12 +11,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "plan-graph.py"
 SHARED_COPY = SKILL.parent / "worktree-cycle" / "scripts" / "worktree_overlap.py"
 sys.path.insert(0, str(SKILL / "scripts"))
 
+from plan_graph import cli  # noqa: E402
 from plan_graph.loose import classify, status_line  # noqa: E402
 
 HUD = """# 뷰포트 HUD 개편
@@ -323,6 +327,42 @@ class OtherWorktreeTests(CliCase):
         self.assertIn("2026-11-01-shared", context["data"]["selected"])
         others = context["data"]["other_worktrees"]
         self.assertEqual([Path(item["path"]).resolve() for item in others], [self.a.resolve()])
+
+    def test_context_reports_what_it_could_not_compare(self) -> None:
+        self.git(self.root, "config", "branch.a.worktreeCycleBase", "gone")
+        self.addCleanup(self.git, self.root, "config", "--unset", "branch.a.worktreeCycleBase")
+        overlap = self.run_cli("overlap", cwd=self.b)
+        self.assertTrue(any("cannot compare with base 'gone'" in item for item in overlap["data"]["warnings"]))
+        context = self.run_cli("context", cwd=self.b)
+        incomplete = [item for item in context["diagnostics"] if item["code"] == "other_worktrees_incomplete"]
+        self.assertTrue(any("cannot compare with base 'gone'" in item["message"] for item in incomplete))
+
+        output = io.StringIO()
+        with mock.patch.object(cli.crossworktree, "collect", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stdout(output):
+            cli.main(["context", "--path", "src/x.py", "--root", str(self.b), "--json"])
+        payload = json.loads(output.getvalue())
+        self.assertTrue(payload["ok"])
+        self.assertIn(
+            ("other_worktrees_incomplete", "other worktrees not read (boom)"),
+            [(item["code"], item["message"]) for item in payload["diagnostics"]],
+        )
+
+    def test_detached_main_worktree_is_incomplete_not_clean(self) -> None:
+        self.git(self.root, "checkout", "-q", "--detach")
+        self.addCleanup(self.git, self.root, "checkout", "-q", "main")
+        payload = self.run_cli("overlap", "--path", "src/x.py", cwd=self.b)
+        warned = [item for item in payload["data"]["warnings"] if "no base branch" in item]
+        self.assertEqual(
+            sorted(Path(item.split(": no base branch")[0]).resolve() for item in warned),
+            sorted([self.a.resolve(), self.b.resolve()]),
+        )
+        if SHARED_COPY.exists():
+            result = subprocess.run(
+                [sys.executable, str(SHARED_COPY), "check", "--repo", str(self.root), "--branch", "b"],
+                capture_output=True, text=True, encoding="utf-8", timeout=60, check=True,
+            )
+            self.assertIn("overlap check incomplete", result.stderr)
 
     def test_unignored_nested_worktree_is_not_a_change(self) -> None:
         nested = self.root / ".worktrees" / "c"

@@ -342,7 +342,7 @@ def test_a_batch_can_be_approved_in_one_decision(adopted, memory):
     assert not service.review_list(project, all_projects=True)
 
 
-@pytest.mark.parametrize("axis", ["repo"])
+@pytest.mark.parametrize("axis", ["scope", "repo"])
 def test_a_batch_approval_can_be_narrowed_to_one_group(adopted, memory, repo, axis):
     """The groups the report counts are the groups that can be resolved.
 

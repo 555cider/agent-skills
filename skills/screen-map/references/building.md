@@ -102,6 +102,10 @@ as one screen.
    `incomplete` (a checkpoint whose crawl never reported finishing), `interrupted` (Ctrl-C), or
    `crashed`. Treat all three as partial and re-crawl; only `null` means the map is whole.
 
+   An entrypoint whose document answers 4xx/5xx, or that draws no landmark, heading or action
+   within the settle timeout, fails the crawl (exit 2) before any action, and the existing map is
+   left as it was. Check `baseUrl`, `entrypoints`, and that the app is running.
+
 5. Read `map.md`, confirm the screen names make sense, and commit `map.json` and `map.md`. A commit
    containing only those generated artifacts remains fresh; later app or config changes make it stale.
 

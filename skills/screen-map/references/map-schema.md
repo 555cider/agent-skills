@@ -90,6 +90,7 @@ suspect.
       "key": "click:button:전체",    // identity: numeric tokens dropped from the name
       "ambiguous": false,            // true when only position disambiguated it
       "fallbackUsed": false,         // true when the key missed and cssFallback matched
+                                     //   (same name or link destination, same class)
       "inNav": false                 // inside a nav landmark; half of what makes a control global
     },
     "class": "safe",                 // "safe" | "mutating" | "destructive"
@@ -110,7 +111,7 @@ suspect.
 
   "coverage": {
     "states": 24, "actionsSeen": 118, "executed": 71,
-    "notExecuted": 41,                                // every edge that is not `verified`
+    "notExecuted": 41,                                // every edge neither `verified` nor `observed`
     "unexplored": 18, "sampled": 17, "blocked": 6, "failed": 0,   // and its parts; these sum to it
     "frontier": ["/orders :: click:button:내보내기"]   // queued but never reached
   }
@@ -162,6 +163,8 @@ every skipped edge; raise `budget.listSamples` when the rows genuinely lead some
 **`coverage.notExecuted` is the total; `blocked` is one status inside it.** They used to be the same
 number under the second name, so `sampled` was counted twice — beside `blocked` and again inside it.
 Read `notExecuted` for "how much of the app was never pressed" and the four status counts for why.
+An `observed` edge is not in it: somebody pressed it while `record` watched. `status`, `crawl`'s
+`notExecuted` list and the "Not executed" section of `map.md` count the same four statuses.
 
 **Routing prefers `verified` + `safe`, and says when it could not get one.** A path containing a
 mutating step is not reproducible, so `route` reports no path rather than hand back something that
@@ -255,7 +258,9 @@ a name holding such a token becomes an anchored regular expression in which that
 and must hold a digit (`/^\s*메일함(?:\s*\S*\d\S*)?\s*$/` matches `메일함 13` and `메일함`, not
 `메일함 전체`), and a step taken inside an open dialog, menu or listbox is scoped to it
 (`page.getByRole('dialog').getByRole(…)`), since the same name often sits on the page behind. When `fallbackUsed` is true the control was found by
-CSS position rather than by name — that route is more brittle than the rest.
+CSS position rather than by key — that route is more brittle than the rest. The position is trusted
+only when the control there has the stored name (or, for a link, the stored destination) and the
+stored class; anything else is reported `stale` and not pressed.
 
 `href` is the resolved absolute destination used for origin checks. `hrefRaw` preserves the anchor's
 literal attribute so same-name links can produce distinct Playwright locators without falling back

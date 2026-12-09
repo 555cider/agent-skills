@@ -839,9 +839,6 @@ async function runPointerProbe(cdp, sessionId, isMobile, settings, whitelist = [
   const whitelistJson = JSON.stringify(whitelist || []);
   const plan = await runtimeJson(cdp, sessionId,
     `window.__uiAuditPointerProbe.plan(${whitelistJson},${maxTargets},${denseGapPx},${JSON.stringify(contrast || {})})`);
-  if (!plan.hoverCapable) {
-    return { findings: [], proof: { status: 'not-applicable', reason: 'viewport does not expose a fine hover pointer', expected: plan.expected || 0, checked: 0, missing: 0, maxTargets } };
-  }
   if (!plan.expected) return { findings: [], proof: { status: 'not-applicable', expected: 0, checked: 0, missing: 0, maxTargets } };
 
   const missingTargets = [];
@@ -1369,6 +1366,12 @@ try {
       cell.stateSetup = { status: setupProof.status, actions: setupProof.actions, assertions: setupProof.assertions };
       if (setupProof.configured) await nextPaint(cdp, sessionId);
       timings.stateSetupMs = Date.now() - setupStarted;
+      // Probe findings are matched against baseline selectors as strings; the page adds each
+      // entry's selector in the current shape for the element it names (see audit.js).
+      let cellBaseline = baseline;
+      try {
+        cellBaseline = await runtimeJson(cdp, sessionId, `window.__uiAuditBaselineAliases(${JSON.stringify(baseline)})`) || baseline;
+      } catch {}
 
       const detectStarted = Date.now();
       for (let positionIndex = 0; positionIndex < scrollPositions.length; positionIndex++) {
@@ -1378,7 +1381,7 @@ try {
         await cdp.send('Runtime.evaluate', { expression: expr }, sessionId);
         await nextPaint(cdp, sessionId);
         const rulePhase = positionIndex === 0 ? 'all' : 'viewport';
-        const acfg = JSON.stringify({ ...auditCfg, route, theme, state, adaptation, isMobile: !!vp.isMobile, baseline, rulePhase });
+        const acfg = JSON.stringify({ ...auditCfg, route, theme, state, adaptation, isMobile: !!vp.isMobile, baseline: cellBaseline, rulePhase });
         const report = await runtimeJson(cdp, sessionId, `window.__uiAudit(${acfg})`);
         const reportRuleCoverage = assessRuleCoverage(report.coverage, { scroll: sp, phase: rulePhase });
         cellRuleCoverage.push(reportRuleCoverage);
@@ -1401,7 +1404,7 @@ try {
       let pointer;
       try {
         pointer = adaptation === 'none'
-          ? await runPointerProbe(cdp, sessionId, !!vp.isMobile, hoverSettings, auditCfg.whitelist || [], baseline, auditCfg.contrast)
+          ? await runPointerProbe(cdp, sessionId, !!vp.isMobile, hoverSettings, auditCfg.whitelist || [], cellBaseline, auditCfg.contrast)
           : { findings: [], proof: { status: 'not-applicable', reason: 'hover is not part of adaptation coverage', expected: 0, checked: 0, missing: 0 } };
       } catch (error) {
         pointer = { findings: [], proof: { status: 'error', reason: String(error && error.message || error), expected: 0, checked: 0, missing: 0 } };
@@ -1414,7 +1417,7 @@ try {
       }
 
       const keyboardStarted = Date.now();
-      const keyboard = await runKeyboardProbe(cdp, sessionId, keyboardSettings, auditCfg.whitelist || [], baseline);
+      const keyboard = await runKeyboardProbe(cdp, sessionId, keyboardSettings, auditCfg.whitelist || [], cellBaseline);
       timings.keyboardMs = Date.now() - keyboardStarted;
       cell.keyboardProbe = keyboard.proof;
       if (['checked', 'not-applicable'].includes(keyboard.proof.status)) {
@@ -1444,7 +1447,7 @@ try {
       let motion;
       try {
         motion = adaptation === 'none'
-          ? await runReducedMotionProbe(cdp, sessionId, theme, auditCfg.whitelist || [], baseline)
+          ? await runReducedMotionProbe(cdp, sessionId, theme, auditCfg.whitelist || [], cellBaseline)
           : { findings: [], proof: { status: 'not-applicable', reason: 'reduced motion is not part of adaptation coverage', running: 0, reported: 0 } };
       } catch (error) {
         motion = { findings: [], proof: { status: 'error', reason: String(error && error.message || error), running: 0, reported: 0 } };
@@ -1461,7 +1464,7 @@ try {
       const escapeStarted = Date.now();
       let escape;
       try {
-        escape = await runEscapeProbe(cdp, sessionId, keyboardSettings, auditCfg.whitelist || [], baseline);
+        escape = await runEscapeProbe(cdp, sessionId, keyboardSettings, auditCfg.whitelist || [], cellBaseline);
       } catch (error) {
         escape = { findings: [], proof: { status: 'error', reason: String(error && error.message || error), dialogs: 0, probed: 0, closed: 0 } };
       }
@@ -1472,7 +1475,7 @@ try {
         addSignal(signal, cellFindings, cellAdvisories);
       }
 
-      const scriptSignals = scriptErrorSignals(scriptErrors, baseline);
+      const scriptSignals = scriptErrorSignals(scriptErrors, cellBaseline);
       cell.scriptErrors = { status: 'checked', uncaught: scriptErrors.length, reported: scriptSignals.length };
       for (const signal of scriptSignals) {
         signal.scroll = 'runtime'; signal.cell = identity;

@@ -150,9 +150,13 @@ def test_defer_capture_hands_the_payload_to_a_background_hook(tmp_path, monkeypa
     )
     args = argparse.Namespace(memory_home=str(tmp_path), harness="codex", cwd=None)
     cli._defer_capture(args, {"prompt": "한글 prompt"}, "user_prompt")
-    assert started == [
-        (["hook", "--harness", "codex", "--event", "user_prompt"], '{"prompt": "한글 prompt"}'.encode("utf-8"), "1")
-    ]
+    assert len(started) == 1
+    argv, stdin, switch = started[0]
+    assert argv[0] == "hook"
+    assert argv[argv.index("--harness") + 1] == "codex"
+    assert argv[argv.index("--event") + 1] == "user_prompt"
+    assert json.loads(stdin.decode("utf-8")) == {"prompt": "한글 prompt"}
+    assert switch == "1"
     # Only the child sees the switch.
     assert cli.DEFERRED_CAPTURE_ENV not in os.environ
 
@@ -203,19 +207,6 @@ def test_feedback_accepts_several_ids_all_or_nothing(memory):
     assert result["memory_ids"] == [first["id"], second["id"]]
     assert db.conn.execute("SELECT count(*) FROM retrieval_feedback WHERE used=0").fetchone()[0] == 2
     assert "<memory-id> [<memory-id> ...]" in packet["context"]
-
-
-# ------------------------------------------------------------------ retention
-def _old_query(db: Database, memory_id: str) -> None:
-    old = "2000-01-01T00:00:00.000Z"
-    db.conn.execute(
-        "INSERT INTO retrieval_queries(id,repo_key,prompt_hash,mode,harness,created_at) VALUES('qry_old','r','h','recall','generic',?)",
-        (old,),
-    )
-    db.conn.execute(
-        "INSERT INTO retrieval_feedback(query_id,memory_id,exposed,created_at,updated_at) VALUES('qry_old',?,1,?,?)",
-        (memory_id, old, old),
-    )
 
 
 # ------------------------------------------------------------------ instructions

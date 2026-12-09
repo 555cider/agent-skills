@@ -30,9 +30,13 @@ function normalizePath(repoRoot, path) {
   return rel;
 }
 
+const SOURCE_EXTENSIONS = ["js", "jsx", "ts", "tsx", "cjs", "cjsx", "cts", "ctsx", "mjs", "mjsx", "mts", "mtsx",
+  "css", "scss", "sass", "less", "vue", "svelte", "htm", "html", "mdx"];
+const SOURCE_PATTERN = new RegExp(`\\.(?:${SOURCE_EXTENSIONS.join("|")})$`);
+
 function sourceFile(path) {
   if (/^(?:node_modules|\.git|dist|build|\.next|out|coverage)\//.test(path)) return false;
-  return /\.(?:[cm]?[jt]sx?|css|scss|sass|less|vue|svelte|html?|mdx)$/.test(path);
+  return SOURCE_PATTERN.test(path);
 }
 
 function safeFilePath(repoRoot, path) {
@@ -57,13 +61,21 @@ function available(binary) {
   return probe.status === 0;
 }
 
+const searchErrors = new Set();
+
+// rg exits 2 when any file failed (permission denied, locked) even if it printed matches, so
+// stdout is kept and the error is reported. The glob keeps rg on source files, so an unreadable
+// asset elsewhere in the repository is not reported as a failed search.
 function fixedMatches(repoRoot, files, query, useRg) {
   if (!query || query.length < 2 || query.length > 800) return [];
   if (useRg) {
-    const found = run("rg", ["-l", "-F", "--no-messages", "--", query, repoRoot], repoRoot);
-    if (found.status !== 0 && found.status !== 1) return [];
+    const found = run("rg", ["-l", "-F", "-g", `*.{${SOURCE_EXTENSIONS.join(",")}}`, "--", query, repoRoot], repoRoot);
+    if (found.status !== 0 && found.status !== 1) {
+      const detail = (found.stderr || "").trim() || found.error?.message || `rg exited ${found.status ?? found.signal}`;
+      for (const line of detail.split(/\r?\n/).filter(Boolean)) searchErrors.add(line.trim());
+    }
     const allowed = new Set(files);
-    return found.stdout.split(/\r?\n/).filter(Boolean).map((path) => normalizePath(repoRoot, path))
+    return (found.stdout || "").split(/\r?\n/).filter(Boolean).map((path) => normalizePath(repoRoot, path))
       .filter((path) => path && allowed.has(path));
   }
   const result = [];
@@ -71,7 +83,9 @@ function fixedMatches(repoRoot, files, query, useRg) {
     try {
       const safePath = safeFilePath(repoRoot, path);
       if (safePath && readFileSync(safePath, "utf8").includes(query)) result.push(path);
-    } catch { /* unreadable source is not a candidate */ }
+    } catch (error) {
+      searchErrors.add(`${path}: ${error.message}`);
+    }
   }
   return result;
 }
@@ -131,12 +145,11 @@ catch { fail(`repo does not exist: ${repoArg}`); }
 let request;
 try { request = readInput(inputArg); }
 catch (error) { fail(`could not read input: ${error.message}`); }
+// A request.json carries payload.picks; a `snapshot` event without --instruction-file carries payload.pick.
 const picks = Array.isArray(request.payload?.picks)
   ? request.payload.picks
-  : Array.isArray(request.picks)
-    ? request.picks
-    : request.element ? [request.element] : [];
-if (!Array.isArray(picks) || !picks.length) fail("input does not contain any picks");
+  : request.payload?.pick ? [request.payload.pick] : [];
+if (!picks.length) fail("input does not contain any picks");
 const files = listFiles(repoRoot);
 const fileSet = new Set(files);
 const useRg = available("rg");
@@ -156,10 +169,10 @@ function addDirect(family, label, path, weight) {
 for (const pick of picks) {
   const attrs = pick.attributes || {};
   addSignal("attribute", "data-testid", attrs.dataTestId, 0.42);
-  addSignal("attribute", "aria-label", attrs.ariaLabel || pick.ariaLabel, 0.36);
-  addSignal("attribute", "id", attrs.id || pick.id, 0.34);
-  addSignal("attribute", "name", attrs.name || pick.name, 0.3);
-  const classes = attrs.class || pick.className || "";
+  addSignal("attribute", "aria-label", attrs.ariaLabel, 0.36);
+  addSignal("attribute", "id", attrs.id, 0.34);
+  addSignal("attribute", "name", attrs.name, 0.3);
+  const classes = attrs.class || "";
   const sequence = cleanText(classes, 400);
   if (sequence && sequence.includes(" ")) addSignal("class", "class sequence", sequence, 0.38);
   for (const token of classTokens(classes)) addSignal("class", `class ${token}`, token, 0.16);
@@ -218,6 +231,10 @@ const ranked = Array.from(candidates.values()).map((entry) => {
   };
 }).sort((a, b) => b.score - a.score || a.path.localeCompare(b.path)).slice(0, 8);
 
+const errorSummary = Array.from(searchErrors).slice(0, 3).join("; ")
+  + (searchErrors.size > 3 ? `; and ${searchErrors.size - 3} more` : "");
+if (!ranked.length && searchErrors.size) fail(`source search failed and matched nothing: ${errorSummary}`);
+
 const top = ranked[0];
 const second = ranked[1];
 const margin = top ? top.score - (second?.score || 0) : 0;
@@ -226,6 +243,7 @@ const confidence = top && top.score >= 0.82 && top.signalFamilies.length >= 2 &&
   : top && top.score >= 0.55 ? "medium" : "low";
 const warnings = [];
 if (!useRg) warnings.push("rg was unavailable; used the slower Node file-scan fallback");
+if (searchErrors.size) warnings.push(`source search could not read every file: ${errorSummary}`);
 if (!ranked.length) warnings.push("no source file matched the selected element evidence");
 if (top && second && margin < 0.12) warnings.push(`top candidates are separated by only ${margin.toFixed(3)}`);
 if (top && top.signalFamilies.length < 2) warnings.push("top candidate lacks two independent signal families");

@@ -112,9 +112,6 @@ class Plan:
         )
         return data
 
-    def with_metadata(self, **updates: object) -> "Plan":
-        return replace(self, **updates)
-
     def as_summary(self) -> dict[str, object]:
         summary: dict[str, object] = {
             "id": self.id,

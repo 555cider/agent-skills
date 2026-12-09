@@ -13,14 +13,16 @@ contract checks measured findings and review advisories independently.
 | `kitchensink.html` | a broad defect set | horizontal overflow, ancestor collapse, text clip, target size, off-viewport content, sticky overlap, invisible content, broken image, CLS |
 | `layout.html` | layout polish regressions | lone narrow element on its own row, too many buttons in one row |
 | `modal.html` / `modal-trapped.html` / `modal-wrong-wrap.html` | leaky, correct, and internally mis-wrapped modal focus | trusted initial/forward/reverse focus containment; correct trap emits no `focusTrapLeak` |
+| `modal-trapped-id.html` | a correct trap under an ancestor with an id | the keyboard probe's dialog selector equals the audit's, so the proven trap clears `focusTrapLeak` |
 | `focus-obscured.html` | a control painted completely behind fixed UI | `focusObscured` from trusted Tab traversal |
 | `state-setup-modal.html` | an interaction state closed on first load | structured click + visible expectation, followed by modal keyboard audit |
 | `context-isolation.html` | storage leaking between matrix cells | fresh storage in every browser context |
 | `interaction-layout.html` | screenshot-like search/count/sort control group | row inset mismatch, orphaned sort control, dense cursor-only hover |
 | `hover-valid.html` | valid background, underline, child-icon, and tooltip hover treatments | no `missingHoverFeedback` and no hover-state rule |
+| `component-twins.html` | three copies of one component deeper than six steps, behind a hidden drawer copy | one selector per copy: `effectiveContrast` on each, `missingHoverFeedback` only on the copy without hover; whitelist and baseline for one copy leave the others (run.sh) |
 | `hover-motion.html` | growing/lifting/bolding hover, a link that fades on hover, icon buttons with and without tooltips, tooltips that explain in sentences, a loop that ignores reduced motion, uncaught errors | `hoverLayoutShift`, `hoverStateContrast`, `iconButtonNoTooltip`, `tooltipVerbose`, `reducedMotionIgnored`, `scriptError`; colour-only hover, a name plus shortcut line in a title, a hover card, title and delayed `role=tooltip`, a loop stopped by `prefers-reduced-motion`, a spinner in `role=status`, and a caught error stay quiet |
 | `target-size.html` | WCAG 24px spacing exception | 4px-gap pair passes, 2px-gap pair fails, inline/exempt targets pass |
-| `focus-indicator.html` | trusted focus appearance | missing and low-contrast rings fail; complex ring requires review |
+| `focus-indicator.html` | trusted focus appearance | missing and low-contrast rings fail (also on an oklch panel, translucent ring or border); complex ring requires review; a changed bottom border is measured instead of the top |
 | `adaptations.html` | 200% zoom and 320px reflow | overflow appears only in adaptation cells; internal table scroll passes |
 | `state-mock.html` | CDP Fetch forcing | empty/error/loading each records a real interception |
 | `realistic-clean.html` | anonymized app-shell patterns | CTA pair, text descendants, skip link, and valid status tabs stay quiet |
@@ -31,7 +33,7 @@ contract checks measured findings and review advisories independently.
 | `copy-register.html` | 해요체 and 합니다체 on one screen | `mixedSpeechLevel` |
 | `drift.html` | mixed radii, shadows, and hues on peer components | `designSystemDrift` |
 | `paleprimary.html` | an enabled primary button painted like a disabled one | `disabledLookingPrimary` |
-| `modern-color-functions.html` | oklab/oklch/color-mix colours as Tailwind v4 emits them | `effectiveContrast` measured, not silently skipped |
+| `modern-color-functions.html` | oklab/oklch/srgb/lab/lch/display-p3 colours, as Chrome returns them verbatim | `effectiveContrast` measured, not silently skipped |
 | `modal-front-overlay.html` | a modal with no backdrop over live content | `missingModalBackdrop` |
 | `escape-exempt.html` | a documented non-dismissible dialog | reasoned `data-ui-audit-escape-exempt` keeps `modalEscapeUnhandled` quiet |
 | `widget-contract.html` | broken tabs, placeholder-only labels, lone radio, toggle in a submit form, orphaned error, hidden desktop nav | each widget-contract rule; Risk/Polish only, so exit 0 |

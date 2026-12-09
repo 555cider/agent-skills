@@ -73,7 +73,7 @@
     contrast: { normal: 4.5, large: 3.0, nonText: 3.0, colorCue: 3.0 },
     // chroma = max(r,g,b) - min(r,g,b) of the composited fill, 0-255
     color: { selectionChromaMin: 40, cellChromaMin: 12 },
-    tap: { fail: 24, risk: 44, crowdGap: 8 },     // CSS px (WCAG 2.5.8 = 24, comfortable = 44)
+    tap: { fail: 24, risk: 44 },     // CSS px (WCAG 2.5.8 = 24, comfortable = 44)
     overflowTolerancePx: 1,
     collapsePx: 3,
     cls: { risk: 0.1, fail: 0.25 },
@@ -83,7 +83,6 @@
       maxShadows: 4,
       maxAccentHues: 6,
       maxFontPairs: 10,
-      lineLenMin: 45,
       lineLenMax: 95,
       tinyTextPx: 11,
       bodyTextMinChars: 40,
@@ -223,7 +222,9 @@
   function audit(userConfig) {
     nthCache = new WeakMap();
     nthCacheOn = true;
+    runPaths = { owners: new Map(), byElement: new Map(), single: new Map() };
     var cfg = merge(DEFAULTS, userConfig || {});
+    cfg.baseline = baselineWithAliases(cfg.baseline);
     var isMobile = cfg.isMobile == null ? root.innerWidth <= 600 : !!cfg.isMobile;
     var findings = [];
     var rulesExpected = [];
@@ -259,7 +260,6 @@
     try {
       RULES.forEach(function (rule) {
         if (cfg.rulePhase === 'viewport' && rule.phase !== 'viewport') return;
-        if (cfg.rulePhase === 'document' && rule.phase !== 'document') return;
         var name = rule.name, fn = rule.fn;
         rulesExpected.push(name);
         try {
@@ -280,6 +280,7 @@
       if (cfg.baseline.some(function (b) { return b.rule === f.rule && b.selector === f.selector; })) { suppressed.baseline++; return false; }
       return true;
     });
+    runPaths = null;
     clean = dedupeSignals(clean);
 
     var metaByName = {};
@@ -466,7 +467,7 @@
   }
 
   function ruleNonTextContrast(ctx) {
-    var min = Number(ctx.cfg.contrast.nonText || 3);
+    var min = cfgNumber(ctx.cfg.contrast.nonText, 3);
     var fieldSelector = 'textarea,select,' +
       'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset])' +
       ':not([type=image]):not([type=range]):not([type=color]):not([type=file])';
@@ -541,7 +542,7 @@
   }
 
   function ruleInlineLinkAffordance(ctx) {
-    var min = Number(ctx.cfg.contrast.colorCue || 3);
+    var min = cfgNumber(ctx.cfg.contrast.colorCue, 3);
     qsa('a[href]').forEach(function (link) {
       if (!isVisible(link) || isExempt(link)) return;
       if (link.closest('nav,[role=navigation],[role=menu],[role=toolbar],[role=tablist],button,[role=button],h1,h2,h3,h4,h5,h6')) return;
@@ -1269,7 +1270,7 @@
 
   function ruleTinyText(ctx) {
     var cfg = ctx.cfg.polish || { tinyTextPx: 11 };
-    var threshold = cfg.tinyTextPx || 11;
+    var threshold = cfgNumber(cfg.tinyTextPx, 11);
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: function (n) {
         return n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -1308,7 +1309,7 @@
     inputs.forEach(function (el) {
       if (el.closest('label')) return;
       if (el.id) {
-        var lbl = document.querySelector('label[for="' + cssEscape(el.id) + '"]');
+        var lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
         if (lbl) return;
       }
       if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) return;
@@ -1322,7 +1323,7 @@
 
   function ruleLineLength(ctx) {
     var cfg = ctx.cfg.polish || { lineLenMax: 95 };
-    var maxLen = cfg.lineLenMax || 95;
+    var maxLen = cfgNumber(cfg.lineLenMax, 95);
     var textEls = qsa('p, article, section, div, span').filter(function (el) {
       if (!isVisible(el) || isExempt(el) || !hasOwnText(el)) return false;
       if (el.closest('pre, code, svg, math, script, style, nav, table, form, button, [role=button]')) return false;
@@ -1424,8 +1425,8 @@
   }
 
   function ruleControlGroupSpacing(ctx) {
-    var minInset = Number(ctx.cfg.layout.controlGroupMinInset || 8);
-    var maxDelta = Number(ctx.cfg.layout.controlGroupRowInsetDelta || 12);
+    var minInset = cfgNumber(ctx.cfg.layout.controlGroupMinInset, 8);
+    var maxDelta = cfgNumber(ctx.cfg.layout.controlGroupRowInsetDelta, 12);
     semanticControlGroups().forEach(function (group) {
       if (!styledControlSurface(group)) return;
       var data = group.__uiAuditControlGroupData || controlGroupData(group);
@@ -1451,8 +1452,8 @@
   }
 
   function ruleOrphanedControlRow(ctx) {
-    var maxWidth = Number(ctx.cfg.layout.orphanControlMaxWidth || 180);
-    var maxRatio = Number(ctx.cfg.layout.orphanControlMaxRatio || 0.25);
+    var maxWidth = cfgNumber(ctx.cfg.layout.orphanControlMaxWidth, 180);
+    var maxRatio = cfgNumber(ctx.cfg.layout.orphanControlMaxRatio, 0.25);
     semanticControlGroups().forEach(function (group) {
       if (group.matches('[data-ui-audit-stacked=true]')) return;
       var data = group.__uiAuditControlGroupData || controlGroupData(group);
@@ -1539,7 +1540,7 @@
   }
 
   function ruleBodyTextLineHeight(ctx) {
-    var min = Number((ctx.cfg.polish && ctx.cfg.polish.bodyLineHeight) || 1.5);
+    var min = cfgNumber(ctx.cfg.polish && ctx.cfg.polish.bodyLineHeight, 1.5);
     bodyTextCandidates(ctx).forEach(function (candidate) {
       var lineHeight = candidate.style.lineHeight;
       if (lineHeight === 'normal') return;
@@ -2417,9 +2418,9 @@
   var COUNTER_VALUE = /^[+\-−±▲▼△▽↑↓]?\s*[\d.,]+\s*[%+]?$/;
   function ruleFreeformValueBadge(ctx) {
     var copy = ctx.cfg.copy || {};
-    var maxChars = Number(copy.badgeMaxChars || 20);
-    var minDistinct = Number(copy.badgeSlotMinDistinct || 8);
-    var minRatio = Number(copy.badgeSlotDistinctRatio || 0.8);
+    var maxChars = cfgNumber(copy.badgeMaxChars, 20);
+    var minDistinct = cfgNumber(copy.badgeSlotMinDistinct, 8);
+    var minRatio = cfgNumber(copy.badgeSlotDistinctRatio, 0.8);
     var accepted = [];
     var slots = {}, order = [];
     ctx.elements.forEach(function (el) {
@@ -2606,7 +2607,7 @@
   }
 
   function ruleButtonLabelPunctuation(ctx) {
-    var maxChars = Number((ctx.cfg.copy || {}).buttonMaxChars || 25);
+    var maxChars = cfgNumber((ctx.cfg.copy || {}).buttonMaxChars, 25);
     buttonCopyCandidates(ctx).forEach(function (item) {
       var reasons = [];
       // A trailing ellipsis is the "opens a further step" convention, not sentence punctuation.
@@ -2656,7 +2657,7 @@
   var KO_POLITE_END = /([가-힣]요|죠)$/;
   var KO_YO_NOUN = /(필요|중요|주요|개요|수요|강요|동요|요요)$/;
   function ruleMixedSpeechLevel(ctx) {
-    var minEach = Number((ctx.cfg.copy || {}).speechLevelMinEach || 2);
+    var minEach = cfgNumber((ctx.cfg.copy || {}).speechLevelMinEach, 2);
     var formal = [], polite = [];
     var seen = [];
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -2898,7 +2899,7 @@
   }
 
   function ruleButtonVariantSprawl(ctx) {
-    var max = (ctx.cfg.button && ctx.cfg.button.maxVariants) || 5;
+    var max = cfgNumber(ctx.cfg.button && ctx.cfg.button.maxVariants, 5);
     var items = craftVariantCandidates(ctx);
     ['text', 'icon'].forEach(function (kind) {
       var clusters = {}, order = [];
@@ -5493,7 +5494,7 @@
     var wrapping = el.closest('label');
     if (wrapping && isVisible(wrapping) && !isExempt(wrapping) && (wrapping.innerText || '').trim()) return true;
     if (el.id) {
-      var associated = document.querySelector('label[for="' + cssEscape(el.id) + '"]');
+      var associated = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
       if (associated && isVisible(associated) && !isExempt(associated) && (associated.innerText || '').trim()) return true;
     }
     return referencedVisibleText(el, 'aria-labelledby');
@@ -5566,8 +5567,8 @@
     qsa('svg,svg *', control).forEach(function (node) {
       if (!isVisible(node)) return;
       var cs = getComputedStyle(node);
-      add(cs.fill, parseFloat(cs.fillOpacity) || 1, 'fill');
-      if ((parseFloat(cs.strokeWidth) || 0) > 0) add(cs.stroke, parseFloat(cs.strokeOpacity) || 1, 'stroke');
+      add(cs.fill, finiteOr(parseFloat(cs.fillOpacity), 1), 'fill');
+      if ((parseFloat(cs.strokeWidth) || 0) > 0) add(cs.stroke, finiteOr(parseFloat(cs.strokeOpacity), 1), 'stroke');
     });
     return Object.keys(paints).map(function (key) { return paints[key]; });
 
@@ -5634,8 +5635,8 @@
   function bodyTextCandidates(ctx) {
     if (ctx.bodyTextCandidates) return ctx.bodyTextCandidates;
     var cfg = ctx.cfg.polish || {};
-    var minChars = Number(cfg.bodyTextMinChars || 40);
-    var minLines = Number(cfg.bodyTextMinLines || 3);
+    var minChars = cfgNumber(cfg.bodyTextMinChars, 40);
+    var minLines = cfgNumber(cfg.bodyTextMinLines, 3);
     ctx.bodyTextCandidates = qsa('p,li,dd,dt,blockquote').map(function (el) {
       if (!isVisible(el) || isExempt(el) || el.closest('nav,[role=navigation],[role=menu],[role=toolbar],form,table,pre,code')) return null;
       var text = (el.innerText || el.textContent || '').trim();
@@ -5663,7 +5664,12 @@
     var cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
     if (parseFloat(cs.opacity) < 0.05) return false;
-    return true;
+    // A display:contents element has no box of its own; what it shows depends on its parent.
+    if (cs.display === 'contents') return isVisible(el.parentElement);
+    // Under a display:none ancestor or content-visibility:hidden the element keeps its own
+    // computed display but renders nothing (a closed drawer or menu).
+    if (typeof el.checkVisibility === 'function') return el.checkVisibility({ visibilityProperty: true });
+    return el.getClientRects().length > 0;
   }
   function isExempt(el) {
     if (!el) return true;
@@ -5754,7 +5760,25 @@
         srgbArgs.alpha == null ? 1 : colorComponent(srgbArgs.alpha, 1)
       ];
     }
-    return null;
+    return canvasColor(s);
+  }
+  // lab(), lch(), color(display-p3 …) and the rest: a 1px canvas converts anything Chrome can
+  // paint into sRGB, as pointer-probe.js does.
+  var colorCanvas = null;
+  function canvasColor(value) {
+    if (!root.CSS || !CSS.supports('color', value)) return null;
+    try {
+      if (!colorCanvas) {
+        var canvas = document.createElement('canvas');
+        canvas.width = 1; canvas.height = 1;
+        colorCanvas = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      colorCanvas.clearRect(0, 0, 1, 1);
+      colorCanvas.fillStyle = value;
+      colorCanvas.fillRect(0, 0, 1, 1);
+      var data = colorCanvas.getImageData(0, 0, 1, 1).data;
+      return [data[0], data[1], data[2], data[3] / 255];
+    } catch (e) { return null; }
   }
   function composite(fg, bg) { // src-over, fg has alpha
     var a = fg[3];
@@ -5847,12 +5871,6 @@
     if (x2 <= x || y2 <= y) return null;
     return { x: x, y: y, w: x2 - x, h: y2 - y };
   }
-  function edgeGap(a, b) {
-    var dx = Math.max(0, Math.max(a.left - b.right, b.left - a.right));
-    var dy = Math.max(0, Math.max(a.top - b.bottom, b.top - a.bottom));
-    if (dx > 0 && dy > 0) return Math.sqrt(dx * dx + dy * dy);
-    return dx + dy; // adjacent on one axis
-  }
   function insideHorizontalScroller(el) {
     for (var parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
       var style = getComputedStyle(parent);
@@ -5862,6 +5880,9 @@
   }
   function rectOf(el) { var r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   function round2(x) { return Math.round(x * 100) / 100; }
+  function finiteOr(value, fallback) { return Number.isFinite(value) ? value : fallback; }
+  // An explicit 0 in the config is a setting, not a missing value.
+  function cfgNumber(value, fallback) { return value == null || value === '' ? fallback : finiteOr(Number(value), fallback); }
   function rgbStr(rgb) { return 'rgb(' + rgb.map(Math.round).join(',') + ')'; }
   function zIndexOf(el, fallback) { var z = parseInt(getComputedStyle(el).zIndex, 10); return isNaN(z) ? fallback : z; }
   function brandFix(bg) {
@@ -5872,25 +5893,39 @@
   }
   function rgbToHex(rgb) { return '#' + rgb.map(function (c) { return ('0' + Math.round(c).toString(16)).slice(-2); }).join(''); }
   function describe(node) { return node && node.nodeType === 1 ? cssPath(node) : String(node); }
+  // The same selector shape as cssPath in keyboard-probe.js and pointer-probe.js: the runner
+  // compares probe selectors with these (focusTrapLeak clearing, baseline keys). A selector
+  // names one element: an id anchors it only when no other element shares the id, and the
+  // six-step suffix stands only when nothing else matches it.
   function cssPath(el) {
     if (!el || el.nodeType !== 1) return String(el);
-    if (el.id) return '#' + cssEscape(el.id);
+    if (runPaths && runPaths.byElement.has(el)) return runPaths.byElement.get(el);
     var parts = [];
-    var n = el;
-    while (n && n.nodeType === 1 && parts.length < 6) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+      if (n.id && matchesOne('#' + CSS.escape(n.id))) { parts.unshift('#' + CSS.escape(n.id)); break; }
       var sel = n.tagName.toLowerCase();
-      if (n.id) { parts.unshift('#' + cssEscape(n.id)); break; }
       var cls = (n.className && typeof n.className === 'string') ? n.className.trim().split(/\s+/).slice(0, 2).filter(Boolean) : [];
-      if (cls.length) sel += '.' + cls.map(cssEscape).join('.');
+      if (cls.length) sel += '.' + cls.map(CSS.escape).join('.');
       var parent = n.parentElement;
       if (parent) {
         var nth = nthOfType(parent);
         if (nth.counts[n.tagName] > 1) sel += ':nth-of-type(' + nth.index.get(n) + ')';
       }
       parts.unshift(sel);
-      n = n.parentElement;
+      if (parts.length === 6 && parent && matchesOne(parts.join(' > '))) break;
     }
-    return parts.join(' > ');
+    var path = parts.join(' > ');
+    if (runPaths) { runPaths.owners.set(path, el); runPaths.byElement.set(el, path); }
+    return path;
+  }
+  // Within one run the DOM cannot change, so each selector is counted once: copies of one
+  // component share their six-step suffix, and counting it per copy made long lists quadratic.
+  function matchesOne(selector) {
+    if (runPaths && runPaths.single.has(selector)) return runPaths.single.get(selector);
+    var one;
+    try { one = document.querySelectorAll(selector).length === 1; } catch (e) { one = false; }
+    if (runPaths) runPaths.single.set(selector, one);
+    return one;
   }
   // Same-tag positions per parent, counted once: filtering a parent's children on every call made
   // reporting on a long flat list quadratic. The cache lives only inside one synchronous audit
@@ -5910,18 +5945,40 @@
     if (nthCacheOn) nthCache.set(parent, info);
     return info;
   }
-  function cssEscape(s) { return String(s).replace(/([^a-zA-Z0-9_-])/g, '\\$1'); }
-  // A finding is whitelisted when its own element matches, or sits inside, a
-  // whitelist selector's subtree. We resolve the finding's specific cssPath (not
-  // the generic whitelist selector) and walk up via closest(), so a whitelist of
-  // `.btn` suppresses findings on every `.btn` and their contents — not just the
-  // first `.btn` on the page (the old identity check). Page-level findings whose
-  // selector is 'html' are only suppressed by a selector that matches <html>.
+  // Selectors made in this audit run: `owners` maps each to its element, so a whitelist judges
+  // the finding's own element. Outside a run it is null and the selector is resolved instead.
+  var runPaths = null;
+  // A finding is whitelisted when its own element matches, or sits inside, a whitelist
+  // selector's subtree, so a whitelist of `.btn` suppresses findings on every `.btn` and their
+  // contents. Page-level findings whose selector is 'html' are only suppressed by a selector
+  // that matches <html>.
   function whitelisted(finding, sel) {
     try {
-      var el = document.querySelector(finding.selector);
+      var el = runPaths && runPaths.owners.get(finding.selector);
+      if (!el) {
+        var all = document.querySelectorAll(finding.selector);
+        el = all.length === 1 ? all[0] : null;
+      }
       return !!(el && el.closest(sel));
     } catch (e) { return false; }
+  }
+  // Baseline entries match by element: an entry whose selector names exactly one element also
+  // matches that element's selector in the current shape, so entries written in an older shape
+  // (`button#save`, a full path) keep working. An invalid or ambiguous selector matches only
+  // as the same string.
+  function baselineWithAliases(baseline) {
+    var out = [];
+    (Array.isArray(baseline) ? baseline : []).forEach(function (entry) {
+      if (!entry || typeof entry !== 'object') return;
+      out.push(entry);
+      if (typeof entry.selector !== 'string' || !entry.selector) return;
+      var all;
+      try { all = document.querySelectorAll(entry.selector); } catch (e) { return; }
+      if (all.length !== 1) return;
+      var current = cssPath(all[0]);
+      if (current !== entry.selector) out.push({ rule: entry.rule, selector: current });
+    });
+    return out;
   }
   function mk(rule, severity, confidence, selector, message, measured, threshold, rect, suggestedFix) {
     return { rule: rule, severity: severity, confidence: confidence, selector: selector, message: message,
@@ -5938,5 +5995,5 @@
   }
 
   root.__uiAudit = audit;
-  if (typeof module !== 'undefined' && module.exports) module.exports = { audit: audit, installCLS: installCLS };
+  root.__uiAuditBaselineAliases = baselineWithAliases;
 })(typeof window !== 'undefined' ? window : this);

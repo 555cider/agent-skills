@@ -112,37 +112,48 @@
     }).map(function (item) { return item.el; });
   }
 
+  // The same selector shape as cssPath in audit.js, so the runner can match this probe's modal
+  // selector to the audit's focusTrapLeak selector. Shadow DOM adds ` >>> ` at each host; ids
+  // and the six-step suffix are checked against the document only, so a path that crosses a
+  // shadow root runs to a document id or the root and still names one element.
   function cssPart(el) {
-    var name = (el.localName || 'element').toLowerCase();
-    if (el.id) return name + '#' + CSS.escape(el.id);
-    var part = name;
-    var cls = Array.prototype.slice.call(el.classList || []).filter(Boolean).slice(0, 2);
+    var part = el.tagName.toLowerCase();
+    var cls = (el.className && typeof el.className === 'string') ? el.className.trim().split(/\s+/).slice(0, 2).filter(Boolean) : [];
     if (cls.length) part += '.' + cls.map(CSS.escape).join('.');
     var parent = el.parentElement;
     if (parent) {
       var peers = Array.prototype.filter.call(parent.children, function (peer) {
-        return peer.localName === el.localName;
+        return peer.tagName === el.tagName;
       });
       if (peers.length > 1) part += ':nth-of-type(' + (peers.indexOf(el) + 1) + ')';
     }
     return part;
   }
 
+  function matchesOne(selector) {
+    try { return document.querySelectorAll(selector).length === 1; } catch (_) { return false; }
+  }
+
   function cssPath(el) {
     if (!el || el.nodeType !== 1) return '<none>';
     var parts = [];
+    var crossed = false;
     var cur = el;
     while (cur && cur.nodeType === 1) {
+      var rootNode = cur.getRootNode ? cur.getRootNode() : document;
+      if (rootNode === document && cur.id && matchesOne('#' + CSS.escape(cur.id))) {
+        parts.unshift('#' + CSS.escape(cur.id));
+        break;
+      }
       parts.unshift(cssPart(cur));
-      if (cur.id) break;
-      var rootNode = cur.getRootNode && cur.getRootNode();
+      if (!crossed && parts.length === 6 && cur.parentElement && matchesOne(parts.join(' > '))) break;
       if (!cur.parentElement && rootNode && rootNode.host) {
         parts.unshift('>>>');
+        crossed = true;
         cur = rootNode.host;
       } else {
         cur = cur.parentElement;
       }
-      if (parts.length > 16) break;
     }
     return parts.join(' > ').replace(/ > >>> > /g, ' >>> ');
   }
@@ -253,11 +264,35 @@
     };
   }
 
+  // Computed colours arrive as rgb()/rgba() or, for modern colour functions, verbatim; a 1px
+  // canvas converts anything Chrome can paint into sRGB. Returns [r, g, b, alpha].
+  var colorCanvas = null;
   function parseColor(value) {
-    var match = String(value || '').match(/rgba?\(([^)]+)\)/);
-    if (!match) return null;
-    var parts = match[1].split(/[,\s/]+/).map(Number).filter(function (part) { return Number.isFinite(part); });
-    return parts.length >= 3 ? parts.slice(0, 3) : null;
+    if (!value) return null;
+    var match = /rgba?\(([^)]+)\)/.exec(value);
+    if (match) {
+      var parts = match[1].split(/[,\s/]+/).map(parseFloat).filter(function (part) { return Number.isFinite(part); });
+      if (parts.length < 3) return null;
+      return [parts[0], parts[1], parts[2], parts.length >= 4 ? parts[3] : 1];
+    }
+    if (!CSS.supports('color', value)) return null;
+    try {
+      if (!colorCanvas) {
+        var canvas = document.createElement('canvas');
+        canvas.width = 1; canvas.height = 1;
+        colorCanvas = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      colorCanvas.clearRect(0, 0, 1, 1);
+      colorCanvas.fillStyle = value;
+      colorCanvas.fillRect(0, 0, 1, 1);
+      var data = colorCanvas.getImageData(0, 0, 1, 1).data;
+      return [data[0], data[1], data[2], data[3] / 255];
+    } catch (_) { return null; }
+  }
+
+  function composite(top, below) {
+    var alpha = top[3];
+    return [0, 1, 2].map(function (i) { return top[i] * alpha + below[i] * (1 - alpha); });
   }
 
   function luminance(color) {
@@ -273,14 +308,70 @@
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
 
+  // Translucent backgrounds composite down to the first opaque one (white when none is).
   function adjacentBackground(el) {
+    var layers = [];
     for (var current = el.parentElement; current; current = current.parentElement) {
       var style = getComputedStyle(current);
       if (style.backgroundImage && style.backgroundImage !== 'none') return { complex: true };
       var color = parseColor(style.backgroundColor);
-      if (color && !/rgba\([^)]*,\s*0(?:\.0+)?\)/.test(style.backgroundColor)) return { color: color, complex: false };
+      if (!color) return { complex: true };
+      if (color[3] <= 0) continue;
+      layers.push(color);
+      if (color[3] >= 0.999) break;
     }
-    return { color: [255, 255, 255], complex: false };
+    var rgb = [255, 255, 255];
+    for (var i = layers.length - 1; i >= 0; i--) rgb = composite(layers[i], rgb);
+    return { color: rgb, complex: false };
+  }
+
+  function indicatorContrast(value, el) {
+    var color = typeof value === 'string' ? parseColor(value) : value;
+    var adjacent = adjacentBackground(el);
+    if (!color || adjacent.complex) return null;
+    return contrastRatio(composite(color, adjacent.color), adjacent.color);
+  }
+
+  // A box-shadow whose painted layers are all opaque, unblurred, unshifted spread rings is drawn
+  // like nested outlines (Tailwind v3 focus:ring, shadcn/ui ring-2 ring-offset-2); it is measured.
+  // Layers that paint nothing (no alpha, or no spread, blur, or offset: Tailwind's empty offset
+  // ring and --tw-shadow) are skipped. Returns the rings outermost first, one per spread, the
+  // first-listed (top) layer winning a tie; anything else (blur, offset, inset, translucent)
+  // returns null and needs pixel review.
+  function solidRings(value) {
+    if (!value || value === 'none') return null;
+    var painted = [];
+    var layers = value.split(/,(?![^(]*\))/);
+    for (var i = 0; i < layers.length; i++) {
+      var match = /^(.*?)\s*(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(\s+inset)?$/.exec(layers[i].trim());
+      if (!match) return null;
+      var color = parseColor(match[1]);
+      if (!color) return null;
+      var x = Number(match[2]), y = Number(match[3]), blur = Number(match[4]), spread = Number(match[5]);
+      if (color[3] <= 0 || (!x && !y && !blur && spread <= 0)) continue;
+      if (match[6] || x || y || blur || spread <= 0 || color[3] < 1) return null;
+      if (painted.some(function (ring) { return ring.spread === spread; })) continue;
+      painted.push({ color: color, spread: spread, order: i });
+    }
+    if (!painted.length) return null;
+    return painted.sort(function (a, b) { return b.spread - a.spread; });
+  }
+
+  // The outermost ring is the indicator. One the colour of the background behind it (a white
+  // offset ring drawn outside a coloured one) is not seen, so the next ring in counts instead,
+  // when it is painted above the outer one.
+  function ringContrast(rings, el) {
+    var outer = indicatorContrast(rings[0].color, el);
+    if (outer == null || outer >= RING_UNSEEN || rings.length < 2) return outer;
+    return rings[1].order < rings[0].order ? indicatorContrast(rings[1].color, el) : null;
+  }
+  var RING_UNSEEN = 1.1;
+
+  // A transparent outline or border (Tailwind's `outline-none` is `2px solid transparent`)
+  // paints nothing, so it is not the indicator; an unreadable colour still counts and goes to review.
+  function transparentColor(value) {
+    var color = parseColor(value);
+    return !!color && color[3] <= 0;
   }
 
   function changed(current, baseline, fields) {
@@ -301,30 +392,41 @@
     if (current.outlineStyle === 'auto' && outlineWidth > 0) return { status: 'pass', method: 'user-agent-outline' };
 
     var outlineChanged = changed(current, baseline, ['outlineStyle', 'outlineWidth', 'outlineColor', 'outlineOffset']);
-    var borderChanged = changed(current, baseline, [
-      'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
-      'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor'
-    ]);
+    var style = getComputedStyle(el);
+    // Only the sides that changed and still paint: a focus underline is one bottom border.
+    var changedSides = ['Top', 'Right', 'Bottom', 'Left'].filter(function (side) {
+      return changed(current, baseline, ['border' + side + 'Width', 'border' + side + 'Color']);
+    });
+    var borderSides = changedSides.filter(function (side) {
+      return (Number.parseFloat(current['border' + side + 'Width']) || 0) > 0 &&
+        ['none', 'hidden'].indexOf(style['border' + side + 'Style']) < 0 &&
+        !transparentColor(current['border' + side + 'Color']);
+    });
+    var borderChanged = borderSides.length > 0;
+    var borderRemoved = changedSides.length > 0 && !borderChanged;
     var shadowChanged = current.boxShadow !== baseline.boxShadow && current.boxShadow !== 'none';
     var backgroundChanged = current.backgroundColor !== baseline.backgroundColor || current.backgroundImage !== baseline.backgroundImage;
     var pseudoChanged = current.before !== baseline.before || current.after !== baseline.after;
 
-    if (outlineChanged && current.outlineStyle !== 'none' && outlineWidth > 0) {
-      var outlineColor = parseColor(current.outlineColor);
-      var adjacent = adjacentBackground(el);
-      if (!outlineColor || adjacent.complex || !adjacent.color) return { status: 'review', method: 'outline', reason: 'indicator contrast needs pixel review' };
-      var ratio = contrastRatio(outlineColor, adjacent.color);
+    if (outlineChanged && current.outlineStyle !== 'none' && outlineWidth > 0 && !transparentColor(current.outlineColor)) {
+      var ratio = indicatorContrast(current.outlineColor, el);
+      if (ratio == null) return { status: 'review', method: 'outline', reason: 'indicator contrast needs pixel review' };
       return { status: ratio >= 3 ? 'pass' : 'low-contrast', method: 'outline', contrast: Math.round(ratio * 100) / 100 };
     }
     if (borderChanged) {
-      var borderColor = parseColor(current.borderTopColor);
-      var bg = adjacentBackground(el);
-      if (!borderColor || bg.complex || !bg.color) return { status: 'review', method: 'border', reason: 'indicator contrast needs pixel review' };
-      var borderRatio = contrastRatio(borderColor, bg.color);
+      var sideRatios = borderSides.map(function (side) { return indicatorContrast(current['border' + side + 'Color'], el); });
+      if (sideRatios.indexOf(null) >= 0) return { status: 'review', method: 'border', reason: 'indicator contrast needs pixel review' };
+      // The strongest changed side is the indicator; a faint side beside it does not hide it.
+      var borderRatio = Math.max.apply(null, sideRatios);
       return { status: borderRatio >= 3 ? 'pass' : 'low-contrast', method: 'border', contrast: Math.round(borderRatio * 100) / 100 };
     }
-    if (shadowChanged || backgroundChanged || pseudoChanged) {
-      return { status: 'review', method: shadowChanged ? 'box-shadow' : (pseudoChanged ? 'pseudo-element' : 'background'), reason: 'complex focus treatment needs pixel review' };
+    var rings = shadowChanged && !backgroundChanged && !pseudoChanged ? solidRings(current.boxShadow) : null;
+    var ringRatio = rings ? ringContrast(rings, el) : null;
+    if (ringRatio != null) {
+      return { status: ringRatio >= 3 ? 'pass' : 'low-contrast', method: 'box-shadow-ring', contrast: Math.round(ringRatio * 100) / 100 };
+    }
+    if (shadowChanged || backgroundChanged || pseudoChanged || borderRemoved) {
+      return { status: 'review', method: shadowChanged ? 'box-shadow' : (pseudoChanged ? 'pseudo-element' : (backgroundChanged ? 'background' : 'border')), reason: 'complex focus treatment needs pixel review' };
     }
     var parent = el.parentElement;
     var parentBaseline = focusBaselines[selector + '::parent'];
@@ -332,11 +434,9 @@
       var parentStyle = styleFingerprint(parent);
       var parentOutlineWidth = Number.parseFloat(parentStyle.outlineWidth) || 0;
       if (changed(parentStyle, parentBaseline, ['outlineStyle', 'outlineWidth', 'outlineColor', 'outlineOffset']) &&
-          parentStyle.outlineStyle !== 'none' && parentOutlineWidth > 0) {
-        var parentOutlineColor = parseColor(parentStyle.outlineColor);
-        var parentBg = adjacentBackground(parent);
-        if (!parentOutlineColor || parentBg.complex || !parentBg.color) return { status: 'review', method: 'parent-outline', reason: 'indicator contrast needs pixel review' };
-        var parentRatio = contrastRatio(parentOutlineColor, parentBg.color);
+          parentStyle.outlineStyle !== 'none' && parentOutlineWidth > 0 && !transparentColor(parentStyle.outlineColor)) {
+        var parentRatio = indicatorContrast(parentStyle.outlineColor, parent);
+        if (parentRatio == null) return { status: 'review', method: 'parent-outline', reason: 'indicator contrast needs pixel review' };
         return { status: parentRatio >= 3 ? 'pass' : 'low-contrast', method: 'parent-outline', contrast: Math.round(parentRatio * 100) / 100 };
       }
     }

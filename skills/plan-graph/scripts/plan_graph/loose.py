@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from .model import H1_RE, H2_RE, Plan, extract_sections, heading_matches, mask_fences, repo_relative
 
@@ -189,7 +189,3 @@ def parse_loose(path: Path, root: Path, body: str, index: FileIndex | None) -> P
         kind="loose",
         status_line=status,
     )
-
-
-def plan_dir_label(directory: PurePosixPath) -> str:
-    return directory.as_posix().rstrip("/") + "/"

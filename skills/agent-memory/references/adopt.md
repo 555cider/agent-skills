@@ -19,7 +19,10 @@ auto-memory, `<config>/projects/<slug>/memory/*.md` under `~/.claude`,
 `$CLAUDE_CONFIG_DIR` (ignored when `--home` is given), and every
 `--claude-config-dir <dir>` (one per extra profile). Pass `--source` to narrow,
 `--scan <repo>` to read another checkout's project files, and `--llm` to let the
-configured provider classify and restate what the parser delimited.
+configured provider classify and restate what the parser delimited. An `--llm`
+run reports `llm`: `provider`, `refined`, `batches`, `failed_batches`, and the
+`reason` when it is not refined (no provider configured, or the first provider
+error); the parser's records still arrive, and stderr carries a `WARN=` line.
 
 **Claude auto-memory.** It covers every project the harness ran in, so it is read
 only with `--source claude-memory`, `--source all`, or `--claude-config-dir`; a
@@ -41,12 +44,20 @@ and OpenCode still get them.
 **Re-adopting with `--replace`.** It retracts records an earlier `adopt` took
 from a file this run read and no longer produces: an edited rule's old wording,
 or the sentence fragments versions before the wrapped-paragraph fix stored. Only
-records whose every evidence is that import qualify; an `explicit` record or one
-another source also produced stays. Approving the adopted batch does not protect
+records whose every evidence is that import (a command quoted in the same file
+included) qualify; an `explicit` record or one another source also produced
+stays. The file is matched by the evidence's `source_path`, kept verbatim even
+where redaction rewrote the summary. Records adopted before that column existed
+are matched by the file named in the summary (`<file> § …`, `quoted in <file>`)
+and get the column filled whenever a run produces them again; one whose summary
+redaction rewrote (a checkout under another user's home or `/tmp`) is not
+matched and stays. Approving the adopted batch does not protect
 a record: it accepted the file's content, not that wording. A file whose
 checkout cannot be resolved (`unknown-project`) retracts nothing. Run `--replace`
 the same way the records were adopted: with or without `--llm`, because the
-other mode words them differently and would retract them all. Preview first:
+other mode words them differently and would retract them all. An `--llm` run
+that did not refine every record retracts nothing and reports
+`replace_skipped`. Preview first:
 
 ```bash
 agent-memory adopt --source claude-memory --replace --dry-run --format json   # lists `retracted`

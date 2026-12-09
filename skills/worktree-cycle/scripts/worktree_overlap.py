@@ -184,7 +184,16 @@ def snapshot(repo: str) -> tuple[list[Worktree], list[str]]:
         jobs.append((item, "status", [
             "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames",
         ]))
-        if item.base and item.head and item.branch != item.base:
+        if not item.base and not item.main:
+            # Without a base the committed changes are unknown, which must not read as
+            # "no overlap" (a detached main worktree names no base).
+            detail = (
+                "no base branch: the main worktree has no branch checked out and"
+                " worktree-cycle.base is unset; committed changes not compared"
+            )
+            item.errors.append(detail)
+            warnings.append(f"{item.path}: {detail}")
+        elif item.base and item.head and item.branch != item.base:
             jobs.append((item, "diff", [
                 "diff", "--name-only", "-z", "--no-renames", f"refs/heads/{item.base}...{item.head}",
             ]))
@@ -237,19 +246,11 @@ def shared(selectors: Iterable[str], files: Iterable[str]) -> list[str]:
     return sorted({path for path in files if any(covers(item, path) for item in chosen)})
 
 
-def find_overlaps(
-    selectors: Iterable[str],
-    worktrees: Iterable[Worktree],
-    *,
-    exclude: Iterable[str] = (),
-) -> list[dict[str, object]]:
-    """Other worktrees changing a file the selectors cover, in worktree-list order."""
+def find_overlaps(selectors: Iterable[str], worktrees: Iterable[Worktree]) -> list[dict[str, object]]:
+    """Worktrees changing a file the selectors cover, in worktree-list order."""
     chosen = list(selectors)
-    skipped = list(exclude)
     found: list[dict[str, object]] = []
     for item in worktrees:
-        if any(same_path(item.path, other) for other in skipped):
-            continue
         files = shared(chosen, item.files)
         if files:
             found.append({
@@ -327,7 +328,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         files = []
         warnings.append(f"no base known for '{args.branch}'")
     exclude = [*args.exclude, *([mine.path] if mine else [])]
-    overlaps = find_overlaps(files, _others(worktrees, exclude), exclude=exclude)
+    overlaps = find_overlaps(files, _others(worktrees, exclude))
     if args.json:
         print(json.dumps({
             "branch": args.branch,

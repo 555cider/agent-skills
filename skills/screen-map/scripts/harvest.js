@@ -327,7 +327,6 @@
       inNav: !!(el.closest && el.closest('nav,[role="navigation"]')),
       formMutating: !!form && !!formMethod && formMethod !== 'get',
       cssFallback: cssPath(el),
-      nameless: !name,
     };
   }
 
@@ -383,17 +382,24 @@
     },
 
     /** Returns a viewport click point, or a reason the key is no longer usable. */
-    resolve(key, cssFallback) {
+    resolve(key, cssFallback, expected) {
       const { entries } = collect();
       let via = 'key';
       let matches = entries.filter(entry => entry.info.key === key);
 
-      // The accessible name can drift for reasons that do not change the control.
-      // A structural selector is a worse identity but a better last resort than
-      // reporting the screen unreachable.
+      // The old position may now hold a different control. It stands in only with the
+      // stored name, or as a link to the stored destination (a label that drifts in words);
+      // the caller still compares its class before pressing it.
       if (matches.length !== 1 && cssFallback) {
         const byCss = entries.filter(entry => entry.info.cssFallback === cssFallback);
-        if (byCss.length === 1) { matches = byCss; via = 'css'; }
+        if (byCss.length === 1) {
+          const info = byCss[0].info;
+          const same = info.identity === identityName(expected && expected.name)
+            || (!!info.href && info.href === (expected && expected.href));
+          if (!same) return { ok: false, reason: 'stale', count: 0, found: { name: info.name } };
+          matches = byCss;
+          via = 'css';
+        }
       }
 
       if (matches.length === 0) return { ok: false, reason: 'not-found', count: 0 };

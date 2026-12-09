@@ -50,7 +50,6 @@ try {
 
   assert.equal(json.misses.length, 1);
   assert.equal(json.misses[0].top, "src/Nav.tsx");
-  assert.match(json.note, /not calibration/);
 
   const empty = mkdtempSync(join(tmpdir(), "dom-picker-report-empty-"));
   const none = run(empty);

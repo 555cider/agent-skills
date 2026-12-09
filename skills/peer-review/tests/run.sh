@@ -57,10 +57,8 @@ assert_eq() {
 run_pr() {
   local dir="$1" path="$2"
   shift 2
-  set +e
-  ( cd "$dir" && PATH="$path" "$PR" "$@" ) >"$WORK/out" 2>"$WORK/err"
-  EC=$?
-  set -e
+  EC=0
+  ( cd "$dir" && PATH="$path" "$PR" "$@" ) >"$WORK/out" 2>"$WORK/err" || EC=$?
 }
 
 # The REVIEW= reviewer names on stdout, in order, space-separated.
@@ -175,14 +173,12 @@ cat >"$D2/.peer-review.json" <<'EOF'
   }
 }
 EOF
-set +e
+EC=0
 (
   cd "$D2" &&
   PATH="$D2/bin:$PATH" PEER_REVIEW_STUB_AGENT_COPY="$D2/opencode_agent.md" \
     "$PR" plan.md --reviewer=opencode-test,agy-test --host=claude --timeout=10
-) >"$WORK/out" 2>"$WORK/err"
-EC=$?
-set -e
+) >"$WORK/out" 2>"$WORK/err" || EC=$?
 assert_exit "opencode and agy run" 0
 assert_file_has_line "opencode receives mapped model" "$ARGS.opencode" "opencode/gpt-5"
 assert_file_contains "opencode receives read-only agent" "$ARGS.opencode" "peer-review-readonly-"
@@ -201,11 +197,9 @@ assert_file_has_line "agy receives model value" "$ARGS.agy" "gemini-3.5-flash"
 #     an agent that denies every tool before allowing the read tools ---
 run_opencode() { # label
   rm -f "$ARGS.opencode" "$D2/opencode_agent.md"
-  set +e
+  EC=0
   ( cd "$D2" && PATH="$D2/bin:$PATH" PEER_REVIEW_STUB_AGENT_COPY="$D2/opencode_agent.md" \
-      "$PR" plan.md --reviewer=opencode-2 --host=claude --timeout=10 ) >"$WORK/out" 2>"$WORK/err"
-  EC=$?
-  set -e
+      "$PR" plan.md --reviewer=opencode-2 --host=claude --timeout=10 ) >"$WORK/out" 2>"$WORK/err" || EC=$?
 }
 cat >"$D2/.peer-review.json" <<'EOF'
 { "reviewers": { "opencode-2": { "cli": "opencode", "model": "gpt-5", "effort": "high" } } }
@@ -303,7 +297,8 @@ run_pr "$D4" "$D4/bin:$PATH" plan.md --reviewer=agy,claude,codex --host=opencode
 assert_exit "multi-reviewer partial failure exits 0" 0
 assert_eq "the working reviewer still reports" "REVIEW=agy " "$(reviews_in_out)"
 assert_file_contains "failed reviewer reported on stderr" "$WORK/err" "ERROR=claude"
-assert_file_contains "the build failure is an ERROR line" "$WORK/err" "ERROR=codex codex CLI lacks required read-only reviewer flag: --sandbox"
+if grep -q '^ERROR=codex .*--sandbox' "$WORK/err"; then pass "the build failure is an ERROR line naming the missing flag"; else
+  fail "the build failure is an ERROR line naming the missing flag" "$(tr '\n' '|' < "$WORK/err" | head -c 300)"; fi
 
 # --- concurrent runs sharing OUT_DIR must not clobber each other ---
 D5="$WORK/concurrent"
@@ -318,14 +313,12 @@ sleep 1
 printf 'stub review ok\n'
 EOF
 chmod +x "$D5/bin/codex"
-set +e
 ( cd "$D5" && PATH="$D5/bin:$PATH" "$PR" plan.md --reviewer=codex --host=claude --timeout=10 ) >"$WORK/cout1" 2>"$WORK/cerr1" &
 CP1=$!
 ( cd "$D5" && PATH="$D5/bin:$PATH" "$PR" plan.md --reviewer=codex --host=claude --timeout=10 ) >"$WORK/cout2" 2>"$WORK/cerr2" &
 CP2=$!
-wait "$CP1"; CE1=$?
-wait "$CP2"; CE2=$?
-set -e
+CE1=0; wait "$CP1" || CE1=$?
+CE2=0; wait "$CP2" || CE2=$?
 if [ "$CE1" = 0 ] && [ "$CE2" = 0 ] && grep -q '^REVIEW=codex' "$WORK/cout1" && grep -q '^REVIEW=codex' "$WORK/cout2"; then
   pass "concurrent runs both produce a review (no cross-run temp deletion)"
 else
@@ -353,14 +346,12 @@ case "$(uname -s)" in
     done
   done
 
-  set +e
+  EC=0
   (
     cd "$D6" &&
     PATH="$D6/bin:$D6/sysbin" PEER_REVIEW_STUB_STDIN="$D6/prompt.md" \
       "$PR" plan.md --reviewer=codex --host=claude --timeout=5
-  ) >"$WORK/out" 2>"$WORK/err"
-  EC=$?
-  set -e
+  ) >"$WORK/out" 2>"$WORK/err" || EC=$?
 
   assert_exit "fallback timeout run" 0
   assert_file_contains "fallback timeout passes prompt on stdin" "$D6/prompt.md" "No timeout binary."
@@ -385,6 +376,10 @@ assert_eq "all skips the host CLI" "REVIEW=codex " "$(reviews_in_out)"
 run_pr "$D7" "$SEL_PATH" plan.md --reviewer=0 --host=claude --timeout=5
 assert_exit "--reviewer=0 self-review" 0
 assert_eq "0 resolves to the host CLI" "REVIEW=claude " "$(reviews_in_out)"
+
+run_pr "$D7" "$SEL_PATH" plan.md --reviewer=claude --host=claude --timeout=5
+assert_file_contains "a reviewer matching the host is flagged" "$WORK/out" "WARN=reviewer_matches_host reviewer=claude"
+assert_file_not_contains "the host warning has no constant field" "$WORK/out" "self_opt_in"
 
 # No config: indexes count on-PATH CLIs in codex, claude, opencode, agy order.
 run_pr "$D7" "$SEL_PATH" plan.md --reviewer=2 --host=opencode --timeout=5
@@ -411,6 +406,19 @@ run_pr "$D8" "$CFG_PATH" plan.md --reviewer=1-3 --host=opencode --timeout=10
 assert_exit "profile range" 0
 assert_eq "1-3 picks every profile" "REVIEW=p-a REVIEW=p-b REVIEW=p-c " "$(reviews_in_out)"
 assert_file_has_line "claude effort reaches argv without a CR" "$ARGS.claude" "low"
+
+# A misspelt key is ignored, but out loud.
+D15="$WORK/config-unknown-key"
+new_repo "$D15"
+make_stub_cli "$D15/bin/codex"
+cat >"$D15/.peer-review.json" <<'EOF'
+{ "reviewers": { "p-x": { "cli": "codex", "Model": "gpt-5", "reasoning_effort": "high" } } }
+EOF
+run_pr "$D15" "$D15/bin:$CORE_PATH" list --host=claude
+assert_exit "list with misspelt profile keys" 0
+assert_file_contains "a misspelt key is reported" "$WORK/err" "'Model'"
+assert_file_contains "every misspelt key is reported" "$WORK/err" "'reasoning_effort'"
+assert_file_contains "the profile still loads" "$WORK/out" "p-x"
 
 run_pr "$D8" "$CFG_PATH" plan.md --reviewer=4 --timeout=5
 assert_exit "profile index out of range" 2
@@ -488,13 +496,11 @@ fi
 D10="$WORK/stdin-ok"
 new_repo "$D10"
 make_stub_cli "$D10/bin/codex"
-set +e
+EC=0
 printf '# Chat plan\n\nFrom stdin marker-7731.\n' | (
   cd "$D10" && PATH="$D10/bin:$PATH" PEER_REVIEW_STUB_STDIN="$D10/prompt.md" \
     "$PR" --stdin-plan --reviewer=codex --host=claude --timeout=5
-) >"$WORK/out" 2>"$WORK/err"
-EC=$?
-set -e
+) >"$WORK/out" 2>"$WORK/err" || EC=$?
 assert_exit "stdin plan review" 0
 assert_file_contains "stdin plan review is saved" "$WORK/out" "REVIEW=codex"
 assert_file_contains "stdin plan reaches the reviewer prompt" "$D10/prompt.md" "marker-7731"
@@ -554,6 +560,45 @@ case "$(uname -s)" in
     assert_exit "a Korean plan under the limit in characters" 0
     ;;
 esac
+
+# --- a helper that runs a failing command must leave the suite's shell options alone ---
+D16="$WORK/agy-mode-flag"
+new_repo "$D16"
+cat >"$D16/bin/agy" <<'EOF'
+#!/usr/bin/env bash
+if printf '%s\n' "$@" | grep -qx -- '--help'; then
+  printf '%s\n' '--sandbox --model'
+  exit 0
+fi
+: > "$PEER_REVIEW_STUB_ARGS.agy-ran"
+printf 'stub review ok\n'
+EOF
+chmod +x "$D16/bin/agy"
+rm -f "$ARGS.agy-ran"
+run_pr "$D16" "$D16/bin:$CORE_PATH" plan.md --reviewer=agy --host=claude --timeout=5
+assert_exit "agy without --mode is refused (--model is not --mode)" 3
+assert_file_contains "the refusal names --mode" "$WORK/err" "--mode"
+if [ -e "$ARGS.agy-ran" ]; then fail "agy without --mode is not started" "stub ran"; else
+  pass "agy without --mode is not started"; fi
+case "$-" in
+  *e*) fail "run_pr leaves set -e off after a failing run" "shell options: $-" ;;
+  *) pass "run_pr leaves set -e off after a failing run" ;;
+esac
+
+# --- a reply of colour codes alone is an empty reply ---
+D17="$WORK/ansi-only"
+new_repo "$D17"
+cat >"$D17/bin/codex" <<'EOF'
+#!/usr/bin/env bash
+if printf '%s\n' "$@" | grep -qx -- '--help'; then
+  printf '%s\n' '--sandbox --ephemeral --ignore-user-config --ignore-rules'
+  exit 0
+fi
+printf '\033[0m\033[32m\n \033[0m\r\n'
+EOF
+chmod +x "$D17/bin/codex"
+run_pr "$D17" "$D17/bin:$CORE_PATH" plan.md --reviewer=codex --host=claude --timeout=5
+assert_exit "a colour-codes-only reply counts as empty" 5
 
 printf '\n=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

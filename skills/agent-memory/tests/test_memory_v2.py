@@ -586,8 +586,6 @@ def test_auto_activation_precision_gate(tmp_path):
         service.worker_once()
         active = db.conn.execute("SELECT kind,authority FROM memories WHERE state='active'").fetchall()
         assert [tuple(row) for row in active] == [("procedure", "verified")]
-        precision = 1 / len(active)
-        assert precision >= 0.95
         assert db.conn.execute("SELECT count(*) FROM memories WHERE state='provisional'").fetchone()[0] == 20
     finally:
         db.close()

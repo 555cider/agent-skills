@@ -10,7 +10,7 @@ both.
 | 2 | usage / invalid argument (incl. bash < 4, empty plan); (single reviewer) `agy` prompt too large for the Windows command line | show stderr |
 | 3 | reviewer CLI not on PATH, or (single reviewer) too old for the required read-only flags | "<reviewer> CLI not found — install or check PATH" / "upgrade <reviewer>" per stderr |
 | 4 | filename claim failed | "couldn't claim a unique review filename — concurrent runs?" |
-| 5 | (single reviewer) returned empty/whitespace-only output | "<reviewer> returned empty response — try again or check CLI" |
+| 5 | (single reviewer) returned empty/whitespace-only output (colour codes and control characters count as whitespace) | "<reviewer> returned empty response — try again or check CLI" |
 | 6 | (multi reviewer) every reviewer failed | summarize the `ERROR=` lines on stderr |
 | 124 | (single reviewer) timed out | "<reviewer> timed out after Ns — try a different reviewer or raise `--timeout`" |
 | 130 / 143 | interrupted (SIGINT) / terminated (SIGTERM/SIGHUP) | the run was cancelled; nothing was saved |

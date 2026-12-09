@@ -21,7 +21,7 @@
   "baseline": [],
   "auditConfig": {
     "contrast": { "normal": 4.5, "large": 3.0, "nonText": 3.0, "colorCue": 3.0 },
-    "tap": { "fail": 24, "risk": 44, "crowdGap": 8 },
+    "tap": { "fail": 24, "risk": 44 },
     "cls": { "risk": 0.1, "fail": 0.25 },
     "polish": { "bodyTextMinChars": 40, "bodyTextMinLines": 3, "bodyLineHeight": 1.5 },
     "layout": { "loneNarrowWidth": 180, "maxButtonsInRow": 4 },

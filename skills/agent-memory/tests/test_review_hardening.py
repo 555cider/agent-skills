@@ -17,7 +17,6 @@ import pytest
 
 from agent_memory.integration import INTEGRATION_MARKER, integrate, integration_status
 from agent_memory.models import Candidate
-from agent_memory.providers import Provider
 from agent_memory.retrieval import Retriever
 from agent_memory.service import MemoryService
 from agent_memory.util import repo_key, rough_tokens
@@ -33,17 +32,6 @@ def candidate(statement: str, **overrides):
     }
     values.update(overrides)
     return Candidate(**values)
-
-
-class EmbedOnlyProvider(Provider):
-    name = "fake"
-    embedding_model = "fake-embed"
-
-    def extract(self, events, repo_key):
-        return []
-
-    def embed(self, texts):
-        return [[0.5, 0.25, 0.125, 0.0625] for _ in texts]
 
 
 # ---------------------------------------------------------------- forget scope

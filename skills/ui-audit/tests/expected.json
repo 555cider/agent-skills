@@ -70,6 +70,14 @@
       "note": "A real forward/reverse keyboard trap passes even though background controls remain in the DOM, and trusted Escape cancels the dialog."
     },
     {
+      "file": "modal-trapped-id.html",
+      "viewport": { "width": 390, "height": 844, "isMobile": true },
+      "theme": "light",
+      "mustNotHit": ["focusTrapLeak", "modalEscapeUnhandled"],
+      "mustNotAdvise": ["focusTrapLeak"],
+      "note": "Under an ancestor with an id the keyboard probe names the dialog with the audit's selector, so the proven trap clears the audit's focusTrapLeak request."
+    },
+    {
       "file": "widget-contract.html",
       "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
       "theme": "light",
@@ -103,7 +111,7 @@
       "theme": "light",
       "mustHit": [],
       "mustNotHit": ["multiRowTabs", "placeholderAsOnlyLabel", "singleRadioInGroup", "toggleInsideSubmitForm", "orphanedFieldError", "stackedDialogs", "modalEscapeUnhandled", "skipLinkMissing", "imageMissingAlt", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "popupExceedsViewport", "navCurrentUnmarked", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
-      "mustNotAdvise": ["desktopHiddenNav", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "emptyDataCell", "numericColumnAlignment", "unlinkedContactInfo", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
+      "mustNotAdvise": ["desktopHiddenNav", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "emptyDataCell", "numericColumnAlignment", "unlinkedContactInfo", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "scriptError"],
       "note": "Precision gate: the same widgets built to contract must produce no widget-contract signal at all. A <main> landmark is the bypass mechanism skipLinkMissing looks for."
     },
     {
@@ -310,6 +318,26 @@
       "mustNotHit": ["hoverStateContrast", "reducedMotionIgnored", "scriptError"]
     },
     {
+      "file": "component-twins.html",
+      "viewport": { "width": 1280, "height": 800, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustHit": [
+        { "rule": "effectiveContrast", "matches": "twin-a", "note": "each copy of a component keeps its own selector past six steps" },
+        { "rule": "effectiveContrast", "matches": "twin-b" },
+        { "rule": "effectiveContrast", "matches": "twin-c" }
+      ],
+      "mustNotHit": [
+        { "rule": "effectiveContrast", "matches": "aside.drawer", "note": "text under a display:none drawer renders nothing" }
+      ],
+      "mustAdvise": [
+        { "rule": "missingHoverFeedback", "matches": "twin-b", "note": "the copy without hover is hovered itself, not its look-alike, and a hidden drawer copy first in the DOM is not picked" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "missingHoverFeedback", "matches": "twin-a" },
+        { "rule": "missingHoverFeedback", "matches": "twin-c" }
+      ]
+    },
+    {
       "file": "hover-fixed-root.html",
       "viewport": { "width": 1280, "height": 800, "isMobile": false, "dpr": 1 },
       "theme": "light",
@@ -384,14 +412,35 @@
       "theme": "light",
       "mustHit": [
         { "rule": "focusIndicatorMissing", "matches": "bad-focus", "severity": "Fail" },
-        { "rule": "focusIndicatorContrast", "matches": "low-focus", "severity": "Fail" }
+        { "rule": "focusIndicatorContrast", "matches": "low-focus", "severity": "Fail" },
+        { "rule": "focusIndicatorContrast", "matches": "oklch-bg-focus", "note": "ring measured against an oklch panel, not the white page behind it" },
+        { "rule": "focusIndicatorContrast", "matches": "alpha-focus", "note": "a 15% black ring is composited, not read as black" },
+        { "rule": "focusIndicatorContrast", "matches": "alpha-border-focus", "note": "a 20% blue border is composited, not read as solid blue" },
+        { "rule": "focusIndicatorContrast", "matches": "tw-ring-faint", "note": "the same ring in #eee on white" },
+        { "rule": "focusIndicatorContrast", "matches": "shadcn-ring-faint", "note": "offset ring plus a #e5e7eb ring on white" }
       ],
       "mustAdvise": [
-        { "rule": "focusIndicatorReview", "matches": "complex-focus", "review": "required" }
+        { "rule": "focusIndicatorReview", "matches": "complex-focus", "review": "required", "note": "a translucent ring stays a pixel review" }
+      ],
+      "mustNotAdvise": [
+        { "rule": "focusIndicatorReview", "matches": "\"#tw-ring\"", "note": "Tailwind v3 focus:ring: the transparent outline is skipped and the one opaque ring is measured" },
+        { "rule": "focusIndicatorReview", "matches": "tw-border" },
+        { "rule": "focusIndicatorReview", "matches": "shadcn-ring", "note": "opaque nested rings are measured, outermost first" },
+        { "rule": "focusIndicatorReview", "matches": "white-outer-ring" }
       ],
       "mustNotHit": [
         { "rule": "focusIndicatorMissing", "matches": "good-focus" },
-        { "rule": "focusIndicatorMissing", "matches": "parent-focus-link" }
+        { "rule": "focusIndicatorMissing", "matches": "parent-focus-link" },
+        { "rule": "focusIndicatorContrast", "matches": "bottom-focus", "note": "the changed bottom border is the indicator, not the faint top border" },
+        { "rule": "focusIndicatorMissing", "matches": "bottom-focus" },
+        { "rule": "focusIndicatorContrast", "matches": "\"#tw-ring\"" },
+        { "rule": "focusIndicatorContrast", "matches": "tw-border" },
+        { "rule": "focusIndicatorMissing", "matches": "tw-ring" },
+        { "rule": "focusIndicatorMissing", "matches": "tw-border" },
+        { "rule": "focusIndicatorContrast", "matches": "\"#shadcn-ring\"" },
+        { "rule": "focusIndicatorContrast", "matches": "white-outer-ring", "note": "a white outer ring on white is not seen; the blue ring inside it is the indicator" },
+        { "rule": "focusIndicatorMissing", "matches": "shadcn-ring" },
+        { "rule": "focusIndicatorMissing", "matches": "white-outer-ring" }
       ]
     },
     {
@@ -433,7 +482,7 @@
       "mustAdvise": [
         { "rule": "loneNarrowElement", "matches": "Sort", "review": "optional" }
       ],
-      "mustNotAdvise": ["selectedStateAmbiguity", "excessiveButtonsInRow", "unlinkedContactInfo", "emptyDataCell", "numericColumnAlignment", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
+      "mustNotAdvise": ["selectedStateAmbiguity", "excessiveButtonsInRow", "unlinkedContactInfo", "emptyDataCell", "numericColumnAlignment", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "scriptError"],
       "mustNotHit": ["skipLinkMissing", "imageMissingAlt", "navCurrentUnmarked", "popupExceedsViewport", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
       "note": "Anonymized regression for CTA pairs, text descendants, skip links, and valid status tabs."
     },
@@ -746,7 +795,10 @@
       "mustHit": [
         { "rule": "effectiveContrast", "matches": "written in oklch", "confidence": "auto-measured", "note": "oklch text at 2.48:1 — invisible to an rgb-only colour parser" },
         { "rule": "effectiveContrast", "matches": "written in oklab", "confidence": "auto-measured", "note": "oklab text at 2.22:1" },
-        { "rule": "effectiveContrast", "matches": "written in srgb", "confidence": "auto-measured", "note": "color(srgb) text at 2.68:1" }
+        { "rule": "effectiveContrast", "matches": "written in srgb", "confidence": "auto-measured", "note": "color(srgb) text at 2.68:1" },
+        { "rule": "effectiveContrast", "matches": "written in lab", "confidence": "auto-measured" },
+        { "rule": "effectiveContrast", "matches": "written in lch", "confidence": "auto-measured" },
+        { "rule": "effectiveContrast", "matches": "written in display-p3", "confidence": "auto-measured" }
       ],
       "mustNotHit": [
         { "rule": "effectiveContrast", "matches": "Readable label", "note": "passing oklch/srgb text must not be flagged — a mangled conversion would" }
