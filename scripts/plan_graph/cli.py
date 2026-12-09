@@ -33,7 +33,6 @@ from .store import (
     load_store,
     prunable_done,
     relink_children,
-    validate_graph,
     validate_plan_set,
 )
 
@@ -472,30 +471,30 @@ def _error_diagnostic(exc: Exception) -> Diagnostic:
     return Diagnostic("error", "io_error", str(exc))
 
 
-def _load_valid(root: Path, *, deep: bool = False) -> Store:
-    store = load_store(root, deep=deep)
+def _load_valid(root: Path) -> Store:
+    store = load_store(root)
     if store.errors:
         raise PlanGraphError(store.errors[0].message, code=store.errors[0].code)
     return store
 
 
-def _cwd_prefix(root: Path, cwd: Path | None = None) -> PurePosixPath | None:
+def _cwd_prefix(root: Path) -> PurePosixPath | None:
     """The working directory relative to `root`, or None when it lies outside."""
     try:
-        relative = (cwd or Path.cwd()).resolve().relative_to(root.resolve())
+        relative = Path.cwd().resolve().relative_to(root.resolve())
     except (OSError, ValueError):
         return None
     return PurePosixPath(relative.as_posix())
 
 
-def _normalize_paths(root: Path, values: Iterable[str], cwd: Path | None = None) -> list[str]:
+def _normalize_paths(root: Path, values: Iterable[str]) -> list[str]:
     """Repository-relative routing paths; directories keep a trailing `/`.
 
     A relative path is read from the working directory when that lies inside the
     root (run from anywhere), and from the root otherwise (`--root` from outside).
     """
     normalized: list[str] = []
-    prefix = _cwd_prefix(root, cwd)
+    prefix = _cwd_prefix(root)
     root_resolved = root.resolve()
     for value in values:
         slashed = value.replace("\\", "/")
@@ -598,7 +597,8 @@ def _finish_mutation(
     data: dict[str, object] | None = None,
     extra_diagnostics: Iterable[Diagnostic] = (),
 ) -> int:
-    errors = [item for item in validate_plan_set(after) if item.severity == "error"]
+    checked = validate_plan_set(after)
+    errors = [item for item in checked if item.severity == "error"]
     if errors:
         return _emit(
             ok=False,
@@ -613,7 +613,7 @@ def _finish_mutation(
         recovery = apply_plan_set(root, before, after)
     diagnostics = [
         *extra_diagnostics,
-        *(item for item in validate_graph(after) if item.severity == "warning"),
+        *(item for item in checked if item.severity == "warning"),
     ]
     return _emit(
         ok=True,
@@ -642,13 +642,17 @@ def _handle_context(args: argparse.Namespace, root: Path, store: Store) -> int:
     paths = _normalize_paths(root, args.path)
     dirty = _safe_worktree_paths(root)
     files = advice.repo_files(root)
-    collected = None if args.no_other_worktrees else _collect_worktrees(root)
+    worktree_warnings: list[Diagnostic] = []
+    collected = None if args.no_other_worktrees else _collect_worktrees(root, worktree_warnings)
     if args.worktree or not selectors_given:
         # Committed-since-base files come from the same snapshot, so a worktree whose
         # work is already committed still routes to its plans.
         committed = crossworktree.here_files(root, collected) if collected else []
         paths = list(dict.fromkeys([*paths, *dirty, *committed]))
-    others = _other_worktrees(root, paths, files, collected) if collected and paths else None
+    others = (
+        _other_worktrees(root, paths, files, collected, worktree_warnings)
+        if collected and paths else None
+    )
     data = build_context(
         root,
         store.plans,
@@ -666,33 +670,47 @@ def _handle_context(args: argparse.Namespace, root: Path, store: Store) -> int:
     for item in data["decision_pack"]:
         item["staleness"] = stale_map[item["id"]]
     data["other_worktrees"] = (others or {}).get("overlaps", []) if paths else []
+    # Outside a git worktree there are no other worktrees to miss, so `available: false`
+    # stays silent; once they are listed, every gap in reading them is reported.
+    if others and others.get("available"):
+        worktree_warnings.extend(_worktree_warning(str(item)) for item in others.get("warnings", []))
     return _emit(
         ok=True,
         command="context",
         root=root,
         data=data,
-        diagnostics=store.warnings,
+        diagnostics=[*store.warnings, *worktree_warnings],
         json_mode=args.json,
     )
 
 
-def _collect_worktrees(root: Path):
-    """Advisory: never fails the command that asked."""
+def _worktree_warning(message: str) -> Diagnostic:
+    return Diagnostic("warning", "other_worktrees_incomplete", message)
+
+
+def _collect_worktrees(root: Path, warnings: list[Diagnostic]):
+    """Advisory: never fails the command that asked; a failure becomes a warning."""
     try:
         return crossworktree.collect(root)
-    except Exception:  # noqa: BLE001 - advisory read of other worktrees
+    except Exception as exc:  # noqa: BLE001 - advisory read of other worktrees
+        warnings.append(_worktree_warning(f"other worktrees not read ({exc})"))
         return None
 
 
 def _other_worktrees(
-    root: Path, selectors: list[str] | None, files: list[str] | None, collected=None
+    root: Path,
+    selectors: list[str] | None,
+    files: list[str] | None,
+    collected,
+    warnings: list[Diagnostic],
 ) -> dict[str, object] | None:
-    """Advisory: never fails the command that asked."""
+    """Advisory: never fails the command that asked; a failure becomes a warning."""
     try:
         return crossworktree.report(
             root, selectors, index=FileIndex.build(files), collected=collected
         )
-    except Exception:  # noqa: BLE001 - advisory read of other directories
+    except Exception as exc:  # noqa: BLE001 - advisory read of other directories
+        warnings.append(_worktree_warning(f"other worktrees not compared ({exc})"))
         return None
 
 
@@ -816,8 +834,6 @@ def _handle_rename(args: argparse.Namespace, root: Path, store: Store) -> int:
         if plan.parent == args.old:
             relinked_plan = replace(relinked_plan, parent=args.new)
         if relinked_plan != plan:
-            if plan.is_loose:
-                continue  # never rewritten; doctor reports the dangling link
             after[plan_id] = relinked_plan
             if plan_id != args.new:
                 relinked.append(plan_id)

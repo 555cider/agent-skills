@@ -97,9 +97,11 @@ def _run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def discover_root(explicit: Path | None, cwd: Path | None = None) -> Path:
+def discover_root(explicit: Path | None) -> Path:
     if explicit is not None:
         candidate = explicit.expanduser().resolve()
+        if not candidate.is_dir():
+            raise PlanGraphError(f"--root is not a directory: {candidate}", code="root_not_found")
         result = _run_git(candidate, ["rev-parse", "--show-toplevel"])
         if result.returncode == 0 and result.stdout.strip():
             git_root = Path(result.stdout.strip()).resolve()
@@ -109,7 +111,7 @@ def discover_root(explicit: Path | None, cwd: Path | None = None) -> Path:
                     code="root_not_toplevel",
                 )
         return candidate
-    base = (cwd or Path.cwd()).resolve()
+    base = Path.cwd().resolve()
     result = _run_git(base, ["rev-parse", "--show-toplevel"])
     if result.returncode != 0 or not result.stdout.strip():
         raise PlanGraphError(
@@ -294,15 +296,14 @@ def read_plan_documents(
     return documents, diagnostics
 
 
-def load_store(root: Path, *, deep: bool = False, dirs: PlanDirs | None = None) -> Store:
+def load_store(root: Path, *, deep: bool = False) -> Store:
     root = root.resolve()
     diagnostics: list[Diagnostic] = []
     legacy = root / LEGACY_GRAPH
     if legacy.exists() or legacy.is_symlink():
         diagnostics.append(_legacy_warning(root, legacy))
-    if dirs is None:
-        dirs, dir_diagnostics = plan_dirs(root)
-        diagnostics.extend(dir_diagnostics)
+    dirs, dir_diagnostics = plan_dirs(root)
+    diagnostics.extend(dir_diagnostics)
 
     def index() -> FileIndex | None:
         from .advice import repo_files  # advice imports this module
@@ -631,7 +632,7 @@ def relink_children(
     """Move the children of removed plans to `new_parent` in place; their IDs."""
     moved: list[str] = []
     for plan_id, plan in sorted(plans.items()):
-        if plan.parent in removed and plan_id not in removed and not plan.is_loose:
+        if plan.parent in removed and plan_id not in removed:
             plans[plan_id] = replace(plan, parent=new_parent)
             moved.append(plan_id)
     return moved
@@ -1020,6 +1021,7 @@ def _recovery_parent(root: Path) -> Path:
 
 
 def apply_plan_set(root: Path, before: dict[str, Plan], after: dict[str, Plan]) -> Path | None:
+    """Write `after` over `before`. The caller has already rejected `validate_plan_set(after)` errors."""
     for plan in after.values():
         original = before.get(plan.id)
         if (plan.is_loose or (original is not None and original.is_loose)) and plan != original:
@@ -1031,9 +1033,6 @@ def apply_plan_set(root: Path, before: dict[str, Plan], after: dict[str, Plan]) 
             raise PlanGraphError(
                 f"{plan_id} has no plan-graph frontmatter and is never deleted", code="loose_plan"
             )
-    graph_errors = [item for item in validate_plan_set(after) if item.severity == "error"]
-    if graph_errors:
-        raise PlanGraphError(graph_errors[0].message, code=graph_errors[0].code)
     if before == after:
         return
     with FileLock(lock_path_for(root)):

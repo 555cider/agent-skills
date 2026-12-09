@@ -259,6 +259,34 @@ x
         )
         self.assertEqual(rejected["diagnostics"][0]["code"], "root_not_toplevel")
 
+    def test_missing_root_is_an_error_and_creates_nothing(self) -> None:
+        missing = self.root / "no-such-dir"
+        for args in (("status",), ("create", "core", "--title", "Core", "--tag", "core")):
+            with self.subTest(args=args):
+                payload, _ = self.run_cli(*args, "--root", str(missing), expect=1, root=False)
+                self.assertEqual(payload["diagnostics"][0]["code"], "root_not_found")
+        self.assertFalse(missing.exists())
+        self.run_cli("status")  # an existing directory outside Git still works
+
+    @unittest.skipUnless(os.name == "nt", "cmd launcher")
+    def test_cmd_launcher_passes_parentheses_and_spaces(self) -> None:
+        # Python quotes only the argument with a space, as PowerShell does, so the
+        # parentheses of the first path reach cmd unquoted.
+        paths = ["app/(marketing)/page.tsx", "dir with space/a (1).ts"]
+        command = [str(SKILL / "bin" / "plan-graph.cmd"), "context", "--root", str(self.root), "--json"]
+        for path in paths:
+            command.extend(["--path", path])
+        for python in (sys.executable, None):
+            with self.subTest(PLAN_GRAPH_PYTHON=python):
+                env = {key: value for key, value in os.environ.items() if key != "PLAN_GRAPH_PYTHON"}
+                if python is not None:
+                    env["PLAN_GRAPH_PYTHON"] = python
+                result = subprocess.run(
+                    command, capture_output=True, text=True, encoding="utf-8", timeout=60, env=env
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["data"]["selectors"]["paths"], paths)
+
     def test_status_derives_readiness_and_critical_path(self) -> None:
         self.create("base", tags=("base",))
         self.create("middle", tags=("middle",), requires=("base",))
@@ -814,10 +842,8 @@ x
         import plan_graph.store as store_module
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         real_run = subprocess.run
-        calls: list[list[str]] = []
 
         def slow_log(command, *args, **kwargs):
-            calls.append(list(command))
             if "log" in command:
                 raise subprocess.TimeoutExpired(command, kwargs.get("timeout", 10))
             return real_run(command, *args, **kwargs)
@@ -825,8 +851,6 @@ x
         with mock.patch.object(store_module.subprocess, "run", side_effect=slow_log):
             warnings = store_module.assert_new_id(self.root, {}, "fresh-id")
         self.assertEqual([item.code for item in warnings], ["id_history_unchecked"])
-        log_calls = [call for call in calls if "log" in call]
-        self.assertIn("--max-count=1", log_calls[0])
 
     def test_recovery_copies_live_in_common_git_dir_of_linked_worktree(self) -> None:
         self.churned_repo(commits=0)

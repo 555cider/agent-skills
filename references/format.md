@@ -270,7 +270,9 @@ every worktree in `git worktree list --porcelain`:
   `git config worktree-cycle.base`, else the branch checked out in the main
   worktree. Git calls: one `worktree list`, one `config`, then one `status` and
   at most one `diff` per worktree, run concurrently. Bare and prunable entries
-  are skipped.
+  are skipped. Without a base (a detached main worktree and no
+  `worktree-cycle.base`), a worktree's committed changes are not compared and
+  `warnings` says so: the check is incomplete, not clean.
 - **Plans**: each worktree's plan directories are read from its directory,
   ignored ones included. A document counts as that worktree's own only when
   that worktree changed it since its base, or its base branch does not track it
