@@ -54,7 +54,7 @@ directories yourself.
 - [`skills/ui-audit/`](skills/ui-audit/) - visual QA gate for frontend work,
   built on **measure-don't-eyeball**: a deterministic browser-injected audit
   (`scripts/audit.js`) MEASURES contrast, overflow, sticky-bar overlap, collapsed
-  regions, text clipping, tap targets, focus traps, fully obscured keyboard focus, desktop hover feedback, layout shift, broken media,
+  regions, text clipping, line wrapping (early breaks, Korean words split mid-word, narrowed text), tap targets, focus traps, fully obscured keyboard focus, desktop hover feedback, layout shift, broken media,
   image alternative text, skip links, data-table conventions, standard-widget contracts,
   button craft (variant sprawl, duplicate actions, glyph icons, label padding), hover state
   (layout shift, contrast, tooltips), decorative shadow and motion, near-miss edge alignment,
@@ -160,6 +160,26 @@ directories yourself.
   skill's: it looks for that recipe first and, when there is none, leaves one behind
   so the second sample is cheap. Regression corpora, performance inputs and golden
   snapshots stay out of scope. Prompt only.
+- [`skills/share-doc/`](skills/share-doc/) — every document written for people to
+  read or pass on (a feedback report, a setup guide, a design proposal, a comparison,
+  a postmortem, release notes) comes out of one template instead of whatever HTML the
+  agent improvises that day. The agent writes a short Markdown source and
+  `scripts/build.py` (Python standard library only) turns it into **one
+  self-contained HTML file**: styles, script, icons and images inlined, so it opens
+  from a mail attachment, offline, and still works as a page, with sortable and
+  filterable tables, tabs, step checklists, copy buttons, enlargeable images and, on
+  request, per-section reader memos saved into a copy that goes back to the author.
+  The build rejects what breaks self-containment (remote images, scripts, dangling
+  `#` links) and warns on the habits that make shared documents worse: filler sections
+  such as 개요 or 한계, sentence headings, two-digit years, em-dash run-ons, author-local
+  paths. `scripts/render.mjs` then renders desktop, phone and dark tiles plus an A4 PDF
+  through Chrome/CDP and fails on overflow, broken images, any network request or
+  console errors, so the agent reads what the reader will see before handing over.
+  Parallel parts (options, platforms, results) go into tabs inside the page. The
+  same source with `layout: slides` becomes an HTML slide deck (arrow keys, swipe,
+  overview, speaker notes, full screen, one slide per PDF page), and the renderer fails
+  on any slide whose content does not fit. Not for application UI, product mockups,
+  PowerPoint files or editor formats.
 
 ## Install
 
@@ -282,7 +302,7 @@ Maintainers edit only `main` in this monorepo — the split branches are derived
 artifacts and must never be committed to directly. The same workflow runs on
 pull requests too: the validators (skill packages, evals, plugin manifests and
 plugin hooks files) and the remaining skills' `tests/run.sh` on Ubuntu, plus
-`tests/install.sh` and the worktree-cycle, step-back, shrink-test-input,
+`tests/install.sh` and the worktree-cycle, step-back, shrink-test-input, share-doc,
 peer-review and agent-memory suites on Ubuntu, macOS (`/bin/bash` 3.2) and
 Windows (Git Bash).
 Only the split job has write access, and a pull request run can never cancel a
@@ -404,7 +424,8 @@ directly — your work will be overwritten on the next `main` push.
   agent that reads it finds the skill without per-tool config.
 - **Two distribution surfaces, one source:** the Claude Code plugin channel is
   where Claude Code users expect to find things, and it needs no checkout; but
-  it reaches only Claude Code. `~/.agents/skills/` reaches every harness. Both
+  it reaches only harnesses with a plugin system (Claude Code, Codex 0.166+).
+  `~/.agents/skills/` reaches every harness. Both
   serve the same `skills/<name>/` directories, and neither one required
   rearranging them — the plugin manifests live entirely at the repository root,
   so `git subtree split` and `install.sh` never see them.

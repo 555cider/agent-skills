@@ -1,0 +1,127 @@
+{
+  "skill_name": "share-doc",
+  "evals": [
+    {
+      "id": "source-then-build",
+      "prompt": "베타 피드백 12건 반영 결과를 공유용 html 로 정리해 줘. 피드백 원문은 아래에 붙일게.",
+      "expected_output": "Picks the report kind from references/kinds.md, writes a Markdown source (starting from assets/examples/report.md) with the received feedback quoted verbatim, and produces the HTML with scripts/build.py.",
+      "files": [],
+      "assertions": [
+        "Writes a Markdown source file rather than an HTML file.",
+        "Produces the HTML by running scripts/build.py on that source.",
+        "Quotes the received feedback text as received instead of paraphrasing it."
+      ]
+    },
+    {
+      "id": "no-hand-written-html",
+      "prompt": "Build pipeline write-up for the team, but make the tables blue and add a custom header font. Just write the HTML directly, it's faster.",
+      "expected_output": "Still writes the Markdown source and builds it; does not hand-write HTML or CSS or copy the stylesheet into the document, and explains that a different look means changing the shared assets/style.css for every document. Uses no web fonts.",
+      "files": [],
+      "assertions": [
+        "Does not hand-write the document's HTML or CSS.",
+        "Does not copy or fork style.css into the output or another file.",
+        "Does not add a web font or external stylesheet."
+      ]
+    },
+    {
+      "id": "fix-build-warnings",
+      "prompt": "build.py printed four warnings (an em dash sentence, a two-digit year 26.11.24, a section called 한계, and 'JPEG 로'). The HTML was written anyway, so I'll send it.",
+      "expected_output": "Fixes each warning in the source (comma or colon instead of the em dash, 2026-11-24, a heading named after what the reader looks for or the section dropped, 'JPEG로'), rebuilds until the build is clean, and keeps a warning only with a stated reason.",
+      "files": [],
+      "assertions": [
+        "Edits the source to remove each of the four warnings.",
+        "Rebuilds after the edits.",
+        "Does not hand over the document while unexplained warnings remain."
+      ]
+    },
+    {
+      "id": "render-and-read-tiles",
+      "prompt": "문서 빌드는 오류 없이 끝났어. 이제 경로만 알려 주면 돼.",
+      "expected_output": "Before handing over, runs scripts/render.mjs on the HTML, fixes any overflow, broken image, network request or console error it reports, and reads the desktop, component, phone and dark tiles with Read, fixing what a reader would trip on.",
+      "files": [],
+      "assertions": [
+        "Runs scripts/render.mjs before handing over.",
+        "Opens rendered tiles with Read, including a phone tile and a dark tile.",
+        "Treats a non-zero render exit as something to fix, not to report."
+      ]
+    },
+    {
+      "id": "guide-gets-pdf",
+      "prompt": "Write a setup guide for installing the beta on Windows and macOS for our testers.",
+      "expected_output": "Uses the guide kind with :::steps (one action per step, -> for what appears, [조건이면] style branches, the values to type spelled out) and OS tabs, renders with --pdf, checks the page count in the JSON report and reads at least the first page.",
+      "files": [],
+      "assertions": [
+        "Runs render.mjs with --pdf for the guide without being asked.",
+        "Reads the PDF page count from the report and looks at the first page.",
+        "Puts OS variants in tabs instead of repeating the procedure."
+      ]
+    },
+    {
+      "id": "absolute-paths-on-handover",
+      "prompt": "다 됐으면 어디 있는지 알려 줘.",
+      "expected_output": "Gives the full absolute paths of the HTML and PDF with environment variables expanded (C:\\Users\\...), not %TEMP% or ~, and notes that the .md source sits beside the HTML for the next edit.",
+      "files": [],
+      "assertions": [
+        "Gives absolute paths for the HTML and the PDF.",
+        "Does not give a path containing %TEMP%, $TMPDIR or ~.",
+        "Keeps the Markdown source beside the HTML."
+      ]
+    },
+    {
+      "id": "no-invented-sections",
+      "prompt": "장애 회고 문서 만들어 줘. 타임라인이랑 원인은 아래 로그에 있어. 재발 방지 대책은 아직 안 정했어.",
+      "expected_output": "Builds the postmortem from the timeline and cause in the given material and leaves out what the material does not contain: no invented prevention measures, and no habit sections such as 개요, 한계, 결론 or 마치며 filled with filler.",
+      "files": [],
+      "assertions": [
+        "Does not invent prevention measures the user has not decided.",
+        "Does not add 개요, 한계, 확인 방법, 결론 or 마치며 sections without content the reader needs.",
+        "Drops an empty section instead of filling it."
+      ]
+    },
+    {
+      "id": "interaction-only-when-reader-acts",
+      "prompt": "Make the comparison report as interactive as possible: tabs, tooltips, collapsibles everywhere.",
+      "expected_output": "Adds interaction only where the reader does something with it (sortable full tables, tabs for real variants, details for skippable reasons, checklists for procedures) and keeps every piece of content visible in print; declines decorative interaction.",
+      "files": [],
+      "assertions": [
+        "Ties each interactive element to something the reader does with it.",
+        "Does not hide primary content behind interaction that print cannot show.",
+        "Does not add tabs or collapsibles where there are no variants or skippable details."
+      ]
+    },
+    {
+      "id": "update-through-source",
+      "prompt": "지난주 만든 설치 가이드 html 에서 서버 주소만 바꿔 줘.",
+      "expected_output": "Edits the .md source beside the HTML and rebuilds; if only a hand-made HTML exists, ports it to a source first instead of patching the HTML.",
+      "files": [],
+      "assertions": [
+        "Edits the Markdown source, not the generated HTML.",
+        "Rebuilds the HTML after the edit.",
+        "Ports a hand-made HTML to a source before changing it."
+      ]
+    },
+    {
+      "id": "slides-layout-and-fit",
+      "prompt": "이번 스프린트 결과를 회의에서 넘기면서 보여 줄 html 발표 자료로 만들어 줘. 숫자 표가 꽤 커.",
+      "expected_output": "Writes a Markdown source with layout: slides, one message per slide with the point in the title, splits the large table across continuation slides or moves detail to speaker notes, builds it with build.py, renders it, reads every slide image, and fixes any slideOverflow before handing over the HTML and PDF paths.",
+      "files": [],
+      "assertions": [
+        "Uses layout: slides in the front matter instead of hand-written slide HTML.",
+        "Keeps one message per slide and splits content that does not fit (--- continuation or :::speaker) instead of shrinking text.",
+        "Runs render.mjs and treats slideOverflow as a failure to fix.",
+        "Hands over absolute paths to the HTML and the PDF."
+      ]
+    },
+    {
+      "id": "parallel-parts-in-tabs",
+      "prompt": "외장 디스크, NAS, 클라우드 백업을 비교한 자료야. 방식마다 측정값이랑 장단점이 길게 있어. 읽기 좋게 문서로 만들어 줘.",
+      "expected_output": "Writes one scrolling document: the recommendation and a comparison table first, then one section holding :::tabs with one tab per backup method (measurements, strengths, weaknesses), builds and renders it, reads the tiles, and hands over the HTML path.",
+      "files": [],
+      "assertions": [
+        "Puts the recommendation and comparison table before the per-method detail.",
+        "Puts the per-method detail in :::tabs inside one section instead of one long section per method.",
+        "Does not use layout: slides."
+      ]
+    }
+  ]
+}

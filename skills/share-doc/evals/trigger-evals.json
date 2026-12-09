@@ -1,0 +1,126 @@
+[
+  {
+    "query": "베타 피드백 12건 반영한 결과를 공유용 html 로 정리해 줘. 항목마다 원문, 처리, 반영 내용 넣어서",
+    "should_trigger": true
+  },
+  {
+    "query": "신규 입사자용 개발 환경 설치 가이드 문서 만들어 줘. PDF 로도 뽑아서 메일로 보낼 거야",
+    "should_trigger": true
+  },
+  {
+    "query": "Write up the sync redesign as a design doc I can share with the team as a single HTML page.",
+    "should_trigger": true
+  },
+  {
+    "query": "로컬 OCR 모델 세 개 비교 조사한 결과를 표랑 막대로 정리한 문서로 만들어 줘",
+    "should_trigger": true
+  },
+  {
+    "query": "어제 결제 장애 회고 문서 작성해 줘. 타임라인, 원인, 재발 방지 항목 넣고 팀에 돌릴 html 로",
+    "should_trigger": true
+  },
+  {
+    "query": "Make a release notes page for 2.3.0 from the merged PR list below, something we can attach to the announcement mail.",
+    "should_trigger": true
+  },
+  {
+    "query": "이 md 를 공유용 html 로 바꿔 줘: docs/notes/migration-checklist.md",
+    "should_trigger": true
+  },
+  {
+    "query": "Turn this Markdown status report into a page the client can open offline, and give me a PDF too.",
+    "should_trigger": true
+  },
+  {
+    "query": "고객사에 보낼 서버 이전 작업 절차서를 html 로 만들어 줘. 체크하면서 따라 할 수 있게",
+    "should_trigger": true
+  },
+  {
+    "query": "Summarize this benchmark run into a shareable report: 40 rows of results, readers should be able to sort and filter them.",
+    "should_trigger": true
+  },
+  {
+    "query": "검토 의견 받으려고 하는 설계 제안서야. 절마다 메모 남겨서 돌려줄 수 있는 문서로 만들어 줘",
+    "should_trigger": true
+  },
+  {
+    "query": "The old onboarding.html someone hand-wrote is outdated; update it with the new VPN steps and regenerate it.",
+    "should_trigger": true
+  },
+  {
+    "query": "주간 진행 현황 보고서를 html 문서로 만들어서 팀장님께 보낼 거야. 이번 주 완료·지연 항목 위주로",
+    "should_trigger": true
+  },
+  {
+    "query": "이번 주 결과로 발표 자료 html 로 만들어 줘. 회의 때 화면 넘기면서 보여 줄 거야",
+    "should_trigger": true
+  },
+  {
+    "query": "Turn these release notes into an HTML slide deck I can present from the browser and send as a PDF afterwards.",
+    "should_trigger": true
+  },
+  {
+    "query": "이 md 를 ppt 처럼 한 장씩 넘기는 페이지로 바꿔 줘. 파일 하나로",
+    "should_trigger": true
+  },
+  {
+    "query": "작업 끝난 거 캡처랑 측정값 넣어서 한눈에 보이게 정리해 줘. 채팅으로 길게 말고",
+    "should_trigger": true
+  },
+  {
+    "query": "세 가지 백업 방식 조사한 거, 방식마다 탭으로 나눠서 볼 수 있는 html 로 만들어 줘",
+    "should_trigger": true
+  },
+  {
+    "query": "설정 화면 React 컴포넌트에 알림 탭 추가해 줘",
+    "should_trigger": false
+  },
+  {
+    "query": "Build the onboarding screen for the mobile app with the three-step carousel from the Figma.",
+    "should_trigger": false
+  },
+  {
+    "query": "새 대시보드 화면 시안을 HTML 목업으로 그려 줘. 실제 앱 화면 안에서 어떻게 보이는지 보고 싶어",
+    "should_trigger": false
+  },
+  {
+    "query": "Make a 10-slide PowerPoint (.pptx) for Thursday's quarterly review, using our company template.",
+    "should_trigger": false
+  },
+  {
+    "query": "이 보고서를 Word 파일(docx)로 만들어 줘. 회사 양식 dotx 써서",
+    "should_trigger": false
+  },
+  {
+    "query": "Put the meeting notes into a Google Doc in our shared drive.",
+    "should_trigger": false
+  },
+  {
+    "query": "README 의 설치 절에 Windows 명령 추가해 줘",
+    "should_trigger": false
+  },
+  {
+    "query": "Fix the typo in CONTRIBUTING.md and update the badge links in the README.",
+    "should_trigger": false
+  },
+  {
+    "query": "방금 고친 결제 화면 visual QA 해 줘. 대비, 넘침, 포커스까지",
+    "should_trigger": false
+  },
+  {
+    "query": "Check the rendered settings page for overflow and contrast problems before I merge.",
+    "should_trigger": false
+  },
+  {
+    "query": "이 CSV 를 xlsx 로 바꾸고 합계 열 추가해 줘",
+    "should_trigger": false
+  },
+  {
+    "query": "Explain in chat how the retry logic in sync.ts works.",
+    "should_trigger": false
+  },
+  {
+    "query": "API 응답 시간 추이를 대시보드 차트로 만들어 줘. 앱 관리자 화면에 넣을 거",
+    "should_trigger": false
+  }
+]

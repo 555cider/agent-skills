@@ -146,6 +146,11 @@ The audit sees boxes, not a workflow. Judge whether the screen reads as a compos
 - **[auto]** Long centered/justified prose and explicit body line-height below `1.5`
   are optional `bodyTextAlignment` / `bodyTextLineHeight` advisories. A line-height
   recommendation is not itself a WCAG AA failure.
+- **[auto]** Text that does not fill its width → `textWrapFill` (`Polish`): a line ending early
+  while the next word fits (`<br>` in a title, `text-wrap: balance|pretty`, nbsp, nowrap, inline-block), a
+  Korean word split mid-word (`word-break: normal`; fix with `keep-all` + `overflow-wrap:
+  break-word`), a line opened by a closing mark such as `·`, and a text block held by `max-width`
+  beside siblings that fill the parent.
 - **[visual]** Prefer a small, role-based type system. One legible sans-serif is a safe
   default, not a universal requirement; a deliberate display/serif face may support
   brand and hierarchy without becoming drift.

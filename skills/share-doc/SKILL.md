@@ -1,0 +1,136 @@
+---
+name: share-doc
+description: "Use whenever you are about to write an HTML document for people to read or share: a feedback or change report, how-to or setup guide, design proposal, comparison or research result, postmortem, release notes, status report, a Markdown note turned into a shareable page or PDF, an HTML slide deck, or an explanation of finished work, a comparison or a design for the user that needs screenshots, wide tables or several parts a chat reply cannot carry. Shapes the content for how it is read (one scrolling page with tabs, folds and comparisons inside, or slides) and builds one self-contained, interactive HTML file (and PDF) from a short Markdown source in a single house template, then renders and checks it. Not for application UI, product screen mockups, PowerPoint (.pptx) files, or Word, Google Docs and other editor formats."
+license: MIT
+compatibility: Python 3.8+ (standard library) for build.py. Node 22+ and Chrome, Edge or Chromium for render.mjs (screenshots, PDF, self-containment check).
+---
+
+# Share Doc
+
+Every shared document comes out of one template: the same type, spacing, colours,
+table of contents, state tags and print layout, whoever writes it and in whichever
+repository. The deliverable is a single HTML file with nothing outside it (styles,
+script, icons and images inlined), so it opens from a mail attachment or a USB stick,
+offline, and still works as a page: sortable and filterable tables, tabs, checklists,
+copy buttons, enlargeable images, reader memos. Use the user's language.
+
+You write a Markdown source; `scripts/build.py` produces the HTML. Do not hand-write
+HTML or CSS for a document, and do not copy the stylesheet into another file: a
+document that needs a new look means changing `assets/style.css` here for all of them.
+
+## 1. Decide the kind and gather the material
+
+Read [references/kinds.md](references/kinds.md) and pick the kind from what the reader
+will do with the document (check items, follow steps, decide, choose, learn what
+broke). Its section order is the skeleton. Collect the material first: received text
+verbatim, measured numbers, real screenshots, the decisions the user actually made.
+What the material does not contain stays out; an empty section is dropped, not filled.
+
+## 2. Choose the form and the reading path
+
+A document is one scrolling page with a table of contents. Use `layout: slides`
+(section 5) only when someone presents it to an audience.
+
+Readers scan pictures and skip paragraphs. Shape each part by how it is taken in:
+
+| The part is | Shape |
+|---|---|
+| A structure: a process, where things end up, what a whole is made of, phases | a diagram first (`:::flow`, `:::merge`, `:::stack`, `:::lanes`); the detail table or `:::grid` after it, in tabs or folded |
+| A change from now to planned | that diagram with change marks (`keep chg new del ask hold`), not a 현황/계획 table |
+| Parallel variants read one at a time: options, platforms, roles, areas | one section with `:::tabs`, the summary above the tabs |
+| Steps or reasoning that build on each other | sections in order, `:::steps` |
+| Detail most readers skip: reasons, logs, raw data | `:::details` |
+| The same screen before and after | `:::compare` |
+
+Three or more sections with the same inner outline belong in one section's tabs; what
+the reader compares across tabs goes in a table or diagram above them.
+
+Answer first: a decision you need goes in `ask:` at the top; the first section shows
+the answer itself, not a description of it. Say each fact once.
+
+## 3. Write the source
+
+Syntax: [references/syntax.md](references/syntax.md). Start from the closest example
+in `assets/examples/` (`report.md`, `guide.md`, `comparison.md`, `slides.md`). Keep the source and its images
+together where the user wants the output; scratch work goes outside the repository.
+
+Writing rules, which the build partly checks:
+
+- **Self-contained.** The reader has only this file. Quote received text as received,
+  explain internal names or leave them out, no links to the author's local files or
+  other unpublished documents, no "see above in our chat".
+- **The title names the topic** (`회의록 현황과 계획`), taken from the material: no invented
+  catchphrase, no forced line break. The lead states the result in plain words.
+- **Topics, not sentences, as headings.** `## 설치`, not `## 설치하는 방법을 알아봅니다`.
+  No habit sections (개요, 한계, 확인 방법, 결론, 마치며) unless the reader needs them.
+- **Short and factual.** Bulleted facts ending in nouns or `~함/~임` style, one claim per
+  line. Reasons and edge cases go into `:::notes` or `:::details`, not into the steps.
+- **Procedures:** one action per step, what appears afterwards as `->`, branches as
+  `[조건이면]`, and the values the reader must type (server, account, path) spelled out.
+- **Numbers and dates:** measured values with units, right-aligned table columns,
+  `YYYY-MM-DD`. Mark unmeasured claims as such instead of rounding them into fact;
+  a value the material does not give stays out or is tagged `:off[미확인]`.
+- **Colour is data.** State tags only for states someone can act on; no coloured cell
+  backgrounds for magnitude (use `:::bars` or sort the table).
+- **Screenshots show the part you talk about.** Crop to that region so its text is
+  readable at the column width (about 820 px); a whole page shrunk into the column is
+  unreadable. Phone shots taken at 2x get `{width=390}`.
+
+## 4. Use the page, not just the paper
+
+Add interaction where it lets the reader do something a printout cannot. Every
+interactive element still prints sensibly; never make content reachable only by
+interaction that print cannot show.
+
+| Reader need | Use |
+|---|---|
+| Inspect all rows, not your summary of them | full table: sort and filter turn on by size |
+| Variants by OS, role or option | `:::tabs{group=…}` instead of repeating text |
+| Follow a procedure and keep their place | `:::steps{check}` or `- [ ]` tasks |
+| Reasons, logs, raw data that most readers skip | `:::details` |
+| See what changed on screen | `:::compare` or captioned shots |
+| Unfamiliar term | `:term[용어\|정의]` |
+| Answer you per section and send it back | `review: on` (memo per section, "메모 포함 저장" downloads a copy carrying the memos and checks; opening that copy lists them) |
+
+Other diagrams: inline SVG in a raw HTML block; no external libraries or web fonts.
+
+## 5. Slides
+
+`layout: slides` turns the same source into a deck: a cover from the front matter, one
+slide per `##`, and a top-level `---` inside a section for a continuation slide. The
+reader flips with arrow keys, Space, swipe or the bar, `O` shows every slide, `N` the
+speaker notes (`:::speaker`), `F` full screen; the address keeps the slide (`#4`); the
+PDF has one slide per page. Same components, same look.
+
+- One message per slide, the title says it. At most about five bullets; detail goes to
+  `:::speaker` or a following slide.
+- A slide is a fixed 960×540 canvas: content that does not fit is cut, and
+  `render.mjs` fails with `slideOverflow`. Split the slide instead of shrinking text.
+- Use a document, not slides, when the reader reads alone and needs search, long
+  tables or memos.
+
+## 6. Build, render, look
+
+```bash
+python <skill-dir>/scripts/build.py doc.md -o doc.html
+node <skill-dir>/scripts/render.mjs doc.html --shots <scratch-dir> [--pdf]
+```
+
+- Fix every build error and warning. A warning you keep needs a reason you can state.
+- `render.mjs` exits 1 on horizontal overflow, a line that ends early or starts with
+  punctuation (`lineBreaks`), broken images, network requests or console errors.
+- Read the tiles: the first desktop tile, every tile with a component you used, the
+  phone tiles, one dark tile; for slides, every `slide-k` image. When stderr says
+  tiles were cut, rerun with `--max-tiles N` for the part you still need to see. Look for what a
+  reader trips on: a column too narrow for the longest text, a heading that does not
+  say what follows, text that belongs in another section, a tag nobody can act on. Fix the source, rebuild, look again.
+- PDF: always for guides and whenever the user mentions print, PDF or sending it.
+  Check `pages` and `pageSize` in the JSON (A4 is `595x842pt`, a slide `720x405pt`)
+  and read at least the first page if a PDF viewer or rasteriser is available.
+
+## 7. Hand over
+
+Give absolute paths to the HTML (and PDF), expanded (`C:\Users\…`, not `%TEMP%`), and
+keep the `.md` beside it so the next change is an edit and rebuild. To update a
+document, edit its source and rebuild; when only an old hand-made HTML exists, port it
+to a source first.

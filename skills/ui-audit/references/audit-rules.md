@@ -351,6 +351,54 @@ A plain data table whose numeric cells are tinted by value (heat-map background)
   conformance requires content to survive user overrides, not every authored
   paragraph to start at `1.5`.
 
+## textWrapFill — `Polish` — auto-measured
+Text should fill the width it is given and wrap at the edge. One finding per block and kind
+(`measured.kind`).
+- **Lines:** every block-level box (`p`, `li`, `td`, `h1`… or any `block`/`list-item`/`table-cell`/
+  `inline-block` box) whose own inline flow holds text and that renders at least two lines. Lines
+  come from `Range.getClientRects()` per text node (one binary search per soft wrap finds the first
+  character of each line), grouped by vertical position in DOM order; a line's left and right edges
+  are the min/max of its rects, so RTL and bidi runs measure their real extent; inline elements are walked
+  through, so a word split by `<b>`/`<code>`/`<a>` edges (`요약·초안</b>,`) stays one word; an
+  `inline-block` or replaced element is one item; a nested block starts a new run of lines.
+- **`earlyBreak`:** on a line that is not the last of its run, the free width at the line end
+  (`center`, `end` and RTL `start` alignment measured on their own side) is at least the next line's first word
+  (the union of its rects on that line, up to a breaking space) plus `max(4px, 0.35em)`. Causes,
+  reported when measured: `<br>` at the break, `text-wrap: balance|pretty`, `nbsp` (a U+00A0,
+  U+2007, U+202F, U+2060 or U+FEFF cuts the first word off a longer glued run), `white-space:
+  nowrap` on the inline run, `inline-block` (the next item is an inline-block holding several
+  words; its first word is the unit). With none measured the message says so.
+- **`midWordBreak`:** a soft wrap with no space, `<wbr>` or soft hyphen at it, between two letters
+  or digits of which at least one is Hangul (usually `word-break: normal`). A word wider than the
+  content box on its own (starts its line, runs onto a third line, or measures wider) is left alone.
+- **`punctuationStartsLine`:** a soft wrap with no space at it whose next line begins with one of
+  `)]}」』》〉·,.、。:;!?%`, when the word around it fits the box (a word split by overflow, such as a
+  long file name under `overflow-wrap: anywhere`, is left alone). The fix never suggests a nowrap span (inside `keep-all` text it adds break
+  opportunities) or an invisible joiner.
+- **`narrowMeasure`:** a text block, or a wrapper above it holding only text (no flex/grid, media,
+  form, table or sectioning elements, at most 300 descendants), is held by a binding `max-width`
+  below 85% of its parent's content width while a sibling text block (`p`, `h1`–`h6`, list, `dl`,
+  `blockquote`, `figure`, `pre`, `table`, or a `div` holding only text) spans at least 95% of it.
+  Landmarks and layout boxes (`header`, `nav`, `footer`, `section`, wrappers) do not count, so a
+  centred content column under a full-width site header is quiet. The walk climbs at most four boxes, only through block-flow parents, and only
+  while each box fills its parent.
+- **FP guards:** `pre`, `code`, `kbd`, `samp`, `textarea`/`input`/`select`, `svg`, `math`,
+  `address`, `contenteditable`, buttons (`button`, `[role=button]`, `a.btn`), tabs, menu items and
+  options; hidden, sr-only and off-page boxes; multi-column boxes; one-line blocks. A line beside a
+  float is not measured. Two or more `<br>` in a row (a blank line) and a preserved newline
+  (`pre-wrap`/`pre-line`) are authored breaks. A `<br>` break is reported only in title text
+  (`h1`–`h6`, or a font size at least 1.25× the body's); in body text, cells and signatures it is
+  the author's chosen line. A `<br>` with `display: none` does not count. A line with
+  no letters (an icon over a label) and a next line that starts with a replaced element, a control
+  or a one-word inline-block are skipped. `narrowMeasure` reads only `max-width`: a fixed `width` or a margin indent is layout,
+  and a `max-width` on the whole column (every sibling narrowed alike, the fix `lineLength`
+  suggests) is not reported.
+- **Exemption:** `data-ui-audit-wrap-exempt="<reason>"` on the block or an ancestor (an empty
+  reason does not exempt), e.g. a poem whose line breaks are the content.
+- **Limits:** inline padding at a line end is not added to the line; `::before`/`::after` text and
+  bidi reordering are not modelled; `narrowMeasure` cannot tell `max-width: 65ch` from a px value
+  because computed styles hold px.
+
 ## emptyInteractiveTarget — `Fail` — auto-measured
 - **Method:** Finds visible interactive elements (`button`, `a`, `[role=button]`) with zero text content, no visible child images/SVGs, and no accessible name (`aria-label`, `title`).
 - **Threshold:** presence of empty, unlabeled interactive control.

@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+# Deterministic checks for share-doc: prompt contract, build.py errors, warnings and
+# components, then the browser suites when Node 22+ is present.
+# Runs on macOS /bin/bash 3.2 and Git Bash.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$HERE/.."
+SKILL="$ROOT/SKILL.md"
+YAML="$ROOT/agents/openai.yaml"
+BUILD="$ROOT/scripts/build.py"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/share-doc-tests.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+
+PASS=0
+FAIL=0
+check() {
+  if [ "$2" = 0 ]; then PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"
+  else FAIL=$((FAIL + 1)); printf 'FAIL  %s\n        %s\n' "$1" "$3"; fi
+}
+
+# The python3 on a fresh Windows is a Store stub that exits non-zero.
+if python3 -c 'import sys' >/dev/null 2>&1; then PY=python3
+elif python -c 'import sys' >/dev/null 2>&1; then PY=python
+else printf 'FAIL  python 3 not found\n'; exit 1; fi
+
+b="$(awk 'f { print } NR > 1 && $0 == "---" && !f { f = 1 }' "$SKILL")"
+
+body_lines="$(printf '%s\n' "$b" | wc -l | tr -d ' ')"
+[ "$body_lines" -le 130 ]; check "body is at most 130 lines" $? "got $body_lines"
+
+missing=""
+for ref in $(printf '%s\n' "$b" | grep -oE '`[a-z0-9-]+:[a-z0-9-]+`' | tr -d '`' | sort -u); do
+  [ -d "$ROOT/../${ref#*:}" ] || missing="$missing $ref"
+done
+[ -z "$missing" ]; check "no references to skills this repo does not ship" $? "unresolved:$missing"
+
+grep 'default_prompt:' "$YAML" 2>/dev/null | grep -qF '$share-doc'
+check "openai.yaml default_prompt invokes \$share-doc" $? "missing in $YAML"
+
+build() { # name, extra args; source $WORK/<name>.md, exit code in EC
+  local name="$1"
+  shift
+  "$PY" "$BUILD" "$WORK/$name.md" -o "$WORK/$name.html" "$@" >"$WORK/$name.out" 2>"$WORK/$name.err"
+  EC=$?
+}
+
+errors() { tr '\n' '|' <"$WORK/$1.err" | head -c 400; }
+
+# Writes the HTML minus the inlined <style> and <script>, which mention the same class names.
+markup() { # name
+  "$PY" - "$WORK/$1.html" "$WORK/$1.body" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+text = re.sub(r"<style>.*?</style>", "", text, flags=re.S)
+text = re.sub(r"<script>.*?</script>", "", text, flags=re.S)
+open(sys.argv[2], "w", encoding="utf-8").write(text)
+PY
+}
+
+count() { # name, literal
+  grep -oF "$2" "$WORK/$1.body" | wc -l | tr -d ' '
+}
+
+doc() { # name, section body on stdin, front matter extra in $2
+  {
+    printf -- '---\ntitle: 시험 문서\n%b---\n\n## 설치 {icon=download}\n\n' "${2:-}"
+    cat
+  } >"$WORK/$1.md"
+}
+
+for example in report guide comparison slides; do
+  cp "$ROOT/assets/examples/$example.md" "$WORK/$example.md"
+  cp "$ROOT/assets/examples/before.svg" "$ROOT/assets/examples/after.svg" "$WORK/"
+  build "$example" --strict
+  check "example $example.md builds with --strict" "$EC" "exit $EC: $(errors "$example")"
+  html="$WORK/$example.html"
+  [ -f "$html" ] || continue
+  ! grep -Eiq "(src|srcset|poster)=[\"']?https?://|url\([\"']?https?://|@import" "$html"
+  check "example $example: no remote src or url()" $? "$(grep -Eio ".{40}(src|url\()[^ ]{0,40}https?://.{0,40}" "$html" | head -3)"
+  ! grep -Eiq '<script[^>]*[[:space:]]src=' "$html"
+  check "example $example: no <script src>" $? "found <script src"
+  ! grep -Eiq '<link[[:space:]>]' "$html"
+  check "example $example: no <link>" $? "found <link"
+done
+
+expect_error() { # name, message
+  build "$1"
+  [ "$EC" = 1 ] && grep -qF "error: $2" "$WORK/$1.err" && [ ! -f "$WORK/$1.html" ]
+  check "error: $1" $? "exit $EC: $(errors "$1")"
+}
+
+printf -- '---\nkind: 보고\n---\n\n## 설치 {icon=download}\n\n본문.\n' >"$WORK/no-title.md"
+expect_error no-title "front matter needs 'title:'"
+
+printf -- '---\ntitle: 시험 문서\n---\n\n## 설치 {icon=no-such-icon}\n\n본문.\n' >"$WORK/bad-icon.md"
+expect_error bad-icon "unknown icon 'no-such-icon'"
+
+printf ':::nosuch\n본문.\n:::\n' | doc bad-container
+expect_error bad-container "unknown container ':::nosuch'"
+
+printf '![원격 그림](https://example.com/a.png)\n' | doc remote-image
+expect_error remote-image "remote image 'https://example.com/a.png'"
+
+printf '[다른 절](#nowhere) 참고.\n' | doc missing-anchor
+expect_error missing-anchor "link to '#nowhere' has no target"
+
+printf ':::notes\n본문.\n' | doc unclosed
+expect_error unclosed "unclosed ':::notes'"
+
+expect_warning() { # name, message
+  build "$1"
+  local plain="$EC"
+  grep -qF "warning: $2" "$WORK/$1.err"
+  local warned=$?
+  local detail
+  detail="$(errors "$1")"
+  rm -f "$WORK/$1.html"
+  build "$1" --strict
+  [ "$plain" = 0 ] && [ "$warned" = 0 ] && [ "$EC" = 1 ]
+  check "warning: $1 (--strict exits 1)" $? "exit $plain, strict exit $EC: $detail"
+}
+
+printf '설치는 빠름 — 5분이면 끝남.\n' | doc em-dash
+expect_warning em-dash "sentence joined with an em dash"
+
+printf '26.11.24 배포.\n' | doc short-year
+expect_warning short-year "two-digit year"
+
+printf '본문.\n\n## 한계 {icon=info}\n\n없음.\n' | doc habit-heading
+expect_warning habit-heading "section '한계' is a habit heading"
+
+printf '그림은 JPEG 로 저장.\n' | doc josa-space
+expect_warning josa-space "space between a Latin word and its Korean particle"
+
+rows() { # n, state tag or empty
+  printf '| 항목 | 상태 | 값 |\n|---|---|---:|\n'
+  i=1
+  while [ "$i" -le "$1" ]; do
+    printf '| 항목 %d | %s | %d |\n' "$i" "$2" "$i"
+    i=$((i + 1))
+  done
+}
+
+expect_markup() { # label, name, literal, expected count ("+" for at least one)
+  build "$2"
+  if [ "$EC" != 0 ]; then check "$1" 1 "build exit $EC: $(errors "$2")"; return; fi
+  markup "$2"
+  local n
+  n="$(count "$2" "$3")"
+  if [ "$4" = "+" ]; then [ "$n" -ge 1 ]; else [ "$n" = "$4" ]; fi
+  check "$1" $? "found $n of $3, expected $4"
+}
+
+rows 5 "" | doc table5
+expect_markup "5-row table is sortable" table5 'sortable' 1
+rows 4 "" | doc table4
+expect_markup "4-row table is not sortable" table4 'sortable' 0
+
+rows 10 ':ok[반영]' | doc table10
+expect_markup "10-row table with state tags gets a filter" table10 'data-filter' 1
+expect_markup "state tags carry data-state" table10 'data-state="ok"' 10
+rows 9 ':ok[반영]' | doc table9
+expect_markup "9-row table gets no filter" table9 'data-filter' 0
+
+printf -- '- [ ] 첫 할 일\n- [x] 끝난 할 일\n' | doc tasks
+expect_markup "task list items become checkboxes" tasks 'type="checkbox"' 2
+
+printf ':::tabs\n+++ Windows\n윈도 설명.\n+++ macOS\n맥 설명.\n:::\n' | doc tabs
+expect_markup ":::tabs renders one tab per +++" tabs 'role="tab"' 2
+
+printf ':::steps[x]{check}\n1. 첫 단계\n2. 둘째 단계\n:::\n' | doc steps-check
+expect_markup ":::steps{check} makes every step a task" steps-check 'class="task"' 2
+expect_markup ":::steps{check} shows progress" steps-check 'class="prog"' 1
+
+printf '본문.\n' | doc review 'review: on\n'
+expect_markup "review: on adds a memo button per section" review 'class="memo-btn"' 1
+expect_markup "review: on embeds the reader state" review 'id=reader-state' 1
+printf '본문.\n' | doc no-review
+expect_markup "no review: no memo button" no-review 'memo-btn' 0
+
+expect_clean() { # label, name
+  build "$2" --strict
+  check "$1" "$EC" "strict exit $EC: $(errors "$2")"
+}
+
+printf -- '- 상위\n  - 하위 하나\n  - 하위 둘\n' | doc nested-list
+expect_markup "nested list stays a list" nested-list '<ul>' 2
+expect_markup "nested list items are not folded into a paragraph" nested-list '<li>하위 둘</li>' 1
+printf ':::steps\n1. 첫 단계\n   - 하위 하나\n   - 하위 둘\n:::\n' | doc steps-nested
+expect_markup ":::steps keeps a nested list" steps-nested '<li>하위 둘</li>' 1
+printf -- '목록 앞 문단.\n- 가\n- 나\n' | doc para-then-list
+expect_markup "list right after a paragraph starts a list" para-then-list '<li>나</li>' 1
+
+printf ':::details[코드]\n```\n:::\n```\n:::\n' | doc fence-in-container
+expect_markup "':::' inside a fence does not close the container" fence-in-container '<code>:::</code>' 1
+
+printf '본문.\n' | doc fm-comment 'review: on   # 메모\nlang: en  # 영어\nmeta:  # 상자\n  대상: 사용자  # 주석\n'
+expect_markup "front matter comment does not turn review off" fm-comment 'class="memo-btn"' 1
+expect_markup "front matter comment stays out of lang" fm-comment 'lang="en"' 1
+expect_markup "front matter comment stays out of meta" fm-comment '<dd>사용자</dd>' 1
+printf -- '---\ntitle: "C# # 입문"\n---\n\n## 설치 {icon=download}\n\n본문.\n' >"$WORK/fm-quoted.md"
+expect_markup "quoted front matter value keeps '#'" fm-quoted '<h1>C# # 입문</h1>' 1
+
+printf -- '- 가\n- 나\n\n1. 하나\n2. 둘\n' | doc list-kinds
+expect_markup "bullet list ends where a numbered list starts" list-kinds '<ul>' 1
+expect_markup "numbered list after a bullet list is its own list" list-kinds '<ol>' 1
+printf '1. 하나\n\n중간 문단.\n\n2. 둘\n' | doc list-start
+expect_markup "numbered list resumed after a paragraph keeps its number" list-start '<ol start="2">' 1
+
+printf '<kbd>Ctrl</kbd>+<kbd>S</kbd>로 저장하면 **중요** 표시.\n' | doc inline-tag-para
+expect_markup "paragraph starting with an inline tag stays a paragraph" inline-tag-para '<p><kbd>Ctrl</kbd>' 1
+expect_markup "paragraph starting with an inline tag gets inline markup" inline-tag-para '<strong>중요</strong>' 1
+printf '<div class="raw">원시</div>\n' | doc raw-block
+expect_markup "line starting with a block tag stays raw HTML" raw-block '<div class="raw">원시</div>' 1
+
+printf '안내는 https://example.com/docs에서 확인.\n' | doc autolink-josa
+expect_markup "autolink stops before a Korean particle" autolink-josa 'href="https://example.com/docs"' 1
+printf '[https://a.example.com](https://a.example.com) 참고.\n' | doc autolink-label
+expect_markup "link whose label is a URL is not nested" autolink-label '</a>' 1
+printf '참고(https://example.com/b).\n' | doc autolink-paren
+expect_markup "URL in parentheses is linked" autolink-paren 'href="https://example.com/b"' 1
+
+printf '| R&D 구분 | 값 |\n|---|---|\n| 가 | 1 |\n' | doc table-amp
+expect_markup "table data-label is escaped once" table-amp 'data-label="R&amp;D 구분"' 1
+printf '| [문서](docs.md) | 값 |\n|---|---|\n| 가 | 1 |\n| 나 | 2 |\n| 다 | 3 |\n' | doc table-head-once
+build table-head-once
+n="$(grep -c "relative link 'docs.md'" "$WORK/table-head-once.err")"
+[ "$n" = 1 ]; check "table header is parsed once" $? "got $n warnings"
+
+printf '| 항목 | 값 |\n|---|---|\n| 가 | — |\n' | doc dash-cell
+expect_clean "em dash alone in a table cell is not a joined sentence" dash-cell
+printf '| 항목 | 값 |\n|---|---|\n| 가 | 빠름 — 5분 |\n' | doc dash-in-cell
+expect_warning dash-in-cell "sentence joined with an em dash"
+printf 'Ubuntu 24.04.1에서 확인.\n' | doc version-triplet
+expect_clean "version number is not a two-digit year" version-triplet
+printf '배포일은 26.11.24.\n' | doc short-year-end
+expect_warning short-year-end "two-digit year"
+printf '본문.\n\n## 반영 결과 {icon=check}\n\n본문.\n\n## 설정 변경 {icon=settings}\n\n본문.\n\n## 알려진 결함 {icon=bug}\n\n본문.\n\n## 질문 모음 {icon=help-circle}\n\n본문.\n\n## 미포함 {icon=minus-circle}\n\n본문.\n\n## 다음 {icon=arrow-right}\n\n본문.\n' | doc noun-headings
+expect_clean "noun-phrase headings are not sentences" noun-headings
+printf '본문.\n\n## 설정이 바뀝니다 {icon=info}\n\n본문.\n' | doc sentence-heading
+expect_warning sentence-heading "heading '설정이 바뀝니다' reads as a sentence"
+
+printf '1. 설치\n\n   ```sh\n   npm i\n   ```\n' | doc item-code
+expect_markup "code block in a numbered item loses the item indent" item-code '<code>npm i</code>' 1
+
+printf -- '---\ntitle: 발표\nlayout: slides\n---\n\n## 첫 장 {icon=flag}\n\n- 가\n\n:::speaker\n노트 문장\n:::\n\n## 둘째 장 {icon=list}\n\n본문\n\n---\n\n이어지는 장\n\n```\n---\n```\n' >"$WORK/deck.md"
+expect_markup "slides: cover + one per section + one per top-level ---" deck '<section class="slide' 4
+expect_markup "slides: '---' starts a continuation slide" deck 'class="slide cont"' 1
+expect_markup "slides: '---' inside a code fence does not split" deck '<code>---</code>' 1
+expect_markup "slides: speaker notes become an aside" deck '<aside class="speaker"><p>노트 문장</p></aside>' 1
+expect_markup "slides: control bar" deck 'data-act="overview"' 1
+printf ':::speaker\n노트\n:::\n' | doc speaker-in-doc
+expect_warning speaker-in-doc ":::speaker notes only show in 'layout: slides'"
+printf -- '---\ntitle: 발표\nlayout: slides\n---\n\n## 많음 {icon=list}\n\n- 1\n- 2\n- 3\n- 4\n- 5\n- 6\n- 7\n- 8\n' >"$WORK/deck-long.md"
+expect_warning deck-long "slide '많음' has 8 list items"
+printf -- '---\ntitle: 발표\nlayout: foo\n---\n\n## 장 {icon=list}\n\n본문\n' >"$WORK/deck-bad.md"
+expect_error deck-bad "layout 'foo' is not doc or slides"
+
+printf ':::steps\n1. 내려받음\n\n   ```bash\n   git clone x\n   ```\n\n   -> 폴더가 생김\n2. 다음\n:::\n' | doc then-after-code
+expect_markup "'->' after a code block in a step is the result line" then-after-code '<p class="then">' 1
+expect_markup "'->' after a code block is not left as text" then-after-code '-&gt;' 0
+printf '```text Claude Code\n/plugin install x\n```\n\n```text\nplain\n```\n' | doc fence-label
+expect_markup "fence name after the language becomes the corner label" fence-label '<span class="lang">Claude Code</span>' 1
+expect_markup "text fence shows no label" fence-label 'class="lang"' 1
+printf ':::steps{check}\n1. 하나뿐\n:::\n' | doc one-step
+expect_markup "a single checked step has no progress count" one-step 'class="prog"' 0
+grep -qF '@page{size:960px 540px' "$WORK/deck.html"
+check "slides set the 16:9 print page" $? "no slide @page in deck.html"
+! grep -qF '960px 540px' "$WORK/report.html"
+check "documents keep the A4 print page" $? "slide page size leaked into report.html"
+
+printf '본문.\n\n## 디스크 {icon=server sub=2 TB}\n\n본문.\n' | doc stray-attr
+expect_warning stray-attr "section '디스크': stray words 'TB'"
+
+cp "$ROOT/assets/examples/before.svg" "$WORK/shot.svg"
+printf '![폰 화면](shot.svg "캡션"){width=390}\n' | doc img-width
+expect_markup "image width suffix sets the shown width" img-width 'width="390"' 1
+
+printf '[BLUF](https://en.wikipedia.org/wiki/BLUF_(communication)), 끝\n' | doc link-parens
+expect_markup "link URL keeps balanced parentheses" link-parens 'wiki/BLUF_(communication)"' 1
+
+printf '본문.\n' | doc ask 'ask: main 반영 여부. 권장 반영\n'
+expect_markup "ask: becomes the decision box under the title" ask '<b>결정 요청</b> main 반영 여부. 권장 반영' 1
+
+printf ':::flow\n지금\n- 작성 | 2분\n계획\n- 작성 | 삭제 | ask\n:::\n' | doc flow-rows
+expect_markup "flow rows share the column count" flow-rows 'style="--n:1"' 2
+expect_markup "flow change mark and legend" flow-rows '<li class="m-ask">' 1
+
+printf ':::grid\n| 위치 | 1 녹음 | 2 끝 |\n|---|---|---|\n| DB | :keep[`a_b`|전사] :del[draft|초안] | :new[digest|정리본] |\n:::\n' | doc grid
+expect_markup "grid keeps '|' inside a mark in one cell" grid '<td data-label="1 녹음">' 1
+expect_markup "grid marks become chips" grid 'class="mk m-del"' 1
+expect_markup "grid legend lists the marks used" grid '<span class="lg m-new">' 1
+
+printf ':::stack{unit=칸}\n지금\n- 유지 | 49 | keep\n- 초안 | 6 | del\n계획\n- 유지 | 49 | keep\n:::\n' | doc stackbar
+expect_markup "stack scales rows to the largest total" stackbar 'style="width:89.1%"' 1
+
+printf ':::lanes\n+++ 가 | 언제든\n- 가-1 | 삭제 | ask\n+++ 나\n- 나-1 | 보강\n:::\n' | doc lanes
+expect_markup "lanes make one column per phase" lanes '<div class="lane">' 2
+
+printf '참석 :meter[5/7]\n' | doc meter
+expect_markup "meter shows the share" meter 'style="width:71%"' 1
+
+printf ':::flow\n- 작성 | 2분 | gone\n:::\n' | doc bad-mark
+expect_error bad-mark "flow mark 'gone' is not one of"
+
+printf '본문.\n' | doc ask-list 'ask:\n  - 첫 결정\n  - 둘째 결정\n'
+expect_markup "ask: list becomes numbered decisions" ask-list '<b>결정 요청 2건</b><ol><li>첫 결정</li><li>둘째 결정</li></ol>' 1
+
+printf ':::merge[지금 → 계획]\n- 조각 | `a.wav` | 폴더 | keep\n- 경로 | 칸 | 폴더 | chg\n- 초안 | `draft` | 삭제 | ask\n= 폴더 | 파일 하나\n:::\n' | doc merge
+expect_markup "merge spans a destination over its sources" merge 'style="grid-row:1 / 3"' 1
+expect_markup "merge draws one line per source" merge '<path class=' 3
+expect_markup "merge destination reached only by ask is a bin" merge '<li class="bin"' 1
+
+printf ':::merge\n- 조각 | a\n:::\n' | doc merge-bad
+expect_error merge-bad ":::merge lines are"
+
+printf ':::cards\n- 79 → 49 | 회의 표 칸\n:::\n' | doc card-arrow
+expect_markup "card number with an arrow strikes the old value" card-arrow '<s>79</s>49' 1
+
+printf ':::merge\n:::\n' | doc merge-empty
+expect_error merge-empty ":::merge needs"
+
+printf ':::flow\n지금\n- 녹음 | 30초\n계획\n:::\n' | doc flow-empty-row
+expect_error flow-empty-row ":::flow row '계획' has no"
+
+printf ':::cards\n- 79 → | 회의 표 칸\n:::\n' | doc card-arrow-half
+expect_error card-arrow-half "card number '79 →' needs a value"
+
+printf ':::merge\n- 녹음 조각 | a | 회의 폴더\n= 회의 폴더 | 녹음 파일 하나\n:::\n' | doc merge-clamp
+expect_markup "a one-row destination note is clamped to one line" merge-clamp 'style="--clamp:1"' 1
+
+printf -- '---\ntitle: 발표\nlayout: slides\ntheme: dark\n---\n\n## 장 {icon=list}\n\n본문\n' >"$WORK/deck-theme.md"
+expect_warning deck-theme "theme: only applies to documents"
+
+printf '본문.\n' | doc theme-bad 'theme: neon\n'
+expect_error theme-bad "theme 'neon' is not one of"
+
+printf '본문.\n' | doc theme-dark 'theme: dark\n'
+expect_markup "theme sets the body class" theme-dark '<body class="theme-dark">' 1
+
+node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+if [ "$node_major" -ge 22 ] 2>/dev/null; then
+  for suite in render-test interact-test; do
+    node "$HERE/$suite.mjs" >"$WORK/$suite.log" 2>&1
+    ec=$?
+    sed 's/^/  /' "$WORK/$suite.log"
+    check "$suite.mjs" "$ec" "exit $ec"
+  done
+else
+  printf 'SKIP  render-test.mjs, interact-test.mjs: Node 22+ not found\n'
+fi
+
+printf '\n=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]
