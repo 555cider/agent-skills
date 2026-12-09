@@ -17,7 +17,7 @@ from agent_memory.constants import RECORD_SCHEMA  # noqa: E402
 from agent_memory.db import Database  # noqa: E402
 from agent_memory.providers import NullProvider  # noqa: E402
 from agent_memory.retrieval import Retriever  # noqa: E402
-from agent_memory.util import digest_text, repo_key, semantic_tokens, stable_json, utc_now  # noqa: E402
+from agent_memory.util import digest_text, repo_key, stable_json, utc_now  # noqa: E402
 
 
 def percentile(values: list[float], percent: float) -> float:
@@ -53,18 +53,6 @@ def seed(db: Database, records: int, project: str) -> None:
                 now,
             )
 
-    def fts_rows():
-        for index in range(records):
-            memory_id = f"mem_bench_{index:08d}"
-            statement = f"Component {index} uses verification command check-token-{index}."
-            yield (memory_id, statement, "", "", " ".join(semantic_tokens(statement)))
-
-    def trigram_rows():
-        for index in range(records):
-            memory_id = f"mem_bench_{index:08d}"
-            statement = f"Component {index} uses verification command check-token-{index}."
-            yield (memory_id, statement + " " + " ".join(semantic_tokens(statement)))
-
     with db.transaction(immediate=True):
         db.conn.executemany(
             "INSERT INTO memories(id,schema_name,kind,scope,repo_key,path_globs_json,statement,"
@@ -72,15 +60,7 @@ def seed(db: Database, records: int, project: str) -> None:
             "created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             memory_rows(),
         )
-        if db.fts5:
-            db.conn.executemany(
-                "INSERT INTO memory_fts(memory_id,statement,conditions,paths,semantic) VALUES(?,?,?,?,?)",
-                fts_rows(),
-            )
-        if db.trigram:
-            db.conn.executemany(
-                "INSERT INTO memory_trigram(memory_id,text) VALUES(?,?)", trigram_rows()
-            )
+        db.rebuild_indexes()
 
 
 def main() -> int:

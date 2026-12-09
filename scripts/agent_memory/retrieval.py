@@ -102,6 +102,19 @@ def is_maintenance_prompt(prompt: str) -> bool:
 HANGUL_RE = re.compile(r"[가-힣]{2}")
 
 
+def record_session_exposures(
+    db: Database, session_id: str, memory_ids: Sequence[str], exposed_at: str
+) -> None:
+    """Mark records as shown in this session, so the next prompts skip them."""
+
+    db.conn.executemany(
+        "INSERT INTO session_exposures(session_id,memory_id,exposed_at) "
+        "SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM memories WHERE id=?) "
+        "ON CONFLICT(session_id,memory_id) DO UPDATE SET exposed_at=excluded.exposed_at",
+        [(session_id, memory_id, exposed_at, memory_id) for memory_id in memory_ids],
+    )
+
+
 def _chunks(values: Sequence[str], size: int = 500) -> Iterable[Sequence[str]]:
     for index in range(0, len(values), size):
         yield values[index : index + size]
@@ -199,10 +212,7 @@ class Retriever:
             ).fetchall()
             return [str(row["memory_id"]) for row in rows]
         except (ProviderError, sqlite3.Error, struct.error) as exc:
-            self.db.set_meta(
-                "last_vector_recall_error",
-                redact_text(f"{type(exc).__name__}: {exc}"[:2000]).value[:1000],
-            )
+            self.db.note_error("last_vector_recall_error", exc)
             return []
 
     def _fallback(self, project: str, prompt: str, maximum: int = 120) -> list[str]:
@@ -579,11 +589,16 @@ class Retriever:
                 break
 
         shown = bool(items or conflicts)
+        # Feedback needs the query row; one that could not be written must not
+        # be offered (`feedback` would answer "not exposed").
+        logged = shown and self._log(
+            query_id, project, prompt, mode, harness, now, [*items, *conflicts], session_id
+        )
         # A change the hook made for this prompt is worth saying even when
         # nothing else matched: it is the answer to "did you remember that?".
         material = shown or bool(changes)
         context = (
-            self.render_context(mode, items, conflicts, query_id if shown else "", changes)
+            self.render_context(mode, items, conflicts, query_id if logged else "", changes)
             if material
             else ""
         )
@@ -622,45 +637,45 @@ class Retriever:
             "elapsed_ms": round(elapsed_ms, 3),
             "token_estimate": consumed,
         }
-        if not shown:
-            # Nothing was shown, so there is nothing to give feedback on.
-            return packet
-        # One lock acquisition, not 1+N. The connection is in autocommit mode
-        # (`isolation_level=None`, db.py), so every bare `execute` is its own
-        # implicit transaction — this log used to take and release the write lock
-        # once for the query row plus once per exposed memory. That is what made
-        # the prompt hook contend: several agents (Claude worktrees, Codex,
-        # OpenCode) share one store, so acquisitions serialize across processes
-        # and a `UserPromptSubmit` hook averaged 3.4s against its own 5s timeout.
-        # Batching preserves every row and every guarantee; only the lock traffic
-        # changes.
-        # The answer is already built. Logging that we produced it is bookkeeping for
-        # `feedback`, and bookkeeping must never cost the caller the answer — under a
-        # busy store this write can fail, and an exception here would throw the packet
-        # away and leave the prompt with no memory at all. Losing a feedback row only
-        # costs that one query its usefulness score.
+        if shown and not logged:
+            packet["logged"] = False
+        return packet
+
+    def _log(
+        self,
+        query_id: str,
+        project: str,
+        prompt: str,
+        mode: str,
+        harness: str,
+        now: str,
+        shown: Sequence[dict[str, Any]],
+        session_id: str | None,
+    ) -> bool:
+        """Record the exposure for `feedback` and the session; False if the store was busy.
+
+        One lock acquisition, not 1+N: the connection is in autocommit mode, and
+        several agents share one store, so every acquisition serializes across
+        processes. Bookkeeping must never cost the caller the answer, so a failed
+        write is reported, not raised.
+        """
+        exposures = [(query_id, item["id"], now, now) for item in shown]
         try:
             with self.db.transaction(immediate=True):
                 self.db.conn.execute(
                     "INSERT INTO retrieval_queries(id,repo_key,prompt_hash,mode,harness,created_at) VALUES(?,?,?,?,?,?)",
                     (query_id, project, digest_text(prompt), mode, harness, now),
                 )
-                exposures = [(query_id, item["id"], now, now) for item in [*items, *conflicts]]
-                if exposures:
-                    self.db.conn.executemany(
-                        "INSERT OR IGNORE INTO retrieval_feedback(query_id,memory_id,exposed,created_at,updated_at) "
-                        "VALUES(?,?,1,?,?)",
-                        exposures,
-                    )
+                self.db.conn.executemany(
+                    "INSERT OR IGNORE INTO retrieval_feedback(query_id,memory_id,exposed,created_at,updated_at) "
+                    "VALUES(?,?,1,?,?)",
+                    exposures,
+                )
                 if session_id:
-                    self.db.conn.executemany(
-                        "INSERT INTO session_exposures(session_id,memory_id,exposed_at) VALUES(?,?,?) "
-                        "ON CONFLICT(session_id,memory_id) DO UPDATE SET exposed_at=excluded.exposed_at",
-                        [(session_id, memory_id, now) for _, memory_id, _, _ in exposures],
-                    )
+                    record_session_exposures(self.db, session_id, [row[1] for row in exposures], now)
         except sqlite3.Error:
-            packet["logged"] = False
-        return packet
+            return False
+        return True
 
     @staticmethod
     def render_context(

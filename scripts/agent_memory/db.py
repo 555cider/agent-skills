@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import struct
 import zlib
@@ -11,7 +12,8 @@ from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from .constants import BUSY_TIMEOUT_MS, DB_FILENAME, SCHEMA_VERSION, VECTOR_DIMENSIONS
-from .util import MemoryError, stable_json, utc_now
+from .redaction import redact_text
+from .util import MemoryError, semantic_tokens, stable_json, utc_now
 
 
 SCHEMA = """
@@ -81,6 +83,7 @@ CREATE TABLE IF NOT EXISTS evidence (
   command TEXT,
   exit_status INTEGER,
   created_at TEXT NOT NULL,
+  source_path TEXT,
   FOREIGN KEY(memory_id) REFERENCES memories(id) ON DELETE CASCADE,
   FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE SET NULL
 );
@@ -185,42 +188,39 @@ CREATE TABLE IF NOT EXISTS memory_vector_map (
 
 
 # Bump when _initialize creates something outside SCHEMA, so stores re-run it.
-SCHEMA_EXTRAS = "fts:memory_fts,memory_trigram,memory_fts_vocab"
+SCHEMA_EXTRAS = "fts:memory_fts,memory_trigram,memory_fts_vocab;column:evidence.source_path"
+# What this version needs, so a store another version initialized is accepted
+# as is. Plugin copies of different versions share one store; if each rewrote
+# the digest to its own, every hook would re-run the DDL under the write lock.
+# The FTS tables are left out: a SQLite without FTS5 never has them.
+SCHEMA_OBJECTS = frozenset(re.findall(r"CREATE (?:TABLE|INDEX) IF NOT EXISTS (\w+)", SCHEMA))
+ADDED_COLUMNS = {"evidence": ("source_path",)}
 
 
 class Database:
-    def __init__(
-        self, home: Path, *, readonly: bool = False, busy_timeout_ms: int = BUSY_TIMEOUT_MS
-    ) -> None:
+    def __init__(self, home: Path, *, busy_timeout_ms: int = BUSY_TIMEOUT_MS) -> None:
         self.home = home
         self.path = home / DB_FILENAME
-        if readonly:
-            if not self.path.exists():
-                raise MemoryError(f"memory database does not exist: {self.path}")
-            uri = f"file:{self.path}?mode=ro"
-            self.conn = sqlite3.connect(uri, uri=True, timeout=5)
-        else:
-            home.mkdir(parents=True, exist_ok=True)
-            try:
-                os.chmod(home, 0o700)
-            except OSError:
-                pass
-            self.conn = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        home.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(home, 0o700)
+        except OSError:
+            pass
+        self.conn = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         self.conn.execute("PRAGMA secure_delete=ON")
-        if not readonly:
-            self.conn.execute("PRAGMA journal_mode=WAL")
-            self.conn.execute("PRAGMA synchronous=NORMAL")
-            self._initialize()
-            try:
-                os.chmod(self.path, 0o600)
-            except OSError:
-                pass
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self._initialize()
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
         self.fts5 = self._table_exists("memory_fts")
         self.trigram = self._table_exists("memory_trigram")
-        self.vector = self._load_vector() if not readonly else False
+        self.vector = self._load_vector()
 
     def _initialize(self) -> None:
         # Every hook opens the store; re-running the DDL takes the shared write
@@ -232,9 +232,21 @@ class Database:
             ).fetchone()
         except sqlite3.OperationalError:
             applied = None
-        if applied and applied[0] == digest:
+        if applied and (applied[0] == digest or self._has_schema()):
             return
         self.conn.executescript(SCHEMA)
+        # CREATE TABLE IF NOT EXISTS leaves a store made before a column existed
+        # without it; a column is only ever added, nullable, so old code still reads.
+        for table, added in ADDED_COLUMNS.items():
+            columns = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for column in added:
+                if column in columns:
+                    continue
+                try:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column" not in str(exc):  # another process added it first
+                        raise
         row = self.conn.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()
         if row and int(row[0]) != SCHEMA_VERSION:
             raise MemoryError(
@@ -273,6 +285,15 @@ class Database:
             pass
         self.conn.execute(
             "INSERT OR REPLACE INTO metadata(key,value) VALUES('schema_digest',?)", (digest,)
+        )
+
+    def _has_schema(self) -> bool:
+        names = {row[0] for row in self.conn.execute("SELECT name FROM sqlite_master")}
+        if not SCHEMA_OBJECTS <= names:
+            return False
+        return all(
+            set(columns) <= {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for table, columns in ADDED_COLUMNS.items()
         )
 
     def _table_exists(self, name: str) -> bool:
@@ -330,26 +351,36 @@ class Database:
             (key, value),
         )
 
+    def note_error(self, key: str, exc: BaseException) -> str:
+        """Keep the last error under `key` for `doctor`; return its safe text.
+
+        A diagnostic, so it never raises: hooks call this on every prompt while
+        another process may hold the write lock, and the answer matters more than
+        the note. An unchanged value is not rewritten, so a standing error does
+        not take the write lock each time.
+        """
+        safe = redact_text(f"{type(exc).__name__}: {exc}"[:2000]).value[:1000]
+        try:
+            if self.get_meta(key) != safe:
+                self.set_meta(key, safe)
+        except sqlite3.Error:
+            pass
+        return safe
+
     def index_memory(
         self,
         memory_id: str,
         statement: str,
         conditions: Sequence[str],
         paths: Sequence[str],
-        semantic: Sequence[str],
-        *,
-        replace: bool = False,
     ) -> None:
+        semantic = semantic_tokens(" ".join([statement, *conditions]))
         if self.fts5:
-            if replace:
-                self.conn.execute("DELETE FROM memory_fts WHERE memory_id=?", (memory_id,))
             self.conn.execute(
                 "INSERT INTO memory_fts(memory_id,statement,conditions,paths,semantic) VALUES(?,?,?,?,?)",
                 (memory_id, statement, " ".join(conditions), " ".join(paths), " ".join(semantic)),
             )
         if self.trigram:
-            if replace:
-                self.conn.execute("DELETE FROM memory_trigram WHERE memory_id=?", (memory_id,))
             self.conn.execute(
                 "INSERT INTO memory_trigram(memory_id,text) VALUES(?,?)",
                 (memory_id, " ".join([statement, *conditions, *paths, *semantic])),
@@ -398,7 +429,7 @@ class Database:
         row = self.conn.execute("PRAGMA quick_check").fetchone()
         return str(row[0]) if row else "unknown"
 
-    def rebuild_indexes(self, embedding_model: str | None = None) -> int:
+    def rebuild_indexes(self) -> int:
         if self.fts5:
             self.conn.execute("DELETE FROM memory_fts")
         if self.trigram:
@@ -406,27 +437,22 @@ class Database:
         rows = self.conn.execute(
             "SELECT id,statement,conditions_json,path_globs_json FROM memories"
         ).fetchall()
-        from .util import semantic_tokens
-
         for row in rows:
             self.index_memory(
                 row["id"],
                 row["statement"],
                 json.loads(row["conditions_json"]),
                 json.loads(row["path_globs_json"]),
-                semantic_tokens(row["statement"]),
             )
         if self.vector:
             # The vector table is an index over memory_embeddings, so a late
             # sqlite-vec install or a reindex must be able to reconstruct it.
             self.conn.execute("DELETE FROM memory_vec")
             self.conn.execute("DELETE FROM memory_vector_map")
-            sql = "SELECT memory_id,vector_blob FROM memory_embeddings WHERE dimensions=?"
-            params: tuple[Any, ...] = (VECTOR_DIMENSIONS,)
-            if embedding_model:
-                sql += " AND model=?"
-                params += (embedding_model,)
-            for row in self.conn.execute(sql, params).fetchall():
+            for row in self.conn.execute(
+                "SELECT memory_id,vector_blob FROM memory_embeddings WHERE dimensions=?",
+                (VECTOR_DIMENSIONS,),
+            ).fetchall():
                 self.conn.execute(
                     "INSERT OR IGNORE INTO memory_vector_map(memory_id) VALUES(?)",
                     (row["memory_id"],),

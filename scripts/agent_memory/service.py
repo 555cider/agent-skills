@@ -23,6 +23,7 @@ from .constants import (
     HARNESSES,
     IMPORT_BATCH_EVIDENCE,
     IMPORT_EVIDENCE_PREFIX,
+    LEASE_SECONDS,
     MAX_EVENT_TEXT,
     MAX_JOB_ATTEMPTS,
     MEMORY_KINDS,
@@ -43,6 +44,7 @@ from .util import (
     MemoryError,
     base_tokens,
     digest_text,
+    evidence_source_path,
     head_tail,
     jsonable_row,
     normalize_text,
@@ -94,11 +96,14 @@ def record_from_row(db: Database, row: sqlite3.Row, *, include_evidence: bool = 
     record["conditions"] = _json_list(record.pop("conditions_json", "[]"))
     if include_evidence:
         evidence = db.conn.execute(
-            "SELECT id,event_id,kind,summary,command,exit_status,created_at "
+            "SELECT id,event_id,kind,summary,command,exit_status,created_at,source_path "
             "FROM evidence WHERE memory_id=? ORDER BY created_at",
             (record["id"],),
         ).fetchall()
-        record["evidence"] = [jsonable_row(item) for item in evidence]
+        record["evidence"] = [
+            {key: value for key, value in jsonable_row(item).items() if key != "source_path" or value}
+            for item in evidence
+        ]
     return record
 
 
@@ -376,8 +381,6 @@ class MemoryService:
                 ),
                 "output": head_tail(response_text, TOOL_OUTPUT_LIMIT_BYTES),
             }
-            if isinstance(data.get("memory_hint"), dict):
-                payload["memory_hint"] = data["memory_hint"]
             redacted, findings = redact_value(payload)
             return dict(redacted), findings
         if kind == "session_end":
@@ -664,29 +667,6 @@ class MemoryService:
                 status = payload.get("exit_status")
                 if command and len(command) <= 500 and isinstance(status, int):
                     commands[(command, status)].append(event)
-                hint = payload.get("memory_hint")
-                if isinstance(hint, dict) and hint.get("statement"):
-                    evidence_kind = "test-result" if "test" in str(payload.get("tool_name", "")).casefold() else "command"
-                    output.append(
-                        Candidate(
-                            kind=str(hint.get("kind", "procedure")),
-                            scope=str(hint.get("scope", "project")),
-                            statement=str(hint["statement"]),
-                            conditions=list(hint.get("conditions") or []),
-                            path_globs=list(hint.get("path_globs") or []),
-                            authority="verified" if status == 0 else "inferred",
-                            confidence=0.9 if status == 0 else 0.55,
-                            source_event_ids=[event["id"]],
-                            evidence=[
-                                {
-                                    "kind": evidence_kind,
-                                    "summary": "Tool-backed memory hint",
-                                    "command": str(payload.get("command", ""))[:500],
-                                    "exit_status": status,
-                                }
-                            ],
-                        )
-                    )
 
         # Repetition is a high-precision local signal; a one-off command is not
         # promoted into durable memory.
@@ -880,6 +860,16 @@ class MemoryService:
                         "UPDATE memories SET last_verified_at=?,updated_at=? WHERE id=?",
                         (now, now, existing["id"]),
                     )
+                # A record stored before `source_path` existed learns its file the
+                # next time the same file produces it.
+                for item in candidate.evidence:
+                    if isinstance(item, dict) and item.get("source_path"):
+                        kind, summary = self._evidence_label(item)
+                        self.db.conn.execute(
+                            "UPDATE evidence SET source_path=? WHERE memory_id=? AND kind=? AND summary=? "
+                            "AND source_path IS NULL",
+                            (str(item["source_path"])[:1000], existing["id"], kind, summary),
+                        )
                 superseded: list[dict[str, str]] = []
                 if replaces_id and replaces_id != existing["id"]:
                     superseded.append(self._supersede(existing["id"], replaces_id, now))
@@ -926,17 +916,16 @@ class MemoryService:
                 if event_id and not self.db.conn.execute("SELECT 1 FROM events WHERE id=?", (event_id,)).fetchone():
                     event_id = None
                 evidence_id = f"evd_{digest_text(memory_id + stable_json(item) + str(index))[:24]}"
-                summary = redact_text(str(item.get("summary") or item.get("kind") or "Evidence")).value
+                evidence_kind, summary = self._evidence_label(item)
                 command = redact_text(str(item.get("command") or "")).value or None
-                evidence_kind = redact_text(str(item.get("kind") or "observation")).value
-                evidence_kind = (
-                    re.sub(r"[^a-zA-Z0-9_.-]+", "-", evidence_kind).strip("-")[:60]
-                    or "observation"
-                )
                 exit_status = item.get("exit_status") if isinstance(item.get("exit_status"), int) else None
+                # The file `adopt` read, kept verbatim: `--replace` and recall match
+                # it exactly, and redaction rewrites paths outside the home
+                # directory. `export` redacts it on the way out.
+                source_path = str(item.get("source_path") or "")[:1000] or None
                 self.db.conn.execute(
-                    "INSERT OR IGNORE INTO evidence(id,memory_id,revision,event_id,kind,summary,command,exit_status,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    "INSERT OR IGNORE INTO evidence(id,memory_id,revision,event_id,kind,summary,command,exit_status,created_at,source_path) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
                     (
                         evidence_id,
                         memory_id,
@@ -947,15 +936,12 @@ class MemoryService:
                         command,
                         exit_status,
                         now,
+                        source_path,
                     ),
                 )
             self._snapshot(memory_id, "created")
             self.db.index_memory(
-                memory_id,
-                candidate.statement,
-                candidate.conditions,
-                candidate.path_globs,
-                semantic_tokens(candidate.statement + " " + " ".join(candidate.conditions)),
+                memory_id, candidate.statement, candidate.conditions, candidate.path_globs
             )
 
             # A named replacement is the caller's whole answer to "what does this
@@ -992,6 +978,15 @@ class MemoryService:
                 superseded.append(self._supersede(memory_id, replaces_id, now))
             row = self.db.conn.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
             return {**record_from_row(self.db, row), "superseded": superseded}
+
+    @staticmethod
+    def _evidence_label(item: dict[str, Any]) -> tuple[str, str]:
+        """The stored `kind` and `summary` of one evidence item."""
+
+        summary = redact_text(str(item.get("summary") or item.get("kind") or "Evidence")).value
+        kind = redact_text(str(item.get("kind") or "observation")).value
+        kind = re.sub(r"[^a-zA-Z0-9_.-]+", "-", kind).strip("-")[:60] or "observation"
+        return kind, summary
 
     def _supersede(self, memory_id: str, replaces_id: str, now: str) -> dict[str, str]:
         """Retract `replaces_id` in favour of `memory_id` (caller holds the transaction)."""
@@ -1145,7 +1140,7 @@ class MemoryService:
             updated = self.db.conn.execute(
                 "UPDATE jobs SET state='leased',attempts=attempts+1,leased_until=?,updated_at=? "
                 "WHERE id=? AND ((state='pending' AND available_at<=?) OR (state='leased' AND leased_until<=?))",
-                (utc_after(seconds=60), now, row["id"], now, now),
+                (utc_after(seconds=LEASE_SECONDS), now, row["id"], now, now),
             )
             if updated.rowcount != 1:
                 return None
@@ -1319,10 +1314,7 @@ class MemoryService:
         try:
             vectors = self.provider.embed([str(row["statement"]) for row in rows])
         except ProviderError as exc:
-            self.db.set_meta(
-                "last_embedding_error",
-                redact_text(f"{type(exc).__name__}: {exc}"[:2000]).value[:1000],
-            )
+            self.db.note_error("last_embedding_error", exc)
             return 0
         stored = 0
         for row, vector in zip(rows, vectors, strict=False):
@@ -1633,6 +1625,10 @@ class MemoryService:
             ).fetchall()
 
         memories = [record_from_row(self.db, row) for row in rows]
+        for record in memories:
+            for item in record["evidence"]:
+                if item.get("source_path"):
+                    item["source_path"] = redact_text(item["source_path"]).value
         return {
             "schema": EXPORT_SCHEMA,
             "scope": scope,
@@ -1760,9 +1756,10 @@ class MemoryService:
 
         `files` maps an adopt source to the file labels this run re-read. A
         record qualifies only when all of its evidence is that import from those
-        files and it is not `explicit`: one the user stated or another source
-        also produced stays.
+        files (a command quoted in one of them included) and it is not
+        `explicit`: one the user stated or another source also produced stays.
         """
+        read = set().union(*files.values()) if files else set()
 
         retracted: list[dict[str, str]] = []
         candidates: dict[str, sqlite3.Row] = {}
@@ -1782,16 +1779,18 @@ class MemoryService:
             labels: list[str] = []
             foreign = False
             for item in self.db.conn.execute(
-                "SELECT kind, summary FROM evidence WHERE memory_id=?", (memory_id,)
+                "SELECT kind, summary, source_path FROM evidence WHERE memory_id=?", (memory_id,)
             ):
                 kind = str(item["kind"])
                 if kind == IMPORT_BATCH_EVIDENCE:
+                    continue
+                label = evidence_source_path(item["source_path"], item["summary"])
+                if kind == "command" and label in read:
                     continue
                 source = kind.removeprefix("import.")
                 if not kind.startswith("import.") or source not in files:
                     foreign = True
                     break
-                label = re.split(r" § | — why: ", str(item["summary"]), maxsplit=1)[0].strip()
                 if label not in files[source]:
                     foreign = True
                     break

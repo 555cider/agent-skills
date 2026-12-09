@@ -68,7 +68,8 @@ adopt [list]
   --home PATH                override the home the global files are read from
   --claude-config-dir PATH   extra Claude Code config dir (profile) whose
                              projects/*/memory is read; repeatable
-  --llm                      let the provider classify and restate parsed blocks
+  --llm                      let the provider classify and restate parsed blocks;
+                             reports `llm` (refined or why not)
   --include-episodic         also read session narrative
   --replace                  retract earlier adopted records the files read now
                              no longer produce
@@ -108,7 +109,10 @@ Codex files under `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` when set, and is dry-ru
 unless `--apply` is present. Primary mode is blocked by an enabled `remember`
 plugin in the selected harnesses' files (Claude `enabledPlugins`, Codex
 `config.toml`); `--disable-known-conflicts` switches those entries off, and the
-reported `conflicts` are the ones left after the planned writes.
+reported `conflicts` are the ones left after the planned writes. A host config that
+cannot be parsed is named under `warnings` (also in `doctor`'s `integrations`)
+instead of reading as "plugin not installed". `config.toml` edits keep comments
+and are refused when the result would not parse back to the intended value.
 
 `export` without `--scope` keeps its original contract: `--cwd` selects the
 project and `--include-global` adds global memory. `--scope global` and
@@ -161,10 +165,15 @@ statement turned down stays out of the next adoption for the tombstone's life.
 ```text
 hook --harness HARNESS --event EVENT [--input FILE]
 worker --once [--max-jobs N]
+record-exposures --session-id ID --at TIME MEMORY_ID [MEMORY_ID ...]
 repo-key --cwd PATH
 reindex
 ```
 
-Adapters own `hook`. Stop/session-end launches `worker --once`. `reindex`
+Adapters own `hook`. Stop/session-end launches `worker --once`. A prompt hook
+whose recall could not be logged on a busy store hands the exposures to the
+background capture it starts anyway, or launches `record-exposures` when the
+capture itself went through, so the session is not shown the same records
+again. `reindex`
 reconstructs FTS/trigram from authoritative records and is used by the
 installer/doctor flow.

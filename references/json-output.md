@@ -80,7 +80,10 @@ items. After a successful forget its leftover maintenance matches are dropped.
 
 Every exposed item creates a feedback target keyed by `query_id` and memory id.
 Exposure does not set `used`; only `feedback --used` does. A recall that shows
-nothing is not logged, so its `query_id` has no feedback targets.
+nothing is not logged, so its `query_id` has no feedback targets. When the store
+is too busy to log a recall that showed something, the packet carries
+`logged: false`, its context has no `query-id` and no feedback line, and the
+prompt hook's `query_id` is `null`.
 
 ## Other command results
 

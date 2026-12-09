@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
 import shlex
 import shutil
 import sys
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Sequence
@@ -68,20 +70,24 @@ PLUGIN_IDS = tuple(
 )
 
 
-def _toml_plugin_enabled(text: str, plugin_id: str) -> bool:
-    header = f'[plugins."{plugin_id}"]'
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if line.strip() != header:
-            continue
-        for following in lines[index + 1 :]:
-            if re.fullmatch(r"\s*\[[^]]+\]\s*", following):
-                break
-            match = re.fullmatch(r"\s*enabled\s*=\s*(true|false)\s*(?:#.*)?", following, re.I)
-            if match:
-                return match.group(1).lower() == "true"
-        return True
-    return False
+def _warn(warnings: list[str] | None, message: str) -> None:
+    if warnings is None:
+        print(f"agent-memory: warning: {message}", file=sys.stderr)
+    else:
+        warnings.append(message)
+
+
+def _load_toml(text: str, source: str = "config.toml") -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise MemoryError(f"cannot parse TOML {source}: {exc}") from exc
+
+
+def _toml_plugin_enabled(data: dict[str, Any], plugin_id: str) -> bool:
+    plugins = data.get("plugins")
+    table = plugins.get(plugin_id) if isinstance(plugins, dict) else None
+    return isinstance(table, dict) and table.get("enabled", True) is not False
 
 
 def harness_dirs(user_home: Path | None = None) -> tuple[Path, Path]:
@@ -100,30 +106,45 @@ def harness_dirs(user_home: Path | None = None) -> tuple[Path, Path]:
     return claude, codex
 
 
-def plugin_hosts(user_home: Path | None = None) -> set[str]:
-    """Hosts that have this skill installed and enabled as a plugin."""
+def _json_section(path: Path, key: str, warnings: list[str] | None) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        _warn(warnings, f"cannot read {path}: {exc}")
+        return {}
+    section = value.get(key, {}) if isinstance(value, dict) else None
+    if not isinstance(section, dict):
+        _warn(warnings, f"cannot read {path}: {key} is not an object")
+        return {}
+    return section
+
+
+def plugin_hosts(user_home: Path | None = None, *, warnings: list[str] | None = None) -> set[str]:
+    """Hosts that have this skill installed and enabled as a plugin.
+
+    An unreadable config counts as "not installed" for that host, and says so
+    through `warnings` (stderr when None) instead of hiding the cause.
+    """
 
     claude_dir, codex_dir = harness_dirs(user_home)
     hosts: set[str] = set()
-    try:
-        registry = json.loads(
-            (claude_dir / "plugins" / "installed_plugins.json").read_text(encoding="utf-8")
-        ).get("plugins", {})
-        settings_path = claude_dir / "settings.json"
-        enabled = (
-            json.loads(settings_path.read_text(encoding="utf-8")).get("enabledPlugins", {})
-            if settings_path.exists()
-            else {}
-        )
+    registry_path = claude_dir / "plugins" / "installed_plugins.json"
+    registry = _json_section(registry_path, "plugins", warnings)
+    if registry:
+        enabled = _json_section(claude_dir / "settings.json", "enabledPlugins", warnings)
         if any(registry.get(key) and enabled.get(key) is not False for key in PLUGIN_IDS):
             hosts.add("claude")
-    except (OSError, ValueError, AttributeError):
-        pass
     config = codex_dir / "config.toml"
     if config.exists():
-        text = config.read_text(encoding="utf-8", errors="replace")
-        if any(_toml_plugin_enabled(text, key) for key in PLUGIN_IDS):
-            hosts.add("codex")
+        try:
+            data = tomllib.loads(config.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            _warn(warnings, f"cannot read {config}: {exc}")
+        else:
+            if any(_toml_plugin_enabled(data, key) for key in PLUGIN_IDS):
+                hosts.add("codex")
     return hosts
 
 
@@ -225,98 +246,205 @@ def merge_hooks(
     return updated
 
 
-def set_toml_feature(text: str, key: str, enabled: bool) -> str:
-    lines = text.splitlines()
-    start: int | None = None
-    end = len(lines)
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped == "[features]":
-            start = index
-            continue
-        if start is not None and index > start and re.fullmatch(r"\s*\[[^]]+\]\s*", line):
-            end = index
+def _toml_line(line: str) -> tuple[str, tuple[str, ...], Any] | None:
+    """What one physical line declares on its own: ("table"|"array"|"kv", key path, leaf).
+
+    Lines that only make sense with their neighbours (multi-line values) give
+    None; every edit is checked against a full parse afterwards.
+    """
+
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    try:
+        value: Any = tomllib.loads(stripped)
+    except tomllib.TOMLDecodeError:
+        return None
+    path: list[str] = []
+    while isinstance(value, dict) and len(value) == 1:
+        key, value = next(iter(value.items()))
+        path.append(key)
+        if stripped.startswith("[") and value == {}:
             break
-    rendered = f"{key} = {'true' if enabled else 'false'}"
-    if start is None:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines.extend(["[features]", rendered])
-    else:
-        for index in range(start + 1, end):
-            if re.match(rf"\s*{re.escape(key)}\s*=", lines[index]):
-                indent = lines[index][: len(lines[index]) - len(lines[index].lstrip())]
-                lines[index] = indent + rendered
-                break
-        else:
-            lines.insert(end, rendered)
+    if not path:
+        return None
+    if stripped.startswith("[["):
+        return "array", tuple(path), None
+    if stripped.startswith("["):
+        return "table", tuple(path), None
+    return "kv", tuple(path), value
+
+
+def _toml_key(key: str) -> str:
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key, ensure_ascii=False)
+
+
+def _render_toml(lines: list[str]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _known_plugin_token(header: str) -> str:
-    if not header.strip().startswith("[plugins."):
-        return ""
-    return next((token for token in KNOWN_CONFLICT_TOKENS if token in header), "")
+def _set_toml_bool(text: str, path: tuple[str, ...], value: bool) -> str:
+    """Set one boolean, keeping every other line and comment of the file as is.
+
+    Codex refuses to start on a malformed config.toml, so the result must parse
+    to exactly the old document plus this value; anything else raises.
+    """
+
+    before = _load_toml(text)
+    node: Any = before
+    for key in path[:-1]:
+        node = node.get(key) if isinstance(node, dict) else None
+    if isinstance(node, dict) and node.get(path[-1]) is value:
+        return text
+    rendered = "true" if value else "false"
+    parent = path[:-1]
+    lines = text.splitlines()
+    section: tuple[str, ...] | None = ()
+    header: int | None = None
+    header_end: int | None = None
+    last_under_parent: tuple[int, tuple[str, ...]] | None = None
+    result: list[str] | None = None
+    for index, line in enumerate(lines):
+        parsed = _toml_line(line)
+        if parsed is None:
+            continue
+        kind, keys, leaf = parsed
+        if kind != "kv":
+            if header is not None and header_end is None:
+                header_end = index
+            section = keys if kind == "table" else None
+            if kind == "table" and keys == parent:
+                header = index
+            continue
+        if section is None:
+            continue
+        full = section + keys
+        if full == path and isinstance(leaf, bool):
+            lines[index] = re.sub(
+                r"(=\s*)(?:true|false)\b", lambda m: m.group(1) + rendered, line, count=1
+            )
+            result = lines
+            break
+        if len(section) <= len(parent) and full[: len(parent)] == parent and len(full) > len(parent):
+            last_under_parent = (index, section)
+    if result is None:
+        if header is not None:
+            end = header_end if header_end is not None else len(lines)
+            at = header
+            for index in range(header + 1, end):
+                stripped = lines[index].strip()
+                if stripped and not stripped.startswith("#"):
+                    at = index
+            lines.insert(at + 1, f"{_toml_key(path[-1])} = {rendered}")
+        elif last_under_parent is not None:
+            at, owner = last_under_parent
+            indent = lines[at][: len(lines[at]) - len(lines[at].lstrip())]
+            dotted = ".".join(_toml_key(key) for key in path[len(owner) :])
+            lines.insert(at + 1, f"{indent}{dotted} = {rendered}")
+        else:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines.append("[" + ".".join(_toml_key(key) for key in parent) + "]")
+            lines.append(f"{_toml_key(path[-1])} = {rendered}")
+        result = lines
+    updated = _render_toml(result)
+    expected = copy.deepcopy(before)
+    node = expected
+    for key in parent:
+        node = node.setdefault(key, {}) if isinstance(node, dict) else None
+    if isinstance(node, dict):
+        node[path[-1]] = value
+    try:
+        verified = isinstance(node, dict) and tomllib.loads(updated) == expected
+    except tomllib.TOMLDecodeError:
+        verified = False
+    if not verified:
+        raise MemoryError(
+            f"cannot set {'.'.join(path)} = {rendered} in config.toml without breaking it; "
+            "set it by hand"
+        )
+    return updated
+
+
+def set_toml_feature(text: str, key: str, enabled: bool) -> str:
+    return _set_toml_bool(text, ("features", key), enabled)
+
+
+def _known_token(value: str) -> str:
+    return next((token for token in KNOWN_CONFLICT_TOKENS if token in value), "")
+
+
+def _enabled_conflict_plugins(data: dict[str, Any]) -> dict[str, str]:
+    plugins = data.get("plugins")
+    if not isinstance(plugins, dict):
+        return {}
+    return {
+        key: token
+        for key, table in plugins.items()
+        if (token := _known_token(key))
+        and isinstance(table, dict)
+        and table.get("enabled", True) is not False
+    }
+
+
+def _conflict_list_tokens(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        return {token for item in value.values() for token in _conflict_list_tokens(item)}
+    if isinstance(value, list):
+        found = {_known_token(item) for item in value if isinstance(item, str)} - {""}
+        return found | {token for item in value for token in _conflict_list_tokens(item)}
+    return set()
+
+
+def _without_conflict_items(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _without_conflict_items(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [
+            _without_conflict_items(item)
+            for item in value
+            if not (isinstance(item, str) and _known_token(item))
+        ]
+    return value
 
 
 def enabled_toml_conflicts(text: str) -> set[str]:
-    lines = text.splitlines()
-    conflicts: set[str] = set()
-    index = 0
-    while index < len(lines):
-        token = _known_plugin_token(lines[index])
-        if token:
-            end = index + 1
-            enabled = True
-            while end < len(lines) and not re.fullmatch(r"\s*\[[^]]+\]\s*", lines[end]):
-                match = re.fullmatch(
-                    r"\s*enabled\s*=\s*(true|false)\s*(?:#.*)?", lines[end], re.I
-                )
-                if match:
-                    enabled = match.group(1).lower() == "true"
-                end += 1
-            if enabled:
-                conflicts.add(token)
-            index = end
-            continue
-        match = re.fullmatch(r"\s*[A-Za-z0-9_.-]+\s*=\s*\[(.*)\]\s*(?:#.*)?", lines[index])
-        if match:
-            conflicts.update(token for token in KNOWN_CONFLICT_TOKENS if token in match.group(1))
-        index += 1
-    return conflicts
+    data = _load_toml(text)
+    return set(_enabled_conflict_plugins(data).values()) | _conflict_list_tokens(data)
 
 
 def remove_known_conflicts_from_toml(text: str) -> str:
-    source = text.splitlines()
+    data = _load_toml(text)
+    for key in sorted(_enabled_conflict_plugins(data)):
+        text = _set_toml_bool(text, ("plugins", key, "enabled"), False)
+    if not _conflict_list_tokens(data):
+        return text
+    expected = _without_conflict_items(_load_toml(text))
+    string = r'"(?:[^"\\]|\\.)*"|\'[^\']*\''
     lines: list[str] = []
-    index = 0
-    while index < len(source):
-        line = source[index]
-        token = _known_plugin_token(line)
-        if token:
-            end = index + 1
-            block = [line]
-            while end < len(source) and not re.fullmatch(r"\s*\[[^]]+\]\s*", source[end]):
-                block.append(source[end])
-                end += 1
-            for block_index in range(1, len(block)):
-                if re.match(r"\s*enabled\s*=", block[block_index]):
-                    indent = block[block_index][: len(block[block_index]) - len(block[block_index].lstrip())]
-                    block[block_index] = indent + "enabled = false"
-                    break
-            else:
-                block.insert(1, "enabled = false")
-            lines.extend(block)
-            index = end
-            continue
-        match = re.fullmatch(r"(\s*[A-Za-z0-9_.-]+\s*=\s*)\[(.*)\](\s*(?:#.*)?)", line)
-        if match and any(token in match.group(2) for token in KNOWN_CONFLICT_TOKENS):
-            items = re.findall(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', match.group(2))
-            kept = [item for item in items if not any(token in item for token in KNOWN_CONFLICT_TOKENS)]
-            line = match.group(1) + "[" + ", ".join(kept) + "]" + match.group(3)
+    for line in text.splitlines():
+        parsed = _toml_line(line)
+        if parsed is None:
+            if _known_token(line) and re.fullmatch(rf"\s*(?:{string})\s*,?\s*(?:#.*)?", line):
+                continue
+        elif parsed[0] == "kv" and _conflict_list_tokens(parsed[2]):
+            match = re.fullmatch(r"(.*?=\s*)\[(.*)\](\s*(?:#.*)?)", line)
+            if match:
+                items = re.findall(string, match.group(2))
+                kept = [item for item in items if not _known_token(item)]
+                line = match.group(1) + "[" + ", ".join(kept) + "]" + match.group(3)
         lines.append(line)
-        index += 1
-    return "\n".join(lines).rstrip() + ("\n" if text else "")
+    updated = _render_toml(lines)
+    try:
+        verified = tomllib.loads(updated) == expected
+    except tomllib.TOMLDecodeError:
+        verified = False
+    if not verified:
+        raise MemoryError(
+            "cannot remove the known memory plugins from config.toml without breaking it; "
+            "remove them by hand"
+        )
+    return updated
 
 
 def enabled_json_plugins(text: str) -> list[str]:
@@ -343,6 +471,12 @@ def enabled_json_plugins(text: str) -> list[str]:
 def _conflict_tokens(path: Path, text: str) -> set[str]:
     if path.name == "config.toml":
         return enabled_toml_conflicts(text)
+    if path.suffix != ".json":
+        return set()
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise MemoryError(f"cannot parse JSON: {exc}") from exc
     return {
         token
         for key in enabled_json_plugins(text)
@@ -351,15 +485,20 @@ def _conflict_tokens(path: Path, text: str) -> set[str]:
     }
 
 
-def known_conflicts(paths: Sequence[Path]) -> list[dict[str, str]]:
+def known_conflicts(
+    paths: Sequence[Path], *, warnings: list[str] | None = None
+) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
     for path in paths:
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        findings.extend(
-            {"path": str(path), "token": token} for token in sorted(_conflict_tokens(path, text))
-        )
+        try:
+            tokens = _conflict_tokens(path, text)
+        except MemoryError as exc:
+            _warn(warnings, f"conflict check skipped for {path}: {exc}")
+            continue
+        findings.extend({"path": str(path), "token": token} for token in sorted(tokens))
     return findings
 
 
@@ -450,10 +589,11 @@ def integrate(
         else [harness]
     )
     skipped: list[str] = []
+    warnings: list[str] = []
     if plugin:
         # Only a host that loads the plugin gets its hooks; turning off native
         # memory or hooks anywhere else would leave that host with no memory.
-        hosts = plugin_hosts(user_home)
+        hosts = plugin_hosts(user_home, warnings=warnings)
         skipped = [name for name in selected if name not in hosts]
         if skipped and harness != "all" and mode != "off":
             raise MemoryError(
@@ -482,7 +622,9 @@ def integrate(
         "codex": [paths["codex_hooks"], paths["codex_config"]],
         "opencode": [paths["opencode"]],
     }
-    conflict_list = known_conflicts([path for name in selected for path in owned[name]])
+    conflict_list = known_conflicts(
+        [path for name in selected for path in owned[name]], warnings=warnings
+    )
     blocked = mode == "primary" and bool(conflict_list) and not disable_known_conflicts
     if apply and blocked:
         raise MemoryError(
@@ -544,6 +686,7 @@ def integrate(
         "blocked": blocked,
         "applied": apply,
         "backup": str(backup) if backup else "",
+        "warnings": warnings,
     }
 
 
@@ -590,6 +733,7 @@ def _stale_command(command: str) -> bool:
 def integration_status(user_home: Path | None = None) -> dict[str, Any]:
     paths = integration_paths(user_home)
     status: dict[str, Any] = {}
+    warnings: list[str] = []
     for name, path in paths.items():
         text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
         managed = INTEGRATION_MARKER in text or OPENCODE_MARKER in text
@@ -606,5 +750,6 @@ def integration_status(user_home: Path | None = None) -> dict[str, Any]:
     return {
         "adapters": status,
         "plugin_hooks": running_from_plugin(),
-        "conflicts": known_conflicts(list(paths.values())),
+        "conflicts": known_conflicts(list(paths.values()), warnings=warnings),
+        "warnings": warnings,
     }

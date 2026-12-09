@@ -612,7 +612,11 @@ def _record(
     conditions = [normalize_home_paths(item) for item in _conditions(block.headings)]
     globs = _path_globs(block)
     evidence: list[dict[str, Any]] = [
-        {"kind": f"import.{source}", "summary": f"{label} § {heading}" if heading else label}
+        {
+            "kind": f"import.{source}",
+            "summary": f"{label} § {heading}" if heading else label,
+            "source_path": label,
+        }
     ]
     for command in block.commands[:2]:
         evidence.append(
@@ -620,6 +624,7 @@ def _record(
                 "kind": "command",
                 "summary": f"quoted in {label}",
                 "command": normalize_home_paths(command)[:2000],
+                "source_path": label,
             }
         )
     return {
@@ -941,7 +946,11 @@ def group_counts(memories: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def refine_with_provider(
-    provider: Any, memories: Sequence[dict[str, Any]], *, batch_size: int = 12
+    provider: Any,
+    memories: Sequence[dict[str, Any]],
+    *,
+    batch_size: int = 12,
+    outcome: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Let the configured model restate a batch the parser already delimited.
 
@@ -957,7 +966,9 @@ def refine_with_provider(
     a record no kept restatement names stays as parsed.
 
     Any failure keeps the deterministic result. A missing or broken provider must
-    cost the run nothing, because the parser alone is the supported path.
+    cost the run nothing, because the parser alone is the supported path. When
+    given, `outcome` receives `batches`, `failed_batches` and the first `error`,
+    so the caller can say the run was not refined.
     """
     from .providers import ProviderError  # local: keeps this module import-light
 
@@ -968,6 +979,8 @@ def refine_with_provider(
         grouped.setdefault((source, record["scope"], record["repo_key"] or ""), []).append(record)
 
     refined: list[dict[str, Any]] = []
+    batches = failed = 0
+    error = ""
     for (_, scope, project), records in grouped.items():
         for start in range(0, len(records), batch_size):
             chunk = records[start : start + batch_size]
@@ -981,10 +994,13 @@ def refine_with_provider(
                 }
                 for key, item in keyed.items()
             ]
+            batches += 1
             try:
                 candidates = provider.extract(events, project)
-            except ProviderError:
+            except ProviderError as exc:
                 candidates = []
+                failed += 1
+                error = error or redact_text(f"{type(exc).__name__}: {exc}"[:2000]).value[:1000]
             restated: set[str] = set()
             for candidate in candidates:
                 claimed = set(candidate.source_event_ids)
@@ -1010,6 +1026,8 @@ def refine_with_provider(
                 refined.append(record)
                 restated.add(key)
             refined.extend(item for key, item in keyed.items() if key not in restated)
+    if outcome is not None:
+        outcome.update({"batches": batches, "failed_batches": failed, "error": error})
 
     seen: set[str] = set()
     output: list[dict[str, Any]] = []

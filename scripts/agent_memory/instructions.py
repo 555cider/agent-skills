@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any, Sequence
 
-from .util import base_tokens, expand_user_path, user_home
+from .util import base_tokens, evidence_source_path, expand_user_path, user_home
 
 # Per host: files under the user's home, and file names read in every directory
 # from the working directory up to the filesystem root. A host whose config
@@ -114,8 +114,6 @@ def native_memory_dirs(
 
 
 NATIVE_MEMORY_EVIDENCE = "import.claude-memory"
-# `adopt` writes "<file> § <name>" or "<file> — why: <reason>" as the summary.
-_SUMMARY_FILE_RE = re.compile(r"^(.*?)(?: § | — why: |$)")
 
 
 def from_native_memory(record: dict[str, Any], directories: Sequence[Path]) -> bool:
@@ -125,7 +123,7 @@ def from_native_memory(record: dict[str, Any], directories: Sequence[Path]) -> b
     for item in record.get("evidence") or []:
         if item.get("kind") != NATIVE_MEMORY_EVIDENCE:
             continue
-        label = _SUMMARY_FILE_RE.match(str(item.get("summary") or "")).group(1).strip()
+        label = evidence_source_path(item.get("source_path"), item.get("summary"))
         if not label:
             continue
         try:

@@ -26,13 +26,17 @@ def utc_after(*, days: int = 0, seconds: int = 0) -> str:
     ).replace("+00:00", "Z")
 
 
-def parse_time(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
+# Evidence `adopt` wrote before `evidence.source_path` existed names its file
+# only in the summary: "<file> § <heading>", "<file> — why: <reason>", or
+# "quoted in <file>" for a command. Redaction may have rewritten that file, so
+# it is a fallback, never the source.
+_LEGACY_SOURCE_RE = re.compile(r"^(?:quoted in )?(.*?)(?: § | — why: |$)")
+
+
+def evidence_source_path(source_path: str | None, summary: str | None) -> str:
+    if source_path:
+        return str(source_path)
+    return _LEGACY_SOURCE_RE.match(str(summary or "")).group(1).strip()
 
 
 def stable_json(value: Any) -> str:

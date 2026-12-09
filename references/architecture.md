@@ -65,14 +65,17 @@ and vector tables are indexes, not alternate stores.
 - `memories`: current durable state.
 - `memory_revisions`: immutable snapshots for each revision.
 - `evidence`: local event/command/test evidence, and the `import.batch` /
-  `import.<source>` rows that make one import addressable for bulk review.
+  `import.<source>` rows that make one import addressable for bulk review;
+  `source_path` names the file an adopted row came from (verbatim; `export`
+  redacts it).
 - `relations`: `supersedes` and `conflicts_with` graph edges.
 - `jobs`: pending/leased/done/dead work with retry metadata.
 - `retrieval_queries` and `retrieval_feedback`: exposure and actual-use signals,
   written only for a recall that showed something and pruned after the 60-day
   feedback window (feedback rows cascade with their query).
 - `session_exposures`: what each session was shown, so a long conversation is
-  not re-sent the same records on every prompt.
+  not re-sent the same records on every prompt. When the store is too busy for
+  the prompt hook to write it, a background run does (Failure model).
 - `trust_grants`: repo+kind global-memory grants.
 - `sessions`: exact or repo/harness wildcard pause state.
 - `tombstones`: contentless HMAC digests for forgotten statements.
@@ -96,7 +99,11 @@ but retained for possible verification.
 - A hook waits on the write lock for at most 1 s. When another session or the
   worker holds it longer, the prompt hook still recalls (reads go on under WAL)
   and hands the event to a background run of the same hook, which records it
-  once the lock is free.
+  once the lock is free, together with the session exposures recall could not
+  log; one background process per prompt at most.
+- Stores shared by plugin copies of different versions are not re-initialized
+  back and forth: a store that already has every table, index and column this
+  version needs is used as is, whatever schema digest another version wrote.
 - Prompt-time recall never requires a provider.
 - Missing/broken sqlite-vec leaves FTS/trigram active.
 - Provider failures retry with an expiring DB lease and exponential delay.

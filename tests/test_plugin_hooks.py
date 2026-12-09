@@ -523,3 +523,122 @@ def test_hook_answer_is_written_once(capsys):
     answer.write("{}")
 
     assert capsys.readouterr().out == '{"context": "x"}\n'
+
+
+def _toml(text: str) -> dict:
+    import tomllib
+
+    return tomllib.loads(text)
+
+
+def test_memories_feature_joins_a_features_header_that_carries_a_comment():
+    text = "[features]  # 내 설정\nweb_search = true\n"
+
+    updated = integration_module.set_toml_feature(text, "memories", False)
+
+    assert _toml(updated) == {"features": {"web_search": True, "memories": False}}
+    assert "# 내 설정" in updated
+
+
+def test_memories_feature_extends_dotted_feature_keys():
+    text = "model = \"x\"\nfeatures.web_search = true\n\n[profiles.a]\nmodel = \"y\"\n"
+
+    updated = integration_module.set_toml_feature(text, "memories", False)
+
+    assert _toml(updated) == {
+        "model": "x",
+        "features": {"web_search": True, "memories": False},
+        "profiles": {"a": {"model": "y"}},
+    }
+
+
+def test_memories_feature_stays_out_of_a_following_array_table():
+    text = '[features]\nweb_search = true\n\n[[mcp]]\nname = "docs"\n'
+
+    updated = integration_module.set_toml_feature(text, "memories", False)
+
+    assert _toml(updated) == {
+        "features": {"web_search": True, "memories": False},
+        "mcp": [{"name": "docs"}],
+    }
+
+
+def test_memories_feature_flips_only_the_features_key():
+    text = "[features]\nmemories = true  # 켜 둠\n\n[other]\nmemories = true\n"
+
+    updated = integration_module.set_toml_feature(text, "memories", False)
+
+    assert _toml(updated) == {"features": {"memories": False}, "other": {"memories": True}}
+    assert "# 켜 둠" in updated
+
+
+def test_config_that_cannot_be_edited_safely_is_not_written(tmp_path):
+    home = tmp_path / "home"
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text("features = { web_search = true }\n", encoding="utf-8")
+
+    with pytest.raises(integration_module.MemoryError, match="features.memories"):
+        integrate(
+            memory_home=tmp_path / "memory", mode="primary", harness="codex", apply=True, user_home=home
+        )
+
+    assert config.read_text(encoding="utf-8") == "features = { web_search = true }\n"
+
+
+def test_plugin_table_with_a_header_comment_counts_as_installed(tmp_path):
+    home = tmp_path / "home"
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '[plugins."agent-skills@555cider-agent-skills"]  # pinned\nenabled = true\n', encoding="utf-8"
+    )
+
+    assert integration_module.plugin_hosts(home, warnings=[]) == {"codex"}
+
+
+def test_inline_plugin_table_is_a_conflict_and_can_be_switched_off():
+    text = '[plugins]\n"remember@market" = { enabled = true }  # old\n'
+
+    assert integration_module.enabled_toml_conflicts(text) == {"remember@"}
+    updated = integration_module.remove_known_conflicts_from_toml(text)
+    assert integration_module.enabled_toml_conflicts(updated) == set()
+    assert _toml(updated) == {"plugins": {"remember@market": {"enabled": False}}}
+    assert "# old" in updated
+
+
+@pytest.mark.parametrize(
+    ("relative", "content"),
+    [
+        (".claude/settings.json", "{not json"),
+        (".claude/plugins/installed_plugins.json", "{not json"),
+        (".codex/config.toml", "[plugins\n"),
+    ],
+)
+def test_broken_host_config_is_reported_not_read_as_uninstalled(tmp_path, relative, content):
+    home = tmp_path / "home"
+    _install_plugin(home, "claude")
+    target = home / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    warnings: list[str] = []
+
+    integration_module.plugin_hosts(home, warnings=warnings)
+
+    assert len(warnings) == 1
+    assert str(target) in warnings[0]
+
+
+def test_integrate_reports_why_a_host_was_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(integration_module, "running_from_plugin", lambda *a: True)
+    home = tmp_path / "home"
+    registry = home / ".claude" / "plugins" / "installed_plugins.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text("{broken", encoding="utf-8")
+
+    result = integrate(
+        memory_home=tmp_path / "memory", mode="primary", harness="all", apply=False, user_home=home
+    )
+
+    assert result["skipped"] == ["claude", "codex"]
+    assert any(str(registry) in item for item in result["warnings"])
