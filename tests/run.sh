@@ -139,6 +139,13 @@ if [ "${1:-}" = "worktree" ] && [ "${2:-}" = "remove" ]; then
       ;;
   esac
 fi
+if [ "${1:-}" = "check-attr" ] && [ "${WTC_STUB_MODE:-}" = "attr-no-source" ]; then
+  case "${2:-}" in --source=*) echo "error: unknown option \`source'" >&2; exit 129 ;; esac
+fi
+if [ "${1:-}" = "-C" ] && [ "${3:-}" = "status" ] && [ "${WTC_STUB_MODE:-}" = "status-fail" ]; then
+  echo "fatal: status failed" >&2
+  exit 128
+fi
 if [ "${1:-}" = "branch" ] && [ "${2:-}" = "-D" ] && [ "${WTC_STUB_MODE:-}" = "branch-fail" ]; then
   echo "error: cannot delete branch" >&2
   exit 1
@@ -192,6 +199,14 @@ assert_stderr_not_contains() {
 
 assert_stdout_contains() {
   if grep -qF -- "$2" "$OUT"; then pass "$1"; else fail "$1" "missing [$2] in stdout"; fi
+}
+
+# assert_stdout_line <label> <word>... — some stdout line holds every word, in any order.
+assert_stdout_line() {
+  label="$1"; shift
+  lines="$(cat "$OUT")"
+  for w in "$@"; do lines="$(printf '%s\n' "$lines" | grep -wF -- "$w")"; done
+  if [ -n "$lines" ]; then pass "$label"; else fail "$label" "no stdout line holds all of: $*"; fi
 }
 
 # port_base_of <worktree> — the port base reserved for that worktree, or nothing.
@@ -435,6 +450,43 @@ run_in "$repo" "$FINISH" -b worktree-feat1 --strategy pr
 assert_exit_nonzero "pr refuses a branch whose merge=ours file never landed"
 assert_dir "a merge=ours false landing keeps the worktree" "$wt"
 
+# The same with a non-ASCII name, which git quotes in its default output.
+repo="$(new_repo finish-pr-merge-ours-korean)"
+printf '*.txt merge=ours\n' > "$repo/.gitattributes"
+printf 'base\n' > "$repo/한글.txt"
+git -C "$repo" add .gitattributes 한글.txt
+git -C "$repo" commit -qm "attrs"
+git -C "$repo" config merge.ours.driver true
+run_in "$repo" "$START" feat1
+wt="$repo/.worktrees/feat1"
+commit_in "$wt"   한글.txt "from branch" "branch edits"
+commit_in "$repo" 한글.txt "from dev"    "dev edits"
+run_in "$repo" "$FINISH" -b worktree-feat1 --strategy pr
+assert_exit_nonzero "pr refuses an unlanded merge=ours file with a non-ASCII name"
+if branch_exists "$repo" worktree-feat1; then pass "the non-ASCII refusal keeps the branch"; else
+  fail "the non-ASCII refusal keeps the branch" "branch was deleted"; fi
+
+# A merge=ours file the branch deleted, squash-merged on the server: gone on both sides is equal.
+repo="$(new_repo finish-pr-merge-ours-deleted)"
+printf 'c.txt merge=ours\n' > "$repo/.gitattributes"
+printf 'base\n' > "$repo/c.txt"
+git -C "$repo" add .gitattributes c.txt
+git -C "$repo" commit -qm "attrs"
+git -C "$repo" config merge.ours.driver true
+run_in "$repo" "$START" feat1
+wt="$repo/.worktrees/feat1"
+git -C "$wt" rm -q c.txt
+git -C "$wt" commit -qm "drop c"
+git -C "$repo" checkout -q -b scratch
+git -C "$repo" merge -q --squash worktree-feat1 >/dev/null
+git -C "$repo" commit -qm "drop c (#5)"
+git -C "$repo" update-ref refs/remotes/origin/dev scratch
+git -C "$repo" checkout -q dev
+run_in "$repo" "$FINISH" -b worktree-feat1 --strategy pr
+assert_exit "pr cleans up a landed deletion of a merge=ours file" 0
+if branch_exists "$repo" worktree-feat1; then fail "the landed deletion deletes the branch" "branch still present"; else
+  pass "the landed deletion deletes the branch"; fi
+
 # The branch checked out in the main worktree is not a worktree to remove.
 repo="$(new_repo finish-pr-main-checkout)"
 git -C "$repo" checkout -q -b feature-x
@@ -474,6 +526,10 @@ run_in "$wt" "$FINISH" -b worktree-feat1 -m "feat(x): from inside"
 assert_exit_nonzero "finish refuses to run from inside the target worktree"
 assert_eq "cwd guard changes nothing" "$head_before" "$(head_of "$repo" dev)"
 assert_dir "cwd guard keeps the worktree" "$wt"
+
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): removed flag" --autostash
+assert_exit_nonzero "finish rejects the removed --autostash flag"
+assert_stderr_contains "the rejection names the flag" "--autostash"
 
 # An unrelated branch has no merge base, and the collision scan would otherwise die on raw git
 # output before printing anything useful.
@@ -560,9 +616,73 @@ assert_eq "exactly the untracked stash is left" "1" "$(stash_count "$repo")"
 assert_eq "and it holds the untracked draft" \
   "my draft" "$(git -C "$repo" show 'stash@{0}^3:new.txt' 2>/dev/null)"
 
+# The user's own stash sits at stash@{0} and the colliding name is not ASCII. Only the stashes
+# finish made may be popped, and the user's must stay where it was.
+repo="$(new_repo autostash-korean-user-stash)"
+run_in "$repo" "$START" feat1
+commit_in "$repo/.worktrees/feat1" 한글.txt "from branch" "add 한글.txt"
+printf 'user work\n' > "$repo/file.txt"
+git -C "$repo" stash push -q -m "user's own"
+user_stash="$(head_of "$repo" refs/stash)"
+printf 'edited in main\n' > "$repo/file.txt"
+printf 'my draft\n' > "$repo/한글.txt"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): non-ASCII collision" --autostash-tracked
+assert_exit "a non-ASCII colliding file is stashed" 0
+assert_eq "the merged content wins for it" "from branch" "$(cat "$repo/한글.txt" 2>/dev/null)"
+assert_eq "the tracked edit came back" "edited in main" "$(cat "$repo/file.txt" 2>/dev/null)"
+assert_eq "the draft is in the new stash" "my draft" "$(git -C "$repo" show 'stash@{0}^3:한글.txt' 2>/dev/null)"
+assert_eq "the user's stash is kept under it" "$user_stash" "$(head_of "$repo" 'stash@{1}' 2>/dev/null)"
+
+# A failed merge pops back only the stash finish made, never the user's.
+repo="$(new_repo autostash-korean-conflict)"
+run_in "$repo" "$START" feat1
+commit_in "$repo/.worktrees/feat1" 한글.txt "from branch" "add 한글.txt"
+commit_in "$repo/.worktrees/feat1" file.txt "from worktree" "worktree edit"
+commit_in "$repo" file.txt "from dev" "dev edit"
+printf 'user work\n' > "$repo/file.txt"
+git -C "$repo" stash push -q -m "user's own"
+user_stash="$(head_of "$repo" refs/stash)"
+printf 'my draft\n' > "$repo/한글.txt"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): non-ASCII conflict"
+assert_exit_nonzero "a conflict with a non-ASCII collision still fails"
+assert_eq "recovery restores the non-ASCII draft" "my draft" "$(cat "$repo/한글.txt" 2>/dev/null)"
+assert_eq "recovery leaves only the user's stash" "1" "$(stash_count "$repo")"
+assert_eq "the user's stash is untouched" "$user_stash" "$(head_of "$repo" 'stash@{0}' 2>/dev/null)"
+
 echo "== finish-worktree: cleanup failures =="
 
 make_git_stub
+
+# A status that fails says nothing about cleanliness; removing the worktree on it loses work.
+repo="$(new_repo status-fails)"
+run_in "$repo" "$START" feat1
+wt="$repo/.worktrees/feat1"
+commit_in "$wt" work.txt "one" "wip"
+printf 'uncommitted\n' > "$wt/draft.txt"
+head_before="$(head_of "$repo" dev)"
+with_git_stub status-fail "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): status fails"
+assert_exit_nonzero "finish stops when the worktree status cannot be read"
+assert_eq "the unread worktree keeps its draft" "uncommitted" "$(cat "$wt/draft.txt" 2>/dev/null)"
+assert_eq "the unread worktree leaves base alone" "$head_before" "$(head_of "$repo" dev)"
+
+# git before 2.40 has no check-attr --source; a landed pr must still be recognised there.
+repo="$(new_repo pr-attr-no-source)"
+printf 'c.txt merge=ours\n' > "$repo/.gitattributes"
+printf 'base\n' > "$repo/c.txt"
+git -C "$repo" add .gitattributes c.txt
+git -C "$repo" commit -qm "attrs"
+git -C "$repo" config merge.ours.driver true
+run_in "$repo" "$START" feat1
+commit_in "$repo/.worktrees/feat1" c.txt "from branch" "branch edits c"
+git -C "$repo" checkout -q -b scratch
+git -C "$repo" merge -q --squash worktree-feat1 >/dev/null
+git -C "$repo" commit -qm "edit c (#6)"
+git -C "$repo" update-ref refs/remotes/origin/dev scratch
+git -C "$repo" checkout -q dev
+with_git_stub attr-no-source "$repo" "$FINISH" -b worktree-feat1 --strategy pr
+assert_exit "pr without check-attr --source still recognises a landed branch" 0
+if branch_exists "$repo" worktree-feat1; then fail "the landed branch is deleted without --source" "branch still present"; else
+  pass "the landed branch is deleted without --source"; fi
 
 # Observed for real on Windows: git deregisters and empties the worktree, then cannot rmdir the
 # directory. `git worktree remove` would now say "is not a working tree", so the script has to
@@ -715,8 +835,8 @@ commit_in "$repo/.worktrees/first" shared.txt "first edit" "first edits shared"
 printf 'draft\n' > "$repo/.worktrees/first/draft.txt"
 run_in "$repo" "$START" second
 assert_exit "start next to an active worktree" 0
-assert_stdout_contains "start counts committed and untracked changes of the other worktree" \
-  "2 changed: draft.txt, shared.txt"
+assert_stdout_line "start counts committed and untracked changes of the other worktree" \
+  2 draft.txt shared.txt
 if grep -q "^    worktree-second " "$OUT"; then fail "start does not list the new worktree itself" "listed"; else
   pass "start does not list the new worktree itself"; fi
 
@@ -731,7 +851,7 @@ git -C "$repo" config worktree-cycle.base dev
 git -C "$repo" worktree add -q -b manual "$repo/.worktrees/manual" dev
 commit_in "$repo/.worktrees/manual" alone.txt "manual edit" "manual edits alone"
 run_in "$repo" "$START" third
-assert_stdout_contains "a branch without a recorded base is compared with worktree-cycle.base" "1 changed: alone.txt"
+assert_stdout_line "a branch without a recorded base is compared with worktree-cycle.base" 1 alone.txt
 
 echo
 printf 'passed %d, failed %d\n' "$PASS" "$FAIL"

@@ -156,7 +156,8 @@ Guards — any violation stops the run **before anything is modified**:
   putting them back after the merge; a pop conflict leaves them in the stash and fails
   the run.
 - The target branch exists and has commits beyond base, and shares a common ancestor with it.
-- The target worktree is clean, so nothing uncommitted is lost. A branch whose worktree is
+- The target worktree is clean, so nothing uncommitted is lost; a `git status` that fails there
+  counts as not clean. A branch whose worktree is
   already gone (even a directory deleted by hand, whose stale registration is dropped) still
   merges and gets deleted.
 
@@ -165,7 +166,8 @@ Once the merge starts:
 - **One finish at a time per repository.** Every worktree shares the main worktree's index, so
   the mutating half runs under a lock in the common git dir and a second finish is refused.
 - **Untracked files the merge would overwrite are stashed**, never deleted: kept after a
-  successful merge, popped after a failed one. `--no-autostash` makes them a hard stop.
+  successful merge, popped after a failed one. Only the stashes finish made are popped (by
+  SHA), never the user's own. `--no-autostash` makes them a hard stop.
 - **A merge conflict restores the main worktree** and stops; a refusal before git touched
   anything leaves the tree exactly as found (no blind `reset --hard`).
 - **A failed commit** stops with the merged changes staged and the recovery command printed.

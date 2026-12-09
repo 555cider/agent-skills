@@ -30,9 +30,11 @@ exists untracked in the main worktree. The usual cause is a draft written in the
 then committed from the worktree — the same paths arrive from both sides. Left unhandled this
 surfaces as a merge failure whose message points at the base, which is the wrong diagnosis.
 
-Finish computes that collision set up front (`git diff --name-only base...branch` intersected
-with `git ls-files --others --exclude-standard`) and **stashes exactly those files** before
-merging. Nothing is deleted or moved aside invisibly:
+Finish computes that collision set up front (`git diff -z --name-only base...branch` intersected
+with `git ls-files -z --others --exclude-standard`; without `-z` git quotes non-ASCII names and
+the stash would match nothing) and **stashes exactly those files** before merging. A push that
+leaves `refs/stash` unchanged stops the run before anything is merged. Nothing is deleted or
+moved aside invisibly:
 
 - The merge succeeds → the stash is **kept, not popped**: the merged commit supersedes those
   drafts, and popping would overwrite the merged content. The run prints the `stash show` and
@@ -41,12 +43,11 @@ merging. Nothing is deleted or moved aside invisibly:
   nothing changed.
 - `--no-autostash` turns this back into a hard guard that names the colliding files.
 
-Note that `git stash pop` and `git stash drop` reject a raw commit SHA ("is not a stash
-reference"); the entry must be addressed as `stash@{0}`. The SHA is only good for
-`stash show`. That is why **push order is a contract** when `--autostash-tracked` is also in
-play: the untracked-collision stash goes in first and the tracked one second, so right after
-the commit `stash@{0}` is always the tracked stash to pop, and the untracked one takes its
-place afterwards.
+Each stash finish makes (the untracked one, and the tracked one under `--autostash-tracked`) is
+remembered by the SHA it got at push time, never by position: the user's own stashes and other
+sessions' pushes move `stash@{0}`. `git stash pop` and `git stash drop` reject a raw SHA ("is
+not a stash reference"), so the SHA is looked up in `git stash list` and popped as its current
+`stash@{n}`. The printed `stash drop` command names that `stash@{n}` too.
 
 ## Files another worktree also changes
 
@@ -108,7 +109,11 @@ Behavior once the merge starts:
 - `--strategy pr` merges nothing. Landed means the branch is an ancestor of the ref (merge or
   fast-forward PR), or merging it into the ref in memory (`git merge-tree --write-tree`, git
   2.38+) gives back the ref's own tree (squash or rebase PR, whose commits were rewritten). It
-  tries `<remote>/<base>` first, then the local base, from refs already fetched. A base that
+  tries `<remote>/<base>` first, then the local base, from refs already fetched. A changed file
+  with a merge driver (`merge=ours`) must also be byte-identical in the ref. Deleted on both sides
+  counts as identical; missing on only one side stops the run as undecidable, naming that side.
+  The attribute is read from the branch (`check-attr --source`, git 2.40+); older git falls back
+  to the main worktree's checkout. A base that
   later changed the same lines again can hide a landed PR from this test; the refusal says to
   remove the worktree and branch by hand then.
 - A failed commit (rejecting hook, or an empty diff because the changes are already in base)
