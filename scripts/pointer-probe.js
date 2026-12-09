@@ -55,20 +55,22 @@
     });
   }
 
-  function cssEscape(value) {
-    return String(value).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+  // The same selector shape as cssPath in audit.js: an id anchors only when no other element
+  // shares it, and the six-step suffix stands only when nothing else matches it, so two copies
+  // of one component never share a selector.
+  function matchesOne(selector) {
+    try { return document.querySelectorAll(selector).length === 1; } catch (error) { return false; }
   }
 
   function cssPath(el) {
     if (!el || el.nodeType !== 1) return String(el);
-    if (el.id) return '#' + cssEscape(el.id);
     var parts = [];
-    var node = el;
-    while (node && node.nodeType === 1 && parts.length < 6) {
+    for (var node = el; node && node.nodeType === 1; node = node.parentElement) {
+      if (node.id && matchesOne('#' + CSS.escape(node.id))) { parts.unshift('#' + CSS.escape(node.id)); break; }
       var part = node.tagName.toLowerCase();
       var classes = typeof node.className === 'string'
         ? node.className.trim().split(/\s+/).slice(0, 2).filter(Boolean) : [];
-      if (classes.length) part += '.' + classes.map(cssEscape).join('.');
+      if (classes.length) part += '.' + classes.map(CSS.escape).join('.');
       var parent = node.parentElement;
       if (parent) {
         var same = Array.prototype.filter.call(parent.children, function (child) {
@@ -77,9 +79,19 @@
         if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')';
       }
       parts.unshift(part);
-      node = parent;
+      if (parts.length === 6 && parent && matchesOne(parts.join(' > '))) break;
     }
     return parts.join(' > ');
+  }
+
+  // Planned targets by selector: the runner names a target by its selector, and a hover can
+  // re-render the page so that the selector no longer resolves to the planned element.
+  var planned = {};
+  function plannedTarget(selector) {
+    var el = planned[selector];
+    if (el && el.isConnected) return el;
+    var all = qsa(selector);
+    return all.length === 1 ? all[0] : null;
   }
 
   function rect(el) {
@@ -383,8 +395,11 @@
   }
 
   function tooltipCue(selector) {
-    var el = document.querySelector(selector);
-    if (!el) return null;
+    var el = plannedTarget(selector);
+    return el ? tooltipCueOf(el) : null;
+  }
+
+  function tooltipCueOf(el) {
     var title = titleCue(el);
     if (title) return { kind: title, text: titleText(el) };
     var described = (el.getAttribute('aria-describedby') || '').trim().split(/\s+/).filter(Boolean);
@@ -546,7 +561,7 @@
       layoutShift: layoutShift(el, before && before.layout),
       stateContrast: stateContrast(el, before),
       iconOnly: !!(before && before.iconOnly),
-      tooltip: before && before.iconOnly ? tooltipCue(cssPath(el)) : null,
+      tooltip: before && before.iconOnly ? tooltipCueOf(el) : null,
       // A labelled control is not waited on for a tooltip, but its title is there to read.
       titleText: before && !before.iconOnly && !exemptReason(el, 'tooltip') ? titleText(el) : null
     };
@@ -598,26 +613,23 @@
 
   function plan(whitelist, maxTargets, denseGapPx, contrast) {
     if (contrast && typeof contrast === 'object') {
-      if (Number(contrast.normal) > 0) contrastMin.normal = Number(contrast.normal);
-      if (Number(contrast.large) > 0) contrastMin.large = Number(contrast.large);
+      if (contrast.normal != null && Number.isFinite(Number(contrast.normal))) contrastMin.normal = Number(contrast.normal);
+      if (contrast.large != null && Number.isFinite(Number(contrast.large))) contrastMin.large = Number(contrast.large);
     }
-    // Some headless Chrome builds answer `(hover: none)` while the runner drives a
-    // desktop mouse, so a zero-touch document still counts as a fine-pointer cell.
-    // Mobile cells are touch-emulated, and the runner skips them before planning.
-    var hoverCapable = !!((root.matchMedia && root.matchMedia('(hover: hover) and (pointer: fine)').matches) ||
-      !(root.navigator && root.navigator.maxTouchPoints > 0));
     var all = qsa(TARGETS).filter(candidate).filter(function (el) {
       return !whitelisted(el, whitelist);
     });
     var selected = all.slice(0, maxTargets);
+    planned = {};
     return {
-      hoverCapable: hoverCapable,
       expected: all.length,
       truncated: all.length > maxTargets,
       targets: selected.map(function (el) {
         var info = denseInfo(el, all, denseGapPx);
+        var selector = cssPath(el);
+        planned[selector] = el;
         return {
-          selector: cssPath(el), rect: rect(el), dense: info.dense,
+          selector: selector, rect: rect(el), dense: info.dense,
           sameSemanticGroup: info.sameSemanticGroup,
           nearestInteractiveGapPx: info.nearestInteractiveGapPx,
           groupSelector: info.groupSelector
@@ -657,13 +669,13 @@
   }
 
   function hitAt(selector, x, y) {
-    var el = document.querySelector(selector);
+    var el = plannedTarget(selector);
     var hit = document.elementFromPoint(x, y);
     return { inside: !!el && !!hit && (hit === el || el.contains(hit)), hit: hit ? cssPath(hit) : null };
   }
 
   function prepare(selector) {
-    var el = document.querySelector(selector);
+    var el = plannedTarget(selector);
     if (!el || !candidate(el)) return { ok: false, reason: 'target is no longer actionable' };
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     finishTransitions(el);
@@ -690,7 +702,7 @@
   }
 
   function inspect(selector, before, tooltipsBefore) {
-    var el = document.querySelector(selector);
+    var el = plannedTarget(selector);
     if (!el) return { ok: false, reason: 'target disappeared while hovered' };
     finishTransitions(el);
     var after = fingerprint(el);

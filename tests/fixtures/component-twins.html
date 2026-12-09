@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Copies of one component</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px;background:#fff;color:#17202a;font:16px/1.5 system-ui,sans-serif}
+  main{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+  .drawer{display:none}
+  .faint{margin:0 0 8px;color:#aaa}
+  .bar{display:flex;gap:8px}
+  button{min-width:96px;min-height:44px;padding:8px 12px;border:2px solid #23466d;border-radius:8px;background:#fff;color:#173b63;font:inherit;cursor:pointer}
+  .twin-a button:hover,.twin-c button:hover{background:#d9e9f8}
+</style></head>
+<body>
+  <!-- The same component three times, deeper than six steps below the first distinct
+       ancestor, and a hidden drawer copy first in document order. Only twin-b lacks hover. -->
+  <aside class="drawer"><div class="l1"><div class="l2"><div class="l3"><div class="l4"><div class="l5">
+    <p class="faint">Draft</p>
+    <div class="bar" role="toolbar" aria-label="Draft actions"><button type="button">Save</button><button type="button">Share</button></div>
+  </div></div></div></div></div></aside>
+  <main id="app">
+    <section class="twin twin-a"><div class="l1"><div class="l2"><div class="l3"><div class="l4"><div class="l5">
+      <p class="faint">Draft</p>
+      <div class="bar" role="toolbar" aria-label="Draft actions"><button type="button">Save</button><button type="button">Share</button></div>
+    </div></div></div></div></div></section>
+    <section class="twin twin-b"><div class="l1"><div class="l2"><div class="l3"><div class="l4"><div class="l5">
+      <p class="faint">Draft</p>
+      <div class="bar" role="toolbar" aria-label="Draft actions"><button type="button">Save</button><button type="button">Share</button></div>
+    </div></div></div></div></div></section>
+    <section class="twin twin-c"><div class="l1"><div class="l2"><div class="l3"><div class="l4"><div class="l5">
+      <p class="faint">Draft</p>
+      <div class="bar" role="toolbar" aria-label="Draft actions"><button type="button">Save</button><button type="button">Share</button></div>
+    </div></div></div></div></div></section>
+  </main>
+</body></html>

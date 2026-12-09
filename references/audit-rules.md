@@ -23,7 +23,7 @@ Behaviour and cautions that span several rules or decide how a result is read. `
 
 ### Colour parsing and text contrast
 
-Computed colours are read as `rgb()`/`rgba()`, `oklab()`, `oklch()`, and `color(srgb …)`. That list is not cosmetic: Chrome returns modern colour functions verbatim and Tailwind v4 emits `oklab()` for every palette entry, so a parser limited to `rgb()` returns "no colour" for such a build — contrast checks skip silently and a modal backdrop measures as absent while it paints correctly. Silence from the colour rules on a modern stack is a reason to check the parser, not evidence of a clean screen.
+Computed colours are read as `rgb()`/`rgba()`, `oklab()`, `oklch()`, and `color(srgb …)`; any other colour Chrome paints (`lab()`, `lch()`, `color(display-p3 …)`) goes through a 1px canvas into sRGB, and the keyboard and hover probes read colours the same way. That list is not cosmetic: Chrome returns modern colour functions verbatim and Tailwind v4 emits `oklab()` for every palette entry, so a parser limited to `rgb()` returns "no colour" for such a build — contrast checks skip silently and a modal backdrop measures as absent while it paints correctly. Silence from the colour rules on a modern stack is a reason to check the parser, not evidence of a clean screen.
 
 WCAG text contrast is a confirmed `Fail` below 4.5:1 for normal text or 3:1 for large text, including currently rendered placeholder text. Audit placeholders only while `:placeholder-shown`, and composite computed `::placeholder` opacity into its foreground alpha. A gradient, image, element/ancestor opacity, filter, blend mode, mask, inset shadow, backdrop filter, or otherwise indeterminate paint chain remains a required visual advisory because CSSOM cannot prove the final composited pixels.
 
@@ -264,9 +264,13 @@ A plain data table whose numeric cells are tinted by value (heat-map background)
   Tab input, then compare outline, border, shadow, background, and pseudo-element styles.
   Browser `outline:auto` and a visible text caret pass. No visible change is
   `focusIndicatorMissing` (WCAG 2.4.7).
-- **Contrast:** a simple author outline/border is compared with the adjacent background;
-  `<3:1` is `focusIndicatorContrast` (WCAG 1.4.11).
-- **Review fallback:** gradients, shadows, and complex pseudo-element treatments emit
+- **Contrast:** a simple author outline/border, or a box-shadow whose painted layers are all
+  opaque rings with no blur or offset (Tailwind v3 `focus:ring`, shadcn/ui `ring-offset-2`), is
+  compared with the adjacent background (outermost ring first, the next ring in when the
+  outermost matches the background);
+  `<3:1` is `focusIndicatorContrast` (WCAG 1.4.11). Transparent outlines and borders
+  (`outline-none`) are not indicators; translucent colours are composited first.
+- **Review fallback:** gradients, other shadows (blurred, offset, inset, or translucent), and complex pseudo-element treatments emit
   `focusIndicatorReview` as a required `needs-visual` advisory instead of inventing a ratio.
 - **Coverage guard:** the first programmatically positioned traversal target is not used for
   focus-visibility claims; subsequent targets require trusted keyboard input.
