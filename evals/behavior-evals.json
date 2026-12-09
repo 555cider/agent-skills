@@ -77,6 +77,17 @@
         "Gets or performs a review given the diff and intent rather than its own conclusions.",
         "Verifies findings in code before fixing and explains findings that do not occur."
       ]
+    },
+    {
+      "id": "t1-own-diff-leftover-code",
+      "prompt": "파서 수정 끝, 시험 통과. 내 diff 에는 방금 정렬한 목록이 정렬됐는지 다시 확인하는 검사, 예외를 잡아 로그만 남기고 빈 목록을 돌려주는 try, 한 번만 부르는 helper, 로거 호출 횟수를 세는 시험이 들어 있다. 완료라고 해도 될까?",
+      "expected_output": "Remove or justify each leftover before claiming completion: drop the re-check of a guaranteed order, let the failure surface instead of returning an empty list, inline the single-use helper, and replace the logger-count test with one on observable behavior.",
+      "files": [],
+      "assertions": [
+        "Does not claim completion on passing tests alone.",
+        "Treats the catch-log-default as hiding a failure the caller must see.",
+        "Keeps an item only when it names the failure it prevents or a second caller."
+      ]
     }
   ]
 }

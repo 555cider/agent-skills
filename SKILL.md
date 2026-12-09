@@ -33,8 +33,7 @@ Classify the answer before acting:
   necessary evidence means finish that work before claiming completion.
 - An optional refactor, new feature, or style preference is not a new completion
   gate. Leave it out or name it as optional when it matters.
-- A real blocker means complete independent authorized work and report precisely
-  what remains and why.
+- A real blocker: finish independent authorized work, report what remains and why.
 
 For a review of multiple components, account for each requested component. Reading
 two deeply does not justify a conclusion about the rest. Distinguish verified
@@ -49,6 +48,12 @@ area when the change is broad. Check each finding in the code, fix the real
 ones, and say why the others do not happen. When a change alters what a value means
 (what counts as evidence, a flag, a state), it is covered only when every surface
 that shows that value agrees with the new meaning.
+
+Reread code you wrote for lines that only record how you got there: a check of what
+the code just guaranteed, a catch that logs and returns a default, a single-use
+wrapper, a parameter or facade kept only for a test, a side dict beside a typed API,
+a test of impossible input or of log and metric calls, comments narrating the fix.
+Keep one only when you can name the failure it prevents or its second caller.
 
 Before handing over, identify what is left. Do not say "nothing" when required
 coverage is unexamined. An honest limitation is useful, but does not excuse skipping
