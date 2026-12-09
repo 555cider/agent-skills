@@ -388,7 +388,7 @@ try {
   const sessionReady = await driverEvents.waitFor("ready");
   expect(existsSync(sessionReady.payload?.sessionPath), "ready event did not expose a durable session manifest");
   const sessionManifest = JSON.parse(readFileSync(sessionReady.payload.sessionPath, "utf8"));
-  expect(sessionManifest.protocolRevision === 1, "session manifest did not use protocol revision 1");
+  expect(sessionManifest.sessionId === sessionReady.sessionId, "session manifest did not record the driver session");
   expect(sessionManifest.capabilities?.includes("durable-fifo"), "session manifest omitted durable FIFO capability");
   await driverEvents.waitFor("runtime_ready", (line) => line.payload?.isTop && line.payload?.url?.startsWith(appUrl));
 
@@ -588,7 +588,7 @@ try {
   }
   const requestRecord = JSON.parse(readFileSync(requestPath, "utf8"));
   expect(requestRecord.protocolVersion === 2 && requestRecord.event === "request", "request artifact used the wrong protocol");
-  expect(requestRecord.protocolRevision === 1 && requestRecord.payload.queueSequence === 1, "request did not enter the durable FIFO ledger");
+  expect(requestRecord.payload.queueSequence === 1, "request did not enter the durable FIFO ledger");
   expect(requestRecord.payload.instruction === "Add eight pixels between these controls", "request instruction was not preserved");
   expect(requestRecord.payload.provenance.channel === "isolated-picker", "request provenance channel was wrong");
   expect(requestRecord.payload.provenance.trustedUserEvent === true && requestRecord.payload.provenance.trusted === true, "trusted-event provenance gates were missing");
@@ -665,7 +665,7 @@ try {
   writeFileSync(join(sourceRepo, "src", "StatusBadge.tsx"), `export const StatusBadge=()=> <span className="status-badge neutral">Active</span>;\n`);
   writeFileSync(join(sourceRepo, "src", "admin", "StatusBadge.tsx"), `export const StatusBadge=()=> <span className="status-badge neutral">Active</span>;\n`);
   const ambiguousInput = join(temporaryRoot, "ambiguous.json");
-  writeFileSync(ambiguousInput, JSON.stringify({ picks: [{ attributes: { class: "status-badge neutral" }, text: "Active", accessibleName: "Active", frame: { url: `${appUrl}/status` } }] }));
+  writeFileSync(ambiguousInput, JSON.stringify({ payload: { picks: [{ attributes: { class: "status-badge neutral" }, text: "Active", accessibleName: "Active", frame: { url: `${appUrl}/status` } }] } }));
   const ambiguousLocation = spawnSync(process.execPath, [LOCATOR, `--repo=${sourceRepo}`, `--input=${ambiguousInput}`], { encoding: "utf8" });
   expect(ambiguousLocation.status === 0, `ambiguous locator run failed: ${ambiguousLocation.stderr}`);
   const ambiguousResult = JSON.parse(ambiguousLocation.stdout);
@@ -713,6 +713,24 @@ try {
   const failedVerification = spawnSync(process.execPath, [DRIVER, "verify", `--request=${requestPath}`, `--assertions=${failAssertions}`], { encoding: "utf8", timeout: 15_000 });
   expect(failedVerification.status === 1, "failed rendered assertion did not produce a failing exit code");
   expect(JSON.parse(failedVerification.stdout.trim()).payload.passed === false, "failed verifier reported success");
+  // A metric the runtime does not collect must fail, not compare as undefined.
+  const unmeasuredAssertions = join(temporaryRoot, "assertions-unmeasured.json");
+  writeFileSync(unmeasuredAssertions, JSON.stringify([{ pickIndex: 0, metric: "computedStyle.textDecoration", operator: "!=", expected: "underline" }]));
+  const unmeasuredVerification = spawnSync(process.execPath, [DRIVER, "verify", `--request=${requestPath}`, `--assertions=${unmeasuredAssertions}`], { encoding: "utf8", timeout: 15_000 });
+  expect(unmeasuredVerification.status === 1, `unmeasured metric did not fail verification: ${unmeasuredVerification.stdout}`);
+  const unmeasuredAssertion = JSON.parse(unmeasuredVerification.stdout.trim()).payload.assertions[0];
+  expect(unmeasuredAssertion.passed === false && /not measured/.test(unmeasuredAssertion.error) && unmeasuredAssertion.error.includes("gap"), `unmeasured metric error did not list the collected metrics: ${unmeasuredAssertion.error}`);
+
+  // A newline in an aria-label still yields a valid, unique attribute selector.
+  const multilineLocator = await isolatedEval(`(function(){
+    var button=document.createElement('button');button.className='multiline-label';button.setAttribute('aria-label','First line\\nsecond "line"');
+    document.body.appendChild(button);
+    var locator=globalThis.__domPicker._host.describe(button).locators.find(function(item){return item.strategy==='aria-label'});
+    var found=null;try{found=document.querySelector(locator.selector)}catch(_){}
+    button.remove();
+    return {unique:locator.unique,resolves:found===button};
+  })()`);
+  expect(multilineLocator.unique && multilineLocator.resolves, `multiline aria-label locator was not a valid unique selector: ${JSON.stringify(multilineLocator)}`);
 
   await isolatedEval("globalThis.__domPicker.snapshot('#cancel',{exact:false,multi:false});globalThis.__domPicker.arm();true");
   await delay(200);
@@ -770,6 +788,8 @@ try {
 
   const snapshotInstruction = join(temporaryRoot, "trusted-chat.txt");
   writeFileSync(snapshotInstruction, "Make the Cancel button easier to distinguish\n");
+  await isolatedEval("globalThis.__domPicker.clear();globalThis.__domPicker.snapshot('#save',{exact:false,multi:false});true");
+  await waitUntil(async () => (await isolatedEval("globalThis.__domPicker.getState().picks.length")) === 1, "user pick before the snapshot bundle was not selected");
   const snapshotCaptureTransitions = (await isolatedEval("globalThis.__domPicker._host.audit()")).captureTransitions;
   const bundledSnapshot = spawnSync(process.execPath, [
     DRIVER,
@@ -791,6 +811,8 @@ try {
   expect(bundledRecord.payload.artifacts.cropPadding === 24, "snapshot bundle did not record 24px target crop padding");
   expect(bundledRecord.payload.artifacts.beforeTargetCrops?.length === 1 && existsSync(bundledRecord.payload.artifacts.beforeTargetCrops[0]), "snapshot bundle omitted its target crop");
   expect(Array.isArray(bundledRecord.payload.picks[0].sourceHints.matchedStyles), "snapshot bundle omitted matched-style evidence");
+  const picksAfterSnapshot = (await isolatedEval("globalThis.__domPicker.getState()")).picks;
+  expect(picksAfterSnapshot.length === 1 && picksAfterSnapshot[0].accessibleName === "Save", `snapshot command replaced the user's picks: ${JSON.stringify(picksAfterSnapshot.map((pick) => pick.accessibleName))}`);
   const snapshotQueue = spawnSync(process.execPath, [DRIVER, "queue", `--session=${sessionReady.payload.sessionPath}`], { encoding: "utf8", timeout: 8_000 });
   const snapshotEntry = JSON.parse(snapshotQueue.stdout.trim()).payload.entries.find((entry) => entry.requestId === bundledRecord.payload.requestId);
   expect(snapshotEntry?.state === "queued" && snapshotEntry.sequence === 2, "snapshot bundle was not recoverable as the next FIFO entry");
@@ -833,6 +855,15 @@ try {
   await resumedStopped;
   await waitUntil(async () => await mainEval("document.querySelectorAll('dom-picker-v2-host').length") === 0, "resumed driver shutdown left the picker host behind");
 
+  // An action that fails inside an installed isolated world surfaces instead of falling back
+  // to a main-world runtime. The decoy world answers the install probe but returns broken JSON.
+  const decoyWorld = await pageConnection.send("Page.createIsolatedWorld", { frameId: topFrameId, worldName: "dom-picker-v2" });
+  await evaluate("globalThis.__domPicker={__installed:true,sessionId:null,_host:{findCandidates:function(){return []}}};JSON.stringify=function(){return '{not json'};true", decoyWorld.executionContextId);
+  const failedFind = spawnSync(process.execPath, [DRIVER, "find", "--text=Save", `--port=${debugPort}`, `--target=${target.id}`], { encoding: "utf8", timeout: 12_000 });
+  expect(failedFind.status === 2, `failing isolated action did not surface its error: ${failedFind.stdout}\n${failedFind.stderr}`);
+  expect(await mainEval("typeof globalThis.__domPicker") === "undefined", "failing isolated action fell back to a main-world runtime");
+  await evaluate("delete globalThis.__domPicker;true", decoyWorld.executionContextId);
+
   const fallbackSnapshot = spawnSync(process.execPath, [DRIVER, "snapshot", "#save", `--port=${debugPort}`, `--target=${target.id}`], { encoding: "utf8", timeout: 12_000 });
   expect(fallbackSnapshot.status === 0, `fallback snapshot failed: ${fallbackSnapshot.stdout}\n${fallbackSnapshot.stderr}`);
   const fallbackEvent = JSON.parse(fallbackSnapshot.stdout.trim());
@@ -840,7 +871,7 @@ try {
   // `overflow: hidden auto` clips only the x axis; the shorthand alone reads as neither value.
   const axisSnapshot = spawnSync(process.execPath, [DRIVER, "snapshot", "#axis-clip", `--port=${debugPort}`, `--target=${target.id}`], { encoding: "utf8", timeout: 12_000 });
   expect(axisSnapshot.status === 0 && JSON.parse(axisSnapshot.stdout.trim()).payload.pick?.metrics?.clipped === true, `single-axis overflow clip was not reported: ${axisSnapshot.stdout}\n${axisSnapshot.stderr}`);
-  const fallbackAudit = await mainEval("globalThis.__domPicker._host.audit()");
+  const fallbackAudit = await mainEval("globalThis.__domPicker.snapshot('#save');globalThis.__domPicker._host.audit()");
   expect(fallbackAudit.secure === false, "fallback runtime incorrectly claimed isolated security");
   expect(fallbackAudit.controls.find((control) => control.tagName === "textarea")?.disabled === true, "fallback panel accepted browser instructions");
   const fallbackDestroy = spawnSync(process.execPath, [DRIVER, "destroy", `--port=${debugPort}`, `--target=${target.id}`], { encoding: "utf8", timeout: 12_000 });

@@ -9,7 +9,8 @@ Declare observable assertions before editing. Choose metrics already present in 
 
 Represent each assertion as `{ pickIndex, metric, operator, expected }`. Supported operators are
 `==`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, and `matches`. Numeric expectations parse CSS numeric
-values such as `8px` before comparison.
+values such as `8px` before comparison. A metric the pick evidence does not carry (for example
+`computedStyle.textDecoration`) fails with an `error` that lists the keys collected at that level.
 
 After applying the minimal change, wait for HMR or reload and run:
 

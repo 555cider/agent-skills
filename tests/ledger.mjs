@@ -13,7 +13,6 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
-  CAPABILITIES,
   claimNextRequest,
   commitQueuedRequest,
   createSessionManifest,
@@ -61,10 +60,7 @@ try {
     },
   });
 
-  assert.equal(session.protocolVersion, 2);
-  assert.equal(session.protocolRevision, 1);
-  assert.deepEqual(session.capabilities, CAPABILITIES);
-  assert.equal(loadSessionManifest(session.sessionPath).sessionId, "session-a");
+  assert.deepEqual(loadSessionManifest(session.sessionPath), session);
 
   writeUiState(session.sessionPath, { draft: "keep this", armed: true, picks: [] });
   assert.deepEqual(readUiState(session.sessionPath), { draft: "keep this", armed: true, picks: [] });

@@ -31,7 +31,7 @@ assert_status() {
 # Command contracts that fail before any browser is involved.
 node "$DRIVER" verify --request="$TMP/missing-request.json" >"$TMP/out" 2>"$TMP/err"
 if [ "$?" -eq 2 ] && grep -qF "verify requires --assertions" "$TMP/err"; then pass "verifier requires declared assertions"; else fail "verifier requires declared assertions" "$(cat "$TMP/out" "$TMP/err")"; fi
-printf '{"picks":[]}\n' >"$TMP/no-picks.json"
+printf '{"payload":{"picks":[]}}\n' >"$TMP/no-picks.json"
 assert_status 2 "locator rejects evidence with no picks (space-separated options)" node "$LOCATOR" --repo "$SKILL" --input "$TMP/no-picks.json"
 if grep -qF "does not contain any picks" "$TMP/err"; then pass "locator reads space-separated options"; else fail "locator reads space-separated options" "$(cat "$TMP/err")"; fi
 
@@ -39,6 +39,7 @@ if grep -qF "does not contain any picks" "$TMP/err"; then pass "locator reads sp
 assert_status 0 "durable FIFO session ledger" node "$HERE/ledger.mjs"
 assert_status 0 "lifecycle CLI JSON contracts" node "$HERE/lifecycle-cli.mjs"
 assert_status 0 "locator precision report" node "$HERE/locator-report.mjs"
+assert_status 0 "source locator input shapes and search errors" node "$HERE/locate-source.mjs"
 
 # Real Chromium integration. Chrome absence is an explicit, successful skip.
 node "$HERE/e2e.mjs" >"$TMP/e2e.out" 2>"$TMP/e2e.err"

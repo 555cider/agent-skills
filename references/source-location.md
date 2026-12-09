@@ -3,12 +3,17 @@
 Run the deterministic locator before ad-hoc searches:
 
 ```bash
-node scripts/locate-source.mjs --repo=<repo-root> --input=<request.json|->
+node scripts/locate-source.mjs --repo=<repo-root> --input=<request.json|snapshot-output.json|->
 ```
+
+The input is a request record (`payload.picks`) or the JSON line `snapshot` prints without
+`--instruction-file` (`payload.pick`).
 
 It enumerates tracked plus non-ignored untracked source, excludes dependencies/build output, uses
 fixed-string `rg` arguments (with a Node scan fallback), and returns scored candidates with signal
-families and line previews. Page data is never interpolated into a shell command.
+families and line previews. Page data is never interpolated into a shell command. Source files the
+search could not read (permission denied, locked) appear in `warnings`; when nothing matched and
+some files could not be read, the locator exits 2 with those errors instead of reporting no match.
 
 ## Signals
 
