@@ -53,6 +53,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install a Korean font for the ui-audit line-break fixtures
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
       - name: Install Agent Skills validator
         run: python -m pip install 'skills-ref==0.1.1'
       - name: Validate skill packages and eval assets
