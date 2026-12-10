@@ -572,7 +572,8 @@ def test_memories_feature_flips_only_the_features_key():
     assert "# 켜 둠" in updated
 
 
-def test_config_that_cannot_be_edited_safely_is_not_written(tmp_path):
+def test_config_that_cannot_be_edited_safely_is_not_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(integration_module, "_managed_launcher_path", lambda: tmp_path / "agent-memory")
     home = tmp_path / "home"
     config = home / ".codex" / "config.toml"
     config.parent.mkdir(parents=True)
