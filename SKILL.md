@@ -35,7 +35,7 @@ Readers scan pictures and skip paragraphs. Shape each part by how it is taken in
 
 | The part is | Shape |
 |---|---|
-| A structure: a process, where things end up, what a whole is made of, phases | a diagram first (`:::flow`, `:::merge`, `:::stack`, `:::lanes`); the detail table or `:::grid` after it, in tabs or folded |
+| A structure or relationship | a diagram first, picked in [references/diagrams.md](references/diagrams.md) by the relationship it shows (order, who calls whom, states, hierarchy, dates, two criteria, a loop, components, where things go, composition); never the same type twice in a row; the detail table after it, in tabs or folded |
 | A change from now to planned | that diagram with change marks (`keep chg new del ask hold`), not a 현황/계획 table |
 | Parallel variants read one at a time: options, platforms, roles, areas | one section with `:::tabs`, the summary above the tabs |
 | Steps or reasoning that build on each other | sections in order, `:::steps` |
@@ -92,7 +92,7 @@ interaction that print cannot show.
 | Unfamiliar term | `:term[용어\|정의]` |
 | Answer you per section and send it back | `review: on` (memo per section, "메모 포함 저장" downloads a copy carrying the memos and checks; opening that copy lists them) |
 
-Other diagrams: inline SVG in a raw HTML block; no external libraries or web fonts.
+A relationship no directive shows: inline SVG in a raw HTML block; no external libraries or web fonts.
 
 ## 5. Slides
 

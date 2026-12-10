@@ -43,6 +43,7 @@ meta:                                 # key-value box under the title
 | `[문구](https://…)`, `[문구](#id)` | link; `#id` must exist |
 | `:ok[반영]` `:info[변경]` `:warn[일부]` `:bad[실패]` `:off[미반영]` | state tag with icon; tables with tags get state filter chips |
 | `:icon[clock]` | inline icon from `assets/icons.json` |
+| `:icon[plus\|ok\|등록]` | icon in a state colour (`ok info warn bad off`) with a tooltip; for dense tables, explain the icons once in a line above |
 | `:kbd[Ctrl+S]` | key cap |
 | `:term[용어\|정의]` | dotted word, definition on hover, focus or tap |
 | `<br>` `<kbd>` `<sub>` `<sup>` `<mark>` | allowed raw inline tags; `<br>` only in table cells and addresses, render fails one in a title or lead |
@@ -74,7 +75,9 @@ State colours mean data, not decoration: `ok` done, `info` changed or neutral ne
 
 ## Containers
 
-Open with `:::name[label]{attrs}`, close with `:::`. Containers nest.
+Open with `:::name[label]{attrs}`, close with `:::`. Containers nest. Pick a diagram in
+[diagrams.md](diagrams.md); `:::seq`, `:::states`, `:::tree`, `:::timeline`, `:::quadrant`,
+`:::cycle`, `:::arch` and `:::callout` are documented in [figs/](figs/).
 
 ```
 :::steps[작업 이름]{icon=terminal check}

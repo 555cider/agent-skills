@@ -58,7 +58,7 @@ PY
 }
 
 count() { # name, literal
-  grep -oF "$2" "$WORK/$1.body" | wc -l | tr -d ' '
+  grep -oF -- "$2" "$WORK/$1.body" | wc -l | tr -d ' '
 }
 
 doc() { # name, section body on stdin, front matter extra in $2
@@ -332,11 +332,38 @@ expect_markup "a one-row destination note is clamped to one line" merge-clamp 's
 printf -- '---\ntitle: 발표\nlayout: slides\ntheme: dark\n---\n\n## 장 {icon=list}\n\n본문\n' >"$WORK/deck-theme.md"
 expect_warning deck-theme "theme: only applies to documents"
 
+printf ':::flow\n- 녹음 | 30초\n- 전사 | 조각\n:::\n\n:::flow\n- 정리 | 회의 뒤\n- 보고 | 서식\n:::\n' | doc fig-repeat
+expect_warning fig-repeat ":::flow right after another :::flow in this section"
+printf ':::flow\n- 녹음 | 30초\n- 전사 | 조각\n:::\n\n## 정리 {icon=list}\n\n:::flow\n- 정리 | 회의 뒤\n- 보고 | 서식\n:::\n' | doc fig-repeat-other
+build fig-repeat-other --strict
+check "the same diagram in the next section is not a repeat" "$EC" "exit $EC: $(errors fig-repeat-other)"
+printf ':::tabs{group=os}\n+++ Windows\n:::flow\n- 설치 | exe\n- 실행 | 시작 메뉴\n:::\n+++ macOS\n:::flow\n- 설치 | dmg\n- 실행 | 응용 프로그램\n:::\n:::\n' | doc fig-repeat-tabs
+build fig-repeat-tabs --strict
+check "the same diagram in two tab panels is not a repeat" "$EC" "exit $EC: $(errors fig-repeat-tabs)"
+printf ':::cycle\n- Plan | weekly\n- Do | daily\n- Check | Friday\n:::\n\n:::quadrant[Bets]{x="Cost" y="Value"}\n- Search | 0.2 0.8\n:::\n' | doc fig-en 'lang: en\n'
+build fig-en --strict
+markup fig-en
+check "figure fallback words follow an English document" "$([ "$EC" = 0 ] && [ "$(count fig-en 'back to 1 Plan')" -ge 1 ] && [ "$(count fig-en '>High<')" -ge 1 ] && [ "$(count fig-en '>None<')" -ge 1 ] && [ "$(count fig-en '돌아감')$(count fig-en '>높음<')$(count fig-en '<p>없음<')" = 000 ]; echo $?)" "exit $EC: $(errors fig-en)"
+printf '| 기능 | 상태 |\n|---|---|\n| 녹음 | :icon[plus|ok|등록] |\n' | doc icon-state
+build icon-state --strict
+markup icon-state
+check "a state icon gets its colour and tooltip" "$([ "$EC" = 0 ] && [ "$(count icon-state 'class="ic-st ok" role="img" aria-label="등록" title="등록"')" = 1 ]; echo $?)" "exit $EC: $(errors icon-state)"
+printf ':icon[plus|green]\n' | doc icon-state-bad
+build icon-state-bad
+check "an unknown icon state is an error" "$([ "$EC" != 0 ] && grep -q 'state must be one of' "$WORK/icon-state-bad.err"; echo $?)" "exit $EC"
+printf ':::states[넓은 상태]\n- [*] -> 실패\n- 실패 -> 요약 생성 | 30일 경과\n- 요약 생성 -> 업로드 지연 | 시작\n- 업로드 지연 -> 일시정지 | 만료\n- 일시정지 -> 화자 분리 | 엔진 오류\n- 화자 분리 -> 확정 | 취소\n- 확정 -> 대기 | 재개\n- 대기 -> 녹음 중 | 재개\n- 녹음 중 -> 보관 | 다시 전사\n- 요약 생성 -> 검토 대기 | 녹음 종료\n- 검토 대기 -> 녹음 중 | 재시도\n- 일시정지 <-> 전사 중 | 재시도 · 만료\n- 확정 -> 확정 | 녹음 종료\n- 보관 -> [*]\n- 검토 대기 -> [*]\n:::\n' | doc states-wide
+build states-wide
+check "a state diagram too wide in one direction is drawn the other way, never silently a list" "$([ "$EC" = 0 ] && ! grep -q 'too wide to draw' "$WORK/states-wide.err" && grep -q 'warning' "$WORK/states-wide.err"; echo $?)" "$(errors states-wide)"
+
 printf '본문.\n' | doc theme-bad 'theme: neon\n'
 expect_error theme-bad "theme 'neon' is not one of"
 
 printf '본문.\n' | doc theme-dark 'theme: dark\n'
 expect_markup "theme sets the body class" theme-dark '<body class="theme-dark">' 1
+
+for fig_test in "$HERE"/figs/*.sh; do
+  [ -f "$fig_test" ] && . "$fig_test"
+done
 
 node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 if [ "$node_major" -ge 22 ] 2>/dev/null; then
