@@ -168,6 +168,13 @@ expect_markup "task list items become checkboxes" tasks 'type="checkbox"' 2
 printf ':::tabs\n+++ Windows\n윈도 설명.\n+++ macOS\n맥 설명.\n:::\n' | doc tabs
 expect_markup ":::tabs renders one tab per +++" tabs 'role="tab"' 2
 
+printf ':::tabs{.toggle}\n+++ 지금\n지금 설명.\n+++ 계획\n계획 설명.\n:::\n' | doc tabs-toggle
+expect_markup ":::tabs{.toggle} draws a segmented toggle" tabs-toggle 'class="tabs toggle"' 1
+printf ':::tabs{.toggle}\n+++ 가\n가.\n+++ 나\n나.\n+++ 다\n다.\n+++ 라\n라.\n:::\n' | doc tabs-toggle-many
+expect_error tabs-toggle-many ":::tabs{.toggle} is for two or three"
+printf ':::tabs{.toggle}\n+++ 하나\n하나.\n:::\n' | doc tabs-toggle-one
+expect_error tabs-toggle-one ":::tabs{.toggle} is for two or three"
+
 printf ':::steps[x]{check}\n1. 첫 단계\n2. 둘째 단계\n:::\n' | doc steps-check
 expect_markup ":::steps{check} makes every step a task" steps-check 'class="task"' 2
 expect_markup ":::steps{check} shows progress" steps-check 'class="prog"' 1

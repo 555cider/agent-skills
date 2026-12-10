@@ -103,7 +103,9 @@ alone shows nothing.
 :::
 ```
 Tabs; arrow keys move between them. Tabs with the same `group` remember the reader's
-choice. Print shows every panel with its label.
+choice. Print shows every panel with its label. `:::tabs{.toggle}` draws two or three
+mutually exclusive views (지금 / 계획, 라이트 / 다크) as a segmented toggle instead of a
+tab strip, which reads as open-ended.
 
 ```
 :::cards
