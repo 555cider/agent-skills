@@ -6,6 +6,7 @@ usage: build.py SRC.md [-o OUT.html] [--strict]
 import argparse
 import base64
 import html
+import importlib
 import json
 import mimetypes
 import os
@@ -13,6 +14,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 ASSETS = os.path.join(HERE, "..", "assets")
 
 STATES = {
@@ -23,8 +25,7 @@ STATES = {
     "off": "minus-circle",
 }
 MARKS = {"keep": "유지", "chg": "변경", "new": "신규", "del": "삭제", "ask": "결정 대기", "hold": "보류"}
-CONTAINERS = {"steps", "notes", "warn", "kv", "cards", "cols", "details", "tabs", "compare", "flow", "bars", "speaker",
-              "grid", "stack", "lanes", "merge"}
+CONTAINERS = {"steps", "notes", "warn", "kv", "cards", "cols", "details", "tabs", "compare", "bars", "speaker"}
 THEMES = ("plain", "dark", "soft")
 INERT_TITLES = {"개요", "한계", "확인 방법", "결론", "마치며", "향후 과제", "참고 사항", "맺음말"}
 JOSA = r"(?:으로|로|를|을|은|는|와|과|의|에서|에|가|이다)"
@@ -43,6 +44,7 @@ class Doc:
         self.slides = False
         self.marks = set()
         self.in_grid = False
+        self.last_fig = None
 
     def err(self, msg, line=None):
         self.errors.append((line or self.line, msg))
@@ -202,7 +204,15 @@ def inline(doc, text):
             return (f'<span class="meter-w"><span class="meter{full}" title="{mm.group(1)}/{mm.group(2)}"><i style="width:{min(v / t, 1) * 100:.0f}%"></i></span>'
                     f'<span class="meter-v">{mm.group(1)}/{mm.group(2)}{(" " + mm.group(3)) if mm.group(3) else ""}</span></span>')
         if name == "icon":
-            return doc.icon(label.strip(), 16, "ic inl")
+            icon_name, _, rest = label.partition("|")
+            state, _, tip = rest.partition("|")
+            state, tip = state.strip(), html.escape(tip.strip(), quote=True)
+            if not state:
+                return doc.icon(icon_name.strip(), 16, "ic inl")
+            if state not in STATES:
+                doc.err(f":icon[{icon_name}|{state}] state must be one of {', '.join(STATES)}")
+            aria = f' role="img" aria-label="{tip}" title="{tip}"' if tip else ""
+            return f'<span class="ic-st {state}"{aria}>{doc.icon(icon_name.strip(), 16, "ic inl")}</span>'
         if name == "kbd":
             return f"<kbd>{label}</kbd>"
         if name == "term":
@@ -270,6 +280,7 @@ def dedent(s, n):
 
 
 def blocks(doc, lines, base):
+    doc.last_fig = None
     out = []
     i = 0
     para = []
@@ -411,6 +422,7 @@ def blocks(doc, lines, base):
         para.append(ln)
         i += 1
     flush()
+    doc.last_fig = None
     return "\n".join(out)
 
 
@@ -570,162 +582,69 @@ def legend(doc, used):
 
 
 def diagram(doc, name, label, attrs, lines, base):
+    if name == doc.last_fig:
+        doc.warn(f":::{name} right after another :::{name} in this section; merge them or pick each by the relationship it shows (references/diagrams.md)")
     outer, doc.marks = doc.marks, set()
     try:
-        body = diagram_body(doc, name, label, attrs, lines, base)
+        body = FIGS[name].render(FigAPI(doc, base), label, attrs, lines)
         return body.replace("\x03", legend(doc, doc.marks))
     finally:
         doc.marks = outer | doc.marks
+        doc.last_fig = name
 
 
-def diagram_body(doc, name, label, attrs, lines, base):
-    lab = inline(doc, label) if label else ""
-    cap = f'<figcaption>{lab}</figcaption>' if lab else ""
-    items = lambda ln: re.match(r"^\s*[-*]\s+(.*)$", ln)
-    if name == "grid":
-        doc.in_grid = True
-        try:
-            inner = blocks(doc, lines, base)
-        finally:
-            doc.in_grid = False
-        return f'<figure class="grid-fig">{cap}{inner}\x03</figure>'
-    if name == "flow":
-        rows, cur = [], None
-        for ln in lines:
-            m = items(ln)
-            if m:
-                if cur is None:
-                    cur = ["", []]
-                    rows.append(cur)
-                parts = [p.strip() for p in m.group(1).split("|")]
-                mk = parts[2].strip() if len(parts) > 2 else ""
-                cls = mark_of(doc, mk, "flow") if mk else ""
-                d = parts[1] if len(parts) > 1 else ""
-                pill = f'<em class="pill">{MARKS[mk]}</em>' if cls else ""
-                cur[1].append(f'<li{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}><i class="dot"></i><b>{inline(doc, parts[0])}</b>'
-                              f'{f"<span>{inline(doc, d)}</span>" if d else ""}{pill}</li>')
-            elif ln.strip():
-                cur = [ln.strip(), []]
-                rows.append(cur)
-        for t, ns in rows:
-            if t and not ns:
-                doc.err(f":::flow row '{t}' has no '- 단계' lines")
-        rows = [r for r in rows if r[1]]
-        if not rows:
-            doc.err(":::flow needs '- 단계 | 설명 | mark?' lines")
-            return ""
-        n = max(len(r[1]) for r in rows)
-        labelled = any(t for t, _ in rows)
-        out = "".join(f'<div class="fl-row">{f"<span class=fl-label>{inline(doc, t)}</span>" if labelled else ""}'
-                      f'<ol class="flow" style="--n:{n}">{"".join(ns)}</ol></div>' for t, ns in rows)
-        return f'<figure class="flows{" labelled" if labelled else ""}">{cap}{out}</figure>'
-    if name == "merge":
-        srcs, dsts = [], {}
-        for ln in lines:
-            m = items(ln)
-            d = re.match(r"^\s*=\s+(.*)$", ln)
-            if m:
-                parts = [p.strip() for p in m.group(1).split("|")]
-                if len(parts) < 3 or not parts[2]:
-                    doc.err(":::merge lines are '- 출발 | 설명 | 도착 | mark?'")
-                    continue
-                mk = parts[3] if len(parts) > 3 else ""
-                srcs.append((parts[0], parts[1], parts[2], mk, mark_of(doc, mk, "merge") if mk else ""))
-                dsts.setdefault(parts[2], "")
-            elif d:
-                t, _, sub = d.group(1).partition("|")
-                dsts[t.strip()] = sub.strip()
-            elif ln.strip():
-                doc.err(":::merge lines are '- 출발 | 설명 | 도착 | mark?' or '= 도착 | 설명'")
-        if not srcs:
-            doc.err(":::merge needs '- 출발 | 설명 | 도착 | mark?' lines")
-            return ""
-        order = list(dsts)
-        srcs.sort(key=lambda s: order.index(s[2]))
-        n, pitch, h = len(srcs), 52, 44
-        height = n * pitch - (pitch - h)
-        rows_of = {t: [k for k, s in enumerate(srcs) if s[2] == t] for t in order}
-        mid = lambda k: k * pitch + h / 2
-        left = "".join(f'<li class="{cls}" style="grid-row:{k + 1}"><b>{inline(doc, a)}</b>'
-                       f'{f"<span>{inline(doc, sub)}</span>" if sub else ""}</li>'
-                       for k, (a, sub, _, _, cls) in enumerate(srcs))
-        right, paths = [], []
-        for t in order:
-            ks = rows_of[t]
-            if not ks:
-                doc.err(f":::merge destination '{t}' has no source line")
-                continue
-            y = (mid(ks[0]) + mid(ks[-1])) / 2
-            gone = all(srcs[k][3] in ("del", "ask") for k in ks)
-            clamp, tip = max(1, (len(ks) * pitch - 39) // 16), html.escape(re.sub(r"[`*]", "", dsts[t]))
-            note = f'<span style="--clamp:{clamp}" title="{tip}">{inline(doc, dsts[t])}</span>' if dsts[t] else ""
-            right.append(f'<li class="{"bin" if gone else "home"}" style="grid-row:{ks[0] + 1} / {ks[-1] + 2}">'
-                         f'<b>{inline(doc, t)}</b>{note}</li>')
-            for k in ks:
-                paths.append(f'<path class="{srcs[k][4] or "m-keep"}" d="M0 {mid(k):g} C50 {mid(k):g} 50 {y:g} 100 {y:g}"/>')
-        svg = (f'<svg viewBox="0 0 100 {height}" preserveAspectRatio="none" aria-hidden="true">'
-               f'{"".join(paths)}</svg>')
-        return (f'<figure class="merge" style="--rows:{n}">{cap}<div class="mg"><ol class="mg-src">{left}</ol>{svg}'
-                f'<ol class="mg-dst">{"".join(right)}</ol></div>\x03</figure>')
-    if name == "stack":
-        rows, cur = [], None
-        for ln in lines:
-            m = items(ln)
-            if m:
-                parts = [p.strip() for p in m.group(1).split("|")]
-                try:
-                    v = float(parts[1].replace(",", ""))
-                except (IndexError, ValueError):
-                    doc.err(":::stack lines are '- label | number | mark?'")
-                    continue
-                if cur is None:
-                    cur = ["", []]
-                    rows.append(cur)
-                cur[1].append((parts[0], parts[1], v, mark_of(doc, parts[2], "stack") if len(parts) > 2 else ""))
-            elif ln.strip():
-                cur = [ln.strip(), []]
-                rows.append(cur)
-        top = max((sum(s[2] for s in r[1]) for r in rows), default=1) or 1
-        unit = html.escape(attrs.get("unit", ""))
-        out = []
-        for t, segs in rows:
-            total = sum(s[2] for s in segs)
-            tot = f"{total:g}"
-            bar = "".join(
-                f'<span class="seg {mk}" style="flex:{v:g}" title="{html.escape(l)} {html.escape(raw)}{unit}">'
-                f'{f"{inline(doc, l)} " if v / top >= .14 else ""}{html.escape(raw)}</span>'
-                for l, raw, v, mk in segs)
-            small = [f"{inline(doc, l)} {html.escape(raw)}" for l, raw, v, mk in segs if v / top < .14]
-            key = f'<div class="st-key">{" · ".join(small)}</div>' if small else ""
-            out.append(f'<div class="st-row"><span class="st-label">{inline(doc, t)}<b>{tot}{unit}</b></span>'
-                       f'<div><div class="st-bar" style="width:{total / top * 100:.1f}%">{bar}</div>{key}</div></div>')
-        return f'<figure class="stackbar">{cap}{"".join(out)}\x03</figure>'
-    if name == "lanes":
-        cols, cur = [], None
-        for ln in lines:
-            if ln.strip().startswith("+++"):
-                t, _, d = ln.strip()[3:].partition("|")
-                cur = [t.strip(), d.strip(), []]
-                cols.append(cur)
-                continue
-            m = items(ln)
-            if m and cur is not None:
-                parts = [p.strip() for p in m.group(1).split("|")]
-                mk = mark_of(doc, parts[2], "lanes") if len(parts) > 2 else ""
-                d = parts[1] if len(parts) > 1 else ""
-                cur[2].append(f'<li class="{mk}"><b>{inline(doc, parts[0])}</b>'
-                              f'{f"<span>{inline(doc, d)}</span>" if d else ""}</li>')
-            elif ln.strip():
-                doc.err(":::lanes needs '+++ 제목 | 부제' columns with '- 항목 | 설명 | mark?' lines")
-        out = "".join(f'<div class="lane"><div class="ln-h"><b>{inline(doc, t)}</b>'
-                      f'{f"<span>{inline(doc, d)}</span>" if d else ""}</div><ol>{"".join(its)}</ol></div>'
-                      for t, d, its in cols)
-        return f'<figure class="lanes" style="--n:{len(cols)}">{cap}<div class="ln-cols">{out}</div>\x03</figure>'
-    return ""
+def load_figs():
+    figs = {}
+    for f in sorted(os.listdir(os.path.join(HERE, "figs"))):
+        if f.endswith(".py") and not f.startswith("_"):
+            figs[f[:-3]] = importlib.import_module(f"figs.{f[:-3]}")
+    return figs
+
+
+FIGS = load_figs()
+CONTAINERS |= set(FIGS)
+
+
+class FigAPI:
+    MARKS = MARKS
+    esc = staticmethod(html.escape)
+
+    def __init__(self, doc, base):
+        self.doc, self.base = doc, base
+        self.lang = doc.lang
+
+    def inline(self, text):
+        return inline(self.doc, text)
+
+    def err(self, msg):
+        self.doc.err(msg)
+
+    def warn(self, msg):
+        self.doc.warn(msg)
+
+    def mark(self, s, what):
+        return mark_of(self.doc, s, what)
+
+    def icon(self, name, size=16):
+        return self.doc.icon(name, size)
+
+    def blocks(self, lines):
+        return blocks(self.doc, lines, self.base)
+
+    def caption(self, label):
+        return f"<figcaption>{inline(self.doc, label)}</figcaption>" if label else ""
+
+    @staticmethod
+    def items(line):
+        return re.match(r"^\s*[-*]\s+(.*)$", line)
+
+    @staticmethod
+    def cells(text):
+        return [p.strip() for p in text.split("|")]
 
 
 def container(doc, name, label, attrs, lines, base):
-    if name in ("grid", "flow", "stack", "lanes", "merge"):
+    if name in FIGS:
         return diagram(doc, name, label, attrs, lines, base)
     if name not in CONTAINERS:
         doc.err(f"unknown container ':::{name}' (known: {', '.join(sorted(CONTAINERS))})")
@@ -1102,6 +1021,11 @@ def main():
         icons = json.load(f)
     with open(os.path.join(ASSETS, "style.css"), encoding="utf-8") as f:
         css = f.read()
+    figcss = os.path.join(ASSETS, "figs")
+    for name in sorted(os.listdir(figcss)) if os.path.isdir(figcss) else []:
+        if name.endswith(".css"):
+            with open(os.path.join(figcss, name), encoding="utf-8") as f:
+                css += f.read()
     with open(os.path.join(ASSETS, "doc.js"), encoding="utf-8") as f:
         js = f.read()
     doc, page = build(a.src, icons, css, js)

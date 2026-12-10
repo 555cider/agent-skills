@@ -19,7 +19,8 @@ steps, "and"/"or" for parallel and alternative steps.
 
 1. 전체 흐름 `map`: `:::flow` when there are 3+ stages.
 2. One section per stage, each a `:::steps{check}`; one action per step, what appears
-   after it as `->`, branches as `[조건이면]`. OS or role variants in `:::tabs`.
+   after it as `->`, branches as `[조건이면]`. OS or role variants in `:::tabs`. A
+   screen the reader must find their way around: `:::callout` on its screenshot.
 3. 문제 해결 `wrench`: table `증상 | 원인 | 해결`.
 
 `meta`: audience, what to have ready (accounts, server addresses, input values), time
@@ -37,10 +38,13 @@ Rust RFC separates the user-facing and implementation views.
 
 1. 한눈에 `lightbulb`: the change in numbers (`:::cards`, before → after) and the
    flow before and after (`:::flow` with a 지금 and a 계획 row, change marks).
-2. One section per structure the change touches, each opening with its diagram:
-   where things are kept (`:::grid`), what a whole is made of (`:::stack`); the
-   problem in one verdict sentence above.
-3. 단계 `git-branch`: `:::lanes`, one column per phase; ordering reasons as bullets.
+2. One section per structure the change touches, each opening with the diagram for
+   its relationship ([diagrams.md](diagrams.md)): components and calls (`:::arch`),
+   a life cycle (`:::states`), who calls whom in order (`:::seq`), where things are
+   kept (`:::grid`), what a whole is made of (`:::stack`, `:::tree`); the problem in
+   one verdict sentence above.
+3. 단계 `git-branch`: `:::timeline` when the phases have dates, else `:::lanes`, one
+   column per phase; ordering reasons as bullets.
 4. Evidence (a trial, a measurement) as a table with `:meter[]` cells.
 5. 검토한 대안 `scale` or 설계 검토 `shield`: table, gaps and the chosen fix.
 6. 상세 `layers`: `:::tabs` per area with the full tables, only the rows that change;
@@ -57,7 +61,8 @@ Reader: someone choosing. Lead with the recommendation.
    the reader's answer, not a habit "결론" at the end.)
 2. 비교표 `table`: candidates as rows, criteria as columns; measured values right-aligned
    with units; each claim tagged 측정·가정·미정 where it matters.
-3. One section per deciding criterion with the evidence (charts as `:::bars`).
+3. One section per deciding criterion with the evidence (charts as `:::bars`); the
+   candidates on the two criteria that matter most as a `:::quadrant`.
 4. 조사 방법 `search`: sample, sources, date, baseline.
 
 ## 장애 회고 (postmortem)
@@ -102,8 +107,9 @@ explanation: understanding-oriented, not steps and not a reference table
 
 - `lead:` the answer in one plain sentence. No `ask:` unless a decision follows.
 
-1. 전체 그림 `map`: one diagram of the whole before any part (`:::flow` for an order of
-   events, `:::stack` for what a whole is made of, `:::grid` for where things live).
+1. 전체 그림 `map`: one diagram of the whole before any part, picked by what is being
+   explained ([diagrams.md](diagrams.md)): parts and calls (`:::arch`), messages over
+   time (`:::seq`), states (`:::states`), levels (`:::tree`), a loop (`:::cycle`).
 2. One section per part, in the order the reader meets them; each opens with the one
    sentence it explains, then a small example (a real value, a code line, a screenshot).
 3. 헷갈리기 쉬운 점 `help-circle`: the wrong mental model next to the right one, as a

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="452" viewBox="0 0 640 452" font-family="Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<rect width="640" height="452" fill="#ffffff"/>
+<rect width="640" height="40" fill="#f4f4f4"/>
+<circle cx="20" cy="20" r="5" fill="#d4d4d4"/><circle cx="36" cy="20" r="5" fill="#d4d4d4"/><circle cx="52" cy="20" r="5" fill="#d4d4d4"/>
+<text x="50" y="80" font-size="20" font-weight="800" fill="#0f0f0f">주간 제품 회의 보고서</text>
+<text x="50" y="104" font-size="12.5" fill="#6b6b6b">2026년 12월 8일 (월) 10:00 · 3층 회의실 · 참석 5명</text>
+<line x1="50" y1="120" x2="616" y2="120" stroke="#e5e5e5"/>
+<text x="50" y="144" font-size="14" font-weight="700" fill="#0f0f0f">안건 1. 1월 출시 범위</text>
+<circle cx="56" cy="163" r="6" fill="#2563eb"/><text x="70" y="168" font-size="13" font-weight="700" fill="#0f0f0f">김하늘</text>
+<text x="124" y="168" font-size="12" fill="#6b6b6b">00:03:12</text><text x="188" y="168" font-size="13" fill="#2a2a2a">회의실 마이크에서 화자 분리가 자주 틀림</text>
+<circle cx="56" cy="191" r="6" fill="#c2410c"/><text x="70" y="196" font-size="13" font-weight="700" fill="#0f0f0f">박도윤</text>
+<text x="124" y="196" font-size="12" fill="#6b6b6b">00:03:40</text><text x="188" y="196" font-size="13" fill="#2a2a2a">실시간 자막은 1월 출시 범위에서 제외</text>
+<circle cx="56" cy="219" r="6" fill="#15803d"/><text x="70" y="224" font-size="13" font-weight="700" fill="#0f0f0f">이서연</text>
+<text x="124" y="224" font-size="12" fill="#6b6b6b">00:04:05</text><text x="188" y="224" font-size="13" fill="#2a2a2a">교체 엔진 시험은 다음 주 화요일까지</text>
+<rect x="50" y="236" width="566" height="40" rx="6" fill="#f4f4f4"/>
+<text x="64" y="261" font-size="12" font-weight="700" fill="#15803d">결정</text>
+<text x="102" y="261" font-size="13" fill="#2a2a2a">전사 엔진 교체는 1월 둘째 주, 실시간 자막은 2월로 미룸</text>
+<text x="50" y="306" font-size="13" font-weight="700" fill="#0f0f0f">할 일</text>
+<rect x="50" y="316" width="566" height="28" fill="#f4f4f4"/>
+<text x="62" y="335" font-size="12" font-weight="700" fill="#6b6b6b">담당</text><text x="142" y="335" font-size="12" font-weight="700" fill="#6b6b6b">내용</text><text x="530" y="335" font-size="12" font-weight="700" fill="#6b6b6b">기한</text>
+<text x="62" y="365" font-size="13" fill="#2a2a2a">이서연</text><text x="142" y="365" font-size="13" fill="#2a2a2a">교체 엔진 정확도 시험</text><text x="530" y="365" font-size="13" fill="#2a2a2a">12월 15일</text>
+<line x1="50" y1="376" x2="616" y2="376" stroke="#efefef"/>
+<text x="62" y="397" font-size="13" fill="#2a2a2a">박도윤</text><text x="142" y="397" font-size="13" fill="#2a2a2a">실시간 자막 일정 공유</text><text x="530" y="397" font-size="13" fill="#2a2a2a">12월 12일</text>
+<rect x="486" y="412" width="130" height="30" rx="6" fill="#171717"/><text x="551" y="432" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">PDF 내보내기</text>
+</svg>

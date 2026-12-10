@@ -169,6 +169,9 @@ directories yourself.
   from a mail attachment, offline, and still works as a page, with sortable and
   filterable tables, tabs, step checklists, copy buttons, enlargeable images and, on
   request, per-section reader memos saved into a copy that goes back to the author.
+  Diagrams are generated from short lists and chosen by the relationship they show:
+  sequence, state transitions, hierarchy, dated timeline, 2×2 quadrant, cycle,
+  layered architecture with routed edges, annotated screenshots, flows and merges.
   The build rejects what breaks self-containment (remote images, scripts, dangling
   `#` links) and warns on the habits that make shared documents worse: filler sections
   such as 개요 or 한계, sentence headings, two-digit years, em-dash run-ons, author-local

@@ -108,6 +108,17 @@ try {
   writeFileSync(busy, `${head}<style>body{word-break:keep-all}code{padding:1px 6px;background:#eee;border:1px solid #ccc}kbd{padding:0 6px;border:1px solid #ccc}.tag{display:inline-flex;padding:1px 8px}</style>${paras}${figs}</body></html>`);
   const calm = render([busy]);
   check('inline code, keys, tags and leading images are not early breaks', calm.report?.lineBreaks?.length === 0, JSON.stringify(calm.report?.lineBreaks?.slice(0, 3)));
+  const figDir = join(dirname(RENDER), '..', 'tests', 'figs');
+  for (const f of existsSync(figDir) ? readdirSync(figDir).filter(n => n.endsWith('.md')).sort() : []) {
+    const stem = f.slice(0, -3);
+    const out = join(work, `fig-${stem}.html`);
+    const built = spawnSync(py, [join(dirname(RENDER), 'build.py'), join(figDir, f), '-o', out, '--strict'], { encoding: 'utf8' });
+    check(`fig ${stem} builds with --strict`, built.status === 0, (built.stderr || '').slice(0, 400));
+    if (built.status !== 0) continue;
+    const shots = process.env.FIG_SHOTS ? join(process.env.FIG_SHOTS, stem) : join(work, `fig-${stem}-shots`);
+    const run = render([out, '--shots', shots, '--pdf', join(work, `fig-${stem}.pdf`), '--max-tiles', '2']);
+    check(`fig ${stem} renders clean (desktop, phone, dark, print)`, run.status === 0, run.output.slice(0, 600));
+  }
   check('no pdf without --pdf', report.pdf === null && !existsSync(join(work, `${badStem}.pdf`)), JSON.stringify(report.pdf));
 } finally {
   rmSync(work, { recursive: true, force: true });

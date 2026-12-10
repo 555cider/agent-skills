@@ -123,7 +123,7 @@ function measurePage(deviceWidth) {
     }
     return null;
   };
-  const skip = 'pre,nav,.toolbar,.mg,.deck-ui,.seg,.pill,.chip,.kicker,dialog,[hidden],.print-label,script,style';
+  const skip = 'pre,nav,.toolbar,.mg,figure.fig .fig-art,.deck-ui,.seg,.pill,.chip,.kicker,dialog,[hidden],.print-label,script,style';
   const atom = 'svg,button,.tag,.meter-w,kbd,code';
   const groups = new Map();
   const groupOf = node => {
