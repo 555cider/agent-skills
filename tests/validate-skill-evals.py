@@ -109,6 +109,23 @@ def validate_line_endings(skill: str, skill_dir: Path, expected: list[str]) -> N
             f"{rules} != {expected}")
 
 
+# Claude Code re-attaches each invoked skill after compaction cut to 20,000 characters, so a longer
+# SKILL.md silently loses its tail for the rest of the session. Counted in characters (what is cut),
+# not bytes: a Korean line is three bytes a character and would fail far below the real limit.
+SKILL_MAX_CHARS = 20_000
+SKILL_WARN_CHARS = 16_000
+
+
+def validate_size(skill: str, skill_md: Path) -> None:
+    size = len(skill_md.read_text(encoding="utf-8"))
+    require(size < SKILL_MAX_CHARS,
+            f"{skill}/SKILL.md is {size} characters (limit {SKILL_MAX_CHARS}); "
+            "move sections to references/")
+    if size > SKILL_WARN_CHARS:
+        print(f"WARN={skill}/SKILL.md is {size} characters (limit {SKILL_MAX_CHARS})",
+              file=sys.stderr)
+
+
 def main() -> int:
     # A skill is a directory that declares one in SKILL.md, the same rule install.sh, uninstall.sh
     # and the CI loops apply. A directory left behind by a rename or an aborted checkout (often
@@ -130,6 +147,7 @@ def main() -> int:
         # Every skill must ship an executable regression suite.
         require((skill_dir / "tests" / "run.sh").is_file(), f"{skill}/tests/run.sh is missing")
         validate_line_endings(skill, skill_dir, expected_rules)
+        validate_size(skill, skill_dir / "SKILL.md")
 
     print(f"OK skill evals ({len(skill_dirs)} skills)")
     return 0

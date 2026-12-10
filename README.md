@@ -27,6 +27,10 @@ skills/
 
 The directory name MUST match the `name:` field in `SKILL.md` frontmatter.
 
+`SKILL.md` must stay under 20,000 characters: Claude Code re-attaches a skill
+cut to that length after compaction, so the tail would silently disappear. CI
+fails at the limit and warns above 16,000; move long sections to `references/`.
+
 A directory without `SKILL.md` is not a skill. `install.sh`, `uninstall.sh`,
 and CI all enumerate `skills/*/SKILL.md`, so a leftover from a rename or an
 interrupted checkout is reported and ignored instead of being installed as a
