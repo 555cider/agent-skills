@@ -81,7 +81,7 @@ def parse(api, lines):
             states[name] = {"desc": "", "cls": "", "declared": False}
         return states[name]
 
-    for ln in lines:
+    for ln in api.lines(lines):
         if not ln.strip():
             continue
         d = re.match(r"^\s*=\s+(.*)$", ln)
@@ -632,7 +632,8 @@ def render(api, label, attrs, lines):
         api.err(f":::states has {len(names)} states; at most {MAX_STATES} fit one diagram")
         return ""
     if len(set(start)) > 1:
-        api.err(f":::states has {len(set(start))} starts ('[*] -> {start[0]}', '[*] -> {start[1]}'); keep one")
+        two = sorted(set(start), key=start.index)[:2]
+        api.err(f":::states has {len(set(start))} starts ('[*] -> {two[0]}', '[*] -> {two[1]}'); keep one")
         return ""
     lonely = [s for s in names if not any(s in (e["a"], e["b"]) for e in edges)]
     if lonely:
@@ -738,7 +739,8 @@ def view(api, lay, states, ends, cls):
         width = f";--w:{l['w']:.0f}" if l["wrap"] else ""
         art.append(f'<span class="{" ".join(c for c in ("st-ev", e["cls"]) if c)}" '
                    f'style="--x:{cx - x0:.1f};--y:{cy - y0:.1f}{width}">{api.inline(e["text"])}</span>')
-    key = ('<p class="st-key"><span><i></i>시작</span><span><i class="k-end"></i>끝 상태</span></p>' if ends else "")
+    w_start, w_end = ("시작", "끝 상태") if api.lang == "ko" else ("Start", "End state")
+    key = (f'<p class="st-key"><span><i></i>{w_start}</span><span><i class="k-end"></i>{w_end}</span></p>' if ends else "")
     return (f'<div class="st-view {cls}"><div class="st-stage{" tb" if lay.tb else ""}" '
             f'style="--u:min(1px,100cqw/{W});--sw:{W};--sh:{H}">{"".join(art)}</div>{key}</div>')
 
@@ -757,7 +759,8 @@ def listing(api, lay, states, edges, ends, first):
     arrow, loop = api.icon("arrow-right", 14), api.icon("refresh", 14)
     out = []
     for s in order:
-        tags = "".join(t for t, on in (("<em>시작</em>", s == first), ("<em>끝 상태</em>", s in ends)) if on)
+        w_start, w_end = ("시작", "끝 상태") if api.lang == "ko" else ("Start", "End state")
+        tags = "".join(t for t, on in ((f"<em>{w_start}</em>", s == first), (f"<em>{w_end}</em>", s in ends)) if on)
         desc = f'<span class="sl-d">{api.inline(states[s]["desc"])}</span>' if states[s]["desc"] else ""
         moves = ""
         for e in edges:

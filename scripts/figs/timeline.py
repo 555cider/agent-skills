@@ -32,7 +32,7 @@ def render(api, label, attrs, lines):
     if "today" in attrs:
         today = parse_day(api, attrs["today"])
     rows, group = [], None
-    for ln in lines:
+    for ln in api.lines(lines):
         s = ln.strip()
         if not s:
             continue

@@ -7,7 +7,7 @@ ARROW = re.compile(r"^(.+?)\s*(-->|->)\s*(.+)$")
 def render(api, label, attrs, lines):
     cap = api.caption(label)
     declared, msgs, frames, frame = None, [], [], None
-    for ln in lines:
+    for ln in api.lines(lines):
         s = ln.strip()
         if not s:
             continue

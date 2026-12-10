@@ -344,6 +344,20 @@ printf ':::cycle\n- Plan | weekly\n- Do | daily\n- Check | Friday\n:::\n\n:::qua
 build fig-en --strict
 markup fig-en
 check "figure fallback words follow an English document" "$([ "$EC" = 0 ] && [ "$(count fig-en 'back to 1 Plan')" -ge 1 ] && [ "$(count fig-en '>High<')" -ge 1 ] && [ "$(count fig-en '>None<')" -ge 1 ] && [ "$(count fig-en '돌아감')$(count fig-en '>높음<')$(count fig-en '<p>없음<')" = 000 ]; echo $?)" "exit $EC: $(errors fig-en)"
+printf ':::flow\n- Draft | weekly | new\n- Review | Friday | del\n:::\n' | doc fig-en-marks 'lang: en\n'
+build fig-en-marks --strict
+markup fig-en-marks
+check "mark names follow an English document" "$([ "$EC" = 0 ] && [ "$(count fig-en-marks 'class="pill">New<')" = 1 ] && [ "$(count fig-en-marks '신규')" = 0 ]; echo $?)" "exit $EC: $(errors fig-en-marks)"
+printf ':::seq[x]\n= A | B\n- A -> B | first\n- A -> B\n:::\n' | doc fig-line
+build fig-line
+check "a figure error points at its own line" "$(grep -q 'fig-line.md:10: error' "$WORK/fig-line.err"; echo $?)" "$(errors fig-line)"
+printf ':::quadrant[x]{x="a" y="b"}\n- **fast** :kbd[F2] | 0.2 0.8\n:::\n' | doc fig-tip
+build fig-tip --strict
+markup fig-tip
+check "a quadrant tooltip is the plain name" "$([ "$EC" = 0 ] && [ "$(count fig-tip 'title="fast F2"')" = 1 ]; echo $?)" "exit $EC: $(errors fig-tip)"
+printf ':::states\n- [*] -> A\n- [*] -> A\n- [*] -> B\n- A -> B | go\n:::\n' | doc states-starts
+build states-starts
+check "two starts are named once each" "$(grep -q "'\[\*\] -> A', '\[\*\] -> B'" "$WORK/states-starts.err"; echo $?)" "$(errors states-starts)"
 printf '| 기능 | 상태 |\n|---|---|\n| 녹음 | :icon[plus|ok|등록] |\n' | doc icon-state
 build icon-state --strict
 markup icon-state

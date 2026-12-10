@@ -20,7 +20,7 @@ one figure shows the system before and after a change.
 
 - `+++ 층 이름 | 상자, 상자:mark` is one layer, top to bottom in the order written. Boxes are
   comma-separated; `:mark` after a name is its change mark. Box names are unique across the
-  figure; a name cannot hold a comma or `|`.
+  figure; a name cannot hold a comma or `|`, and cannot end in `:` plus lowercase letters (`DB:main` reads as a mark).
 - `- 출발 -> 도착 | 설명 | mark` is one arrow. Several targets (`-> 가, 나`) make one arrow
   each with the same label and mark. `<->` draws heads at both ends. Both fields are optional;
   a lone field that is a mark name (`| new`) is the mark, anything else is the label. Write
