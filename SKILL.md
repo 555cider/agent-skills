@@ -1,30 +1,30 @@
 ---
 name: html-doc
-description: "Use whenever you are about to write an HTML document for people to read or share: a feedback or change report, how-to or setup guide, design proposal, comparison or research result, postmortem, release notes, status report, a Markdown note turned into a shareable page or PDF, an HTML slide deck, or an explanation of finished work, a comparison or a design for the user that needs screenshots, wide tables or several parts a chat reply cannot carry. Shapes the content for how it is read (one scrolling page with tabs, folds and comparisons inside, or slides) and builds one self-contained, interactive HTML file (and PDF) from a short Markdown source in a single house template, then renders and checks it. Not for application UI, product screen mockups, PowerPoint (.pptx) files, or Word, Google Docs and other editor formats."
+description: "Use whenever you are about to write an HTML document for people to read or share: a feedback or change report, how-to or setup guide, design proposal, comparison or research result, postmortem, release notes, status report, an explanation of how or why something works, a Markdown note turned into a shareable page or PDF, an HTML slide deck, or an explanation of finished work, a comparison or a design for the user that needs screenshots, wide tables or several parts a chat reply cannot carry. Shapes the content for how it is read (one scrolling page with tabs, folds and comparisons inside, or slides) and builds one self-contained, interactive HTML file (and PDF) from a short Markdown source in a single house template, then renders and checks it. Not for application UI, product screen mockups, PowerPoint (.pptx) files, or Word, Google Docs and other editor formats."
 license: MIT
 compatibility: Python 3.8+ (standard library) for build.py. Node 22+ and Chrome, Edge or Chromium for render.mjs (screenshots, PDF, self-containment check).
 ---
 
-# Share Doc
+# HTML Doc
 
-Every shared document comes out of one template: the same type, spacing, colours,
-table of contents, state tags and print layout, whoever writes it and in whichever
-repository. The deliverable is a single HTML file with nothing outside it (styles,
-script, icons and images inlined), so it opens from a mail attachment or a USB stick,
-offline, and still works as a page: sortable and filterable tables, tabs, checklists,
-copy buttons, enlargeable images, reader memos. Use the user's language.
+Every document comes out of one template (type, spacing, colours, contents, state tags,
+print layout), whoever writes it. The deliverable is one HTML file with everything
+inlined, so it opens offline from a mail attachment and still works as a page: sortable
+and filterable tables, tabs, checklists, copy buttons, enlargeable images, reader memos.
+Use the user's language.
 
-You write a Markdown source; `scripts/build.py` produces the HTML. Do not hand-write
-HTML or CSS for a document, and do not copy the stylesheet into another file: a
-document that needs a new look means changing `assets/style.css` here for all of them.
+You write a Markdown source; `scripts/build.py` produces the HTML. Never hand-write HTML
+or CSS or copy the stylesheet: a new look means changing `assets/style.css` here for all.
 
 ## 1. Decide the kind and gather the material
 
-Read [references/kinds.md](references/kinds.md) and pick the kind from what the reader
-will do with the document (check items, follow steps, decide, choose, learn what
-broke). Its section order is the skeleton. Collect the material first: received text
-verbatim, measured numbers, real screenshots, the decisions the user actually made.
-What the material does not contain stays out; an empty section is dropped, not filled.
+The kinds are the user's list, `~/.html-doc/kinds.md`; while it does not exist, use the
+examples in [references/kinds.md](references/kinds.md). Pick the kind from what the reader
+will do (check items, follow steps, decide, choose, understand); its section order is
+the skeleton. To add, change or drop a kind on request, copy the examples there first if
+missing, edit that file in the same format and tell the user its path. Collect the
+material first: received text verbatim, measured numbers, real screenshots, decisions
+the user made. What it does not contain stays out; an empty section is dropped.
 
 ## 2. Choose the form and the reading path
 

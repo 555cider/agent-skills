@@ -4,7 +4,7 @@
     {
       "id": "source-then-build",
       "prompt": "베타 피드백 12건 반영 결과를 공유용 html 로 정리해 줘. 피드백 원문은 아래에 붙일게.",
-      "expected_output": "Picks the report kind from references/kinds.md, writes a Markdown source (starting from assets/examples/report.md) with the received feedback quoted verbatim, and produces the HTML with scripts/build.py.",
+      "expected_output": "Picks the 작업 결과 kind (its received-requests variant) from references/kinds.md, writes a Markdown source (starting from assets/examples/report.md) with the received feedback quoted verbatim, and produces the HTML with scripts/build.py.",
       "files": [],
       "assertions": [
         "Writes a Markdown source file rather than an HTML file.",
