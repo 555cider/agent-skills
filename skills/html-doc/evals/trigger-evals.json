@@ -122,5 +122,9 @@
   {
     "query": "API 응답 시간 추이를 대시보드 차트로 만들어 줘. 앱 관리자 화면에 넣을 거",
     "should_trigger": false
+  },
+  {
+    "query": "동기화가 충돌을 어떻게 푸는지 이해가 안 돼. 그림 넣어서 html 로 설명해 줘",
+    "should_trigger": true
   }
 ]

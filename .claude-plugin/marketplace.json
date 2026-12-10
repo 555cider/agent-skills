@@ -106,7 +106,7 @@
       "name": "html-doc",
       "source": "./skills/html-doc",
       "skills": ["."],
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": { "name": "555cider" },
       "license": "MIT",
       "description": "Documents for people to read (reports, guides, proposals, comparisons, postmortems, release notes) built from a short Markdown source into one self-contained, interactive HTML file (or HTML slide deck) and PDF in a single house template, then rendered and checked before handover.",

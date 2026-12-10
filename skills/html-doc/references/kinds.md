@@ -1,24 +1,15 @@
 # Document kinds
 
+These are examples. The user's own list lives in `~/.html-doc/kinds.md` in this same
+format (one `##` heading per kind, then reader, section order and front matter); once
+that file exists it replaces this one, so a kind can be added, rewritten or dropped
+there without touching the skill.
+
 Pick the kind from what the reader will do with the document, then use its section
 order: the first section answers the question the reader opened the file with. Omit a
 section that would be empty or invented; never add one the material does not support.
 Section titles below are the default wording; rename them to the material's own
 topics when that reads better.
-
-## 반영 보고 (feedback or change response)
-
-Reader: the person who asked, checking what happened to each request.
-
-1. 처리 요약 `pie-chart`: `:::cards` by outcome, optional `:::bars` by area.
-2. 항목별 반영 내용 `list`: one table, columns `번호 | 받은 원문 | 처리 | 반영 내용`; the
-   original text verbatim; state tags in 처리. The widest column is the one with the
-   most text.
-3. 화면 변경 `image`: `:::compare` or captioned shots of what changed.
-4. 미반영·일부 반영 사유 `message-square`: one `:::details` per item.
-
-Front matter `meta`: source of the requests (date, count), legend for the states,
-when it takes effect. Use `review: on` when the reader should answer item by item.
 
 ## 사용 가이드 (how-to)
 
@@ -102,6 +93,23 @@ Reader: a manager reading for 30 seconds. Progress, plans, problems.
 3. 다음 할 일 `calendar`: table `할 일 | 담당 | 기한`.
 4. 막힌 곳·요청 `alert-triangle`: what is needed from whom.
 
+## 설명 (explanation)
+
+Reader: someone who asked to understand something (how a system works, why it behaves
+a certain way, what a concept means) and will read once, start to finish. Diátaxis
+explanation: understanding-oriented, not steps and not a reference table
+([diataxis.fr](https://diataxis.fr/explanation/)).
+
+- `lead:` the answer in one plain sentence. No `ask:` unless a decision follows.
+
+1. 전체 그림 `map`: one diagram of the whole before any part (`:::flow` for an order of
+   events, `:::stack` for what a whole is made of, `:::grid` for where things live).
+2. One section per part, in the order the reader meets them; each opens with the one
+   sentence it explains, then a small example (a real value, a code line, a screenshot).
+3. 헷갈리기 쉬운 점 `help-circle`: the wrong mental model next to the right one, as a
+   table or `:::compare`.
+4. 더 볼 곳 `book-open`: source files, docs or measurements, linked.
+
 ## 작업 결과 (finished work for the requester)
 
 Reader: the person who asked for the work, deciding whether to accept it. Use it
@@ -126,6 +134,11 @@ one another.
    linked source.
 4. 검증 `search`: one line of numbers (tests, files, devices); the list of problems
    found and fixed goes in `:::details`.
+
+A list of received requests or feedback (several items to answer one by one): in 요청별
+확인 quote each item verbatim (`번호 | 받은 원문 | 처리 | 반영 내용`, state tags in 처리),
+put `:::cards` by outcome above it, one `:::details` per item not done or done in part
+with the reason, and use `review: on` so the reader can answer item by item.
 
 ## 발표 (slides)
 
