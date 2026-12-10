@@ -742,7 +742,10 @@ def container(doc, name, label, attrs, lines, base):
                          f'<div class="print-label">{inline(doc, lb)}</div>{blocks(doc, body, base)}</div>'
                          for k, (lb, body) in enumerate(parts))
         group = f' data-group="{html.escape(attrs["group"])}"' if attrs.get("group") else ""
-        return f'<div class="tabs"{group}><div role="tablist">{tabs}</div>{panels}</div>'
+        cls = "tabs toggle" if "toggle" in attrs.get("class", []) else "tabs"
+        if cls == "tabs toggle" and not 2 <= len(parts) <= 3:
+            doc.err(":::tabs{.toggle} is for two or three mutually exclusive views; use plain tabs")
+        return f'<div class="{cls}"{group}><div role="tablist">{tabs}</div>{panels}</div>'
     if name == "compare":
         imgs = [RE_IMG_ONLY.match(ln.strip()) for ln in lines if ln.strip()]
         if len(imgs) != 2 or not all(imgs):

@@ -161,6 +161,9 @@ details>summary:hover{background:var(--soft);border-radius:10px}
 [role=tab]:hover{color:var(--ink)}
 [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
 [role=tabpanel]{padding:14px 0 0}
+.tabs.toggle>[role=tablist]{display:inline-flex;gap:2px;box-shadow:none;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--soft);overflow:visible;max-width:100%}
+.tabs.toggle [role=tab]{border:0;border-radius:6px;padding:5px 16px;color:var(--sub);font-weight:600}
+.tabs.toggle [role=tab][aria-selected=true]{background:var(--seg,var(--card));color:var(--ink);box-shadow:0 0 0 1px var(--line),0 1px 2px rgb(0 0 0/.06)}
 [role=tabpanel]>:last-child{margin-bottom:0}
 .print-label{display:none}
 figure{margin:0 0 16px}
@@ -332,7 +335,7 @@ dialog.lightbox .close{position:fixed;top:14px;right:14px;width:40px;height:40px
  body.theme-soft{--ink:#191f28;--body:#333d4b;--sub:#4e5968;--mute:#8b95a1;--line:#e5e8eb;--row:#f2f4f6;--bg:#fff;--card:#fff;--soft:#f2f4f6;--info:#3182f6;--info-soft:#e8f3ff;--link:#3182f6;--focus:#3182f6}
 }
 @media screen{
- body.theme-dark{color-scheme:dark;--ink:#f5f5f5;--body:#d6d6d6;--sub:#c4c4c4;--mute:#8f8f98;--line:#26262b;--row:#1d1d22;--bg:#08080a;--card:#0f0f13;--soft:#17171b;--acc:#ececec;--acc-soft:#232329;--link:#8ab4ff;--focus:#8ab4ff;
+ body.theme-dark{color-scheme:dark;--seg:#2a2a31;--ink:#f5f5f5;--body:#d6d6d6;--sub:#c4c4c4;--mute:#8f8f98;--line:#26262b;--row:#1d1d22;--bg:#08080a;--card:#0f0f13;--soft:#17171b;--acc:#ececec;--acc-soft:#232329;--link:#8ab4ff;--focus:#8ab4ff;
   --ok:#4ade80;--ok-soft:#123222;--info:#6aa0ff;--info-soft:#16233d;--warn:#f5b14c;--warn-soft:#3a2a10;--bad:#fca5a5;--bad-soft:#2e1414;--off:#8f8f98;--off-soft:#1c1c21;
   background:radial-gradient(1000px 520px at 78% -160px,#1b2747 0%,transparent 72%) no-repeat,var(--bg)}
  body.theme-dark header.top h1{color:#fff;margin-bottom:10px}
@@ -353,7 +356,7 @@ body.theme-soft .mg-dst li.home{border:0;border-radius:16px;background:var(--inf
 body.theme-soft .mg-dst li.home b{color:var(--info)}
 body.theme-soft .mg-dst li.bin{border-radius:16px}
 @media screen and (prefers-color-scheme:dark){
- :root{--ink:#f5f5f5;--body:#d6d6d6;--sub:#c4c4c4;--mute:#9a9a9a;--line:#2f2f2f;--row:#262626;--bg:#0e0e0e;--card:#171717;--soft:#1f1f1f;--acc:#ececec;--acc-soft:#262626;--link:#8ab4ff;--focus:#8ab4ff;
+ :root{--seg:#2e2e2e;--ink:#f5f5f5;--body:#d6d6d6;--sub:#c4c4c4;--mute:#9a9a9a;--line:#2f2f2f;--row:#262626;--bg:#0e0e0e;--card:#171717;--soft:#1f1f1f;--acc:#ececec;--acc-soft:#262626;--link:#8ab4ff;--focus:#8ab4ff;
   --ok:#6ee7a8;--ok-soft:#12291c;--info:#9db8ff;--info-soft:#1a2540;--warn:#f2c35c;--warn-soft:#2a2210;--bad:#fca5a5;--bad-soft:#2e1414;--off:#9a9a9a;--off-soft:#232323}
  .steps>ol>li::before{color:#111}
 }
