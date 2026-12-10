@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "555cider-agent-skills",
-  "description": "Agent skills shared across coding-agent harnesses: durable memory, plan graph, peer review, UI audit, DOM picker, screen map, worktree lifecycle, step-back, shrink-test-input, share-doc.",
+  "description": "Agent skills shared across coding-agent harnesses: durable memory, plan graph, peer review, UI audit, DOM picker, screen map, worktree lifecycle, step-back, shrink-test-input, html-doc.",
   "owner": {
     "name": "555cider"
   },
@@ -103,8 +103,8 @@
       "category": "development"
     },
     {
-      "name": "share-doc",
-      "source": "./skills/share-doc",
+      "name": "html-doc",
+      "source": "./skills/html-doc",
       "skills": ["."],
       "version": "1.0.0",
       "author": { "name": "555cider" },

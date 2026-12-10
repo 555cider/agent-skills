@@ -9,7 +9,7 @@ const USAGE = `usage: node render.mjs <doc.html> [--pdf [<out.pdf>]] [--shots <d
   --pdf [out.pdf]  A4 PDF with every <details> open (default: <stem>.pdf beside the html)
   --shots <dir>    tiles <stem>-{desktop,phone,dark}-<n>.png (1280x1600, 390x844 @2x, 1280x1600 dark)
   --max-tiles N    tiles per state, default 4 (slides: every slide light, N dark)
-  no --pdf/--shots --shots ${join(tmpdir(), 'share-doc-render', '<stem>')}
+  no --pdf/--shots --shots ${join(tmpdir(), 'html-doc-render', '<stem>')}
 stdout: JSON report. exit 0 clean, 1 overflow (page or slide)/line break (early, punctuation first, split word)/broken image/external request/console error, 2 usage or browser failure`;
 
 const STATES = [
@@ -56,14 +56,14 @@ function parseArgs(argv) {
 }
 
 const options = parseArgs(process.argv.slice(2));
-requireWebSocket('share-doc render.mjs');
+requireWebSocket('html-doc render.mjs');
 const docPath = resolve(options.doc);
 if (!existsSync(docPath) || !statSync(docPath).isFile()) usageError(`not a file: ${options.doc}`);
 const stem = basename(docPath, extname(docPath));
 const docUrl = pathToFileURL(docPath).href;
 const pdfPath = options.pdf ? resolve(options.pdfPath || join(dirname(docPath), `${stem}.pdf`)) : null;
 const shotsDir = options.shots ? resolve(options.shots)
-  : (options.pdf ? null : join(tmpdir(), 'share-doc-render', stem));
+  : (options.pdf ? null : join(tmpdir(), 'html-doc-render', stem));
 
 if (!findChrome()) {
   process.stderr.write('Chrome/Edge not found; set CHROME=/path/to/chrome\n');
@@ -223,7 +223,7 @@ function measurePage(deviceWidth) {
 const chromeArgs = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-extensions'];
 let chrome;
 try {
-  chrome = await launchChrome({ args: chromeArgs, profilePrefix: 'share-doc-render-' });
+  chrome = await launchChrome({ args: chromeArgs, profilePrefix: 'html-doc-render-' });
 } catch (error) {
   process.stderr.write(`browser launch failed: ${error.message}\n`);
   process.exit(2);

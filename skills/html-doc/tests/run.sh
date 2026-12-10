@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic checks for share-doc: prompt contract, build.py errors, warnings and
+# Deterministic checks for html-doc: prompt contract, build.py errors, warnings and
 # components, then the browser suites when Node 22+ is present.
 # Runs on macOS /bin/bash 3.2 and Git Bash.
 set -u
@@ -8,7 +8,7 @@ ROOT="$HERE/.."
 SKILL="$ROOT/SKILL.md"
 YAML="$ROOT/agents/openai.yaml"
 BUILD="$ROOT/scripts/build.py"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/share-doc-tests.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/html-doc-tests.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -34,8 +34,8 @@ for ref in $(printf '%s\n' "$b" | grep -oE '`[a-z0-9-]+:[a-z0-9-]+`' | tr -d '`'
 done
 [ -z "$missing" ]; check "no references to skills this repo does not ship" $? "unresolved:$missing"
 
-grep 'default_prompt:' "$YAML" 2>/dev/null | grep -qF '$share-doc'
-check "openai.yaml default_prompt invokes \$share-doc" $? "missing in $YAML"
+grep 'default_prompt:' "$YAML" 2>/dev/null | grep -qF '$html-doc'
+check "openai.yaml default_prompt invokes \$html-doc" $? "missing in $YAML"
 
 build() { # name, extra args; source $WORK/<name>.md, exit code in EC
   local name="$1"

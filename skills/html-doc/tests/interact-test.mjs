@@ -79,7 +79,7 @@ const check = (name, ok, detail = '') => {
   if (ok) { pass++; console.log(`PASS  ${name}`); } else { fail++; console.log(`FAIL  ${name}\n        ${detail}`); }
 };
 
-const work = mkdtempSync(join(tmpdir(), 'share-doc-interact-'));
+const work = mkdtempSync(join(tmpdir(), 'html-doc-interact-'));
 let chrome, cdp;
 try {
   const py = process.platform === 'win32' ? 'python' : 'python3';
@@ -124,7 +124,7 @@ layout: slides
 `);
   execFileSync(py, [join(ROOT, 'scripts/build.py'), join(work, 'deck.md'), '-o', join(work, 'deck.html'), '--strict'], { stdio: 'inherit' });
 
-  chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions'], profilePrefix: 'share-doc-interact-' });
+  chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions'], profilePrefix: 'html-doc-interact-' });
   cdp = await CDP.connect(chrome.wsUrl);
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });

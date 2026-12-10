@@ -1,5 +1,5 @@
 ---
-name: share-doc
+name: html-doc
 description: "Use whenever you are about to write an HTML document for people to read or share: a feedback or change report, how-to or setup guide, design proposal, comparison or research result, postmortem, release notes, status report, a Markdown note turned into a shareable page or PDF, an HTML slide deck, or an explanation of finished work, a comparison or a design for the user that needs screenshots, wide tables or several parts a chat reply cannot carry. Shapes the content for how it is read (one scrolling page with tabs, folds and comparisons inside, or slides) and builds one self-contained, interactive HTML file (and PDF) from a short Markdown source in a single house template, then renders and checks it. Not for application UI, product screen mockups, PowerPoint (.pptx) files, or Word, Google Docs and other editor formats."
 license: MIT
 compatibility: Python 3.8+ (standard library) for build.py. Node 22+ and Chrome, Edge or Chromium for render.mjs (screenshots, PDF, self-containment check).

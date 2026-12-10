@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build one self-contained HTML document from a share-doc Markdown source.
+"""Build one self-contained HTML document from a html-doc Markdown source.
 
 usage: build.py SRC.md [-o OUT.html] [--strict]
 """
@@ -1090,7 +1090,7 @@ def build(src_path, icons, css, js):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Build a self-contained HTML document from share-doc Markdown.")
+    ap = argparse.ArgumentParser(description="Build a self-contained HTML document from html-doc Markdown.")
     ap.add_argument("src")
     ap.add_argument("-o", "--out")
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors")

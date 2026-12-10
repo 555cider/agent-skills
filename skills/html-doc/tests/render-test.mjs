@@ -26,9 +26,9 @@ function render(args) {
   return { status: result.status, report, output: `${result.stdout}\n${result.stderr}`.slice(0, 1500) };
 }
 
-const work = mkdtempSync(join(tmpdir(), 'share-doc-render-test-'));
+const work = mkdtempSync(join(tmpdir(), 'html-doc-render-test-'));
 const badStem = `bad-${process.pid}-${Date.now()}`;
-const defaultShots = join(tmpdir(), 'share-doc-render', badStem);
+const defaultShots = join(tmpdir(), 'html-doc-render', badStem);
 try {
   const head = '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:light dark}'

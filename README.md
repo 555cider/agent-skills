@@ -160,7 +160,7 @@ directories yourself.
   skill's: it looks for that recipe first and, when there is none, leaves one behind
   so the second sample is cheap. Regression corpora, performance inputs and golden
   snapshots stay out of scope. Prompt only.
-- [`skills/share-doc/`](skills/share-doc/) — every document written for people to
+- [`skills/html-doc/`](skills/html-doc/) — every document written for people to
   read or pass on (a feedback report, a setup guide, a design proposal, a comparison,
   a postmortem, release notes) comes out of one template instead of whatever HTML the
   agent improvises that day. The agent writes a short Markdown source and
@@ -302,7 +302,7 @@ Maintainers edit only `main` in this monorepo — the split branches are derived
 artifacts and must never be committed to directly. The same workflow runs on
 pull requests too: the validators (skill packages, evals, plugin manifests and
 plugin hooks files) and the remaining skills' `tests/run.sh` on Ubuntu, plus
-`tests/install.sh` and the worktree-cycle, step-back, shrink-test-input, share-doc,
+`tests/install.sh` and the worktree-cycle, step-back, shrink-test-input, html-doc,
 peer-review and agent-memory suites on Ubuntu, macOS (`/bin/bash` 3.2) and
 Windows (Git Bash).
 Only the split job has write access, and a pull request run can never cancel a

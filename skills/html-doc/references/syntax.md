@@ -1,4 +1,4 @@
-# share-doc source syntax
+# html-doc source syntax
 
 Markdown subset plus directives. `scripts/build.py` turns it into one HTML file with
 the stylesheet, script, icons and images inlined. Anything not listed here is either
