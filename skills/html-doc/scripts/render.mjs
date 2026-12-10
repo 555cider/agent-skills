@@ -6,11 +6,13 @@ import { pathToFileURL } from 'node:url';
 import { CDP, closeChrome, findChrome, launchChrome, requireWebSocket } from './chrome-cdp.mjs';
 
 const USAGE = `usage: node render.mjs <doc.html> [--pdf [<out.pdf>]] [--shots <dir>] [--max-tiles N]
-  --pdf [out.pdf]  A4 PDF with every <details> open (default: <stem>.pdf beside the html)
+  --pdf [out.pdf]  A4 PDF with every <details> open (default: <stem>.pdf beside the html); also measures
+                   line breaks and page breaks in the print layout (state print); pageGaps
+                   lists pages over a third empty, a warning that does not fail the run
   --shots <dir>    tiles <stem>-{desktop,phone,dark}-<n>.png (1280x1600, 390x844 @2x, 1280x1600 dark)
   --max-tiles N    tiles per state, default 4 (slides: every slide light, N dark)
   no --pdf/--shots --shots ${join(tmpdir(), 'html-doc-render', '<stem>')}
-stdout: JSON report. exit 0 clean, 1 overflow (page or slide)/line break (early, punctuation first, split word)/broken image/external request/console error, 2 usage or browser failure`;
+stdout: JSON report. exit 0 clean, 1 overflow (page or slide)/line break (early, punctuation first, split word, unit first)/page break (rule at a page top, heading at a page end, short block split)/broken image/external request/console error, 2 usage or browser failure`;
 
 const STATES = [
   { name: 'desktop', width: 1280, height: 1600, scale: 1, mobile: false, scheme: 'light' },
@@ -70,6 +72,25 @@ if (!findChrome()) {
   process.exit(2);
 }
 
+function selectorOf(element) {
+  const body = document.body;
+  const root = document.documentElement;
+  const parts = [];
+  for (let node = element; node && node !== body && node !== root && parts.length < 4; node = node.parentElement) {
+    if (node.id) { parts.unshift(`#${CSS.escape(node.id)}`); break; }
+    let part = node.localName;
+    const classes = [...node.classList].slice(0, 2);
+    if (classes.length) part += classes.map(name => `.${CSS.escape(name)}`).join('');
+    const parent = node.parentElement;
+    if (parent) {
+      const same = [...parent.children].filter(child => child.localName === node.localName);
+      if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
+    }
+    parts.unshift(part);
+  }
+  return parts.join(' > ') || element.localName;
+}
+
 function measurePage(deviceWidth) {
   const root = document.documentElement;
   const body = document.body;
@@ -79,22 +100,6 @@ function measurePage(deviceWidth) {
     : Math.max(root.offsetHeight, body ? body.offsetHeight : 0, 1));
   const scrollWidth = Math.max(root.scrollWidth, body ? body.scrollWidth : 0);
   const viewportWidth = root.clientWidth;
-  const selectorOf = element => {
-    const parts = [];
-    for (let node = element; node && node !== body && node !== root && parts.length < 4; node = node.parentElement) {
-      if (node.id) { parts.unshift(`#${CSS.escape(node.id)}`); break; }
-      let part = node.localName;
-      const classes = [...node.classList].slice(0, 2);
-      if (classes.length) part += classes.map(name => `.${CSS.escape(name)}`).join('');
-      const parent = node.parentElement;
-      if (parent) {
-        const same = [...parent.children].filter(child => child.localName === node.localName);
-        if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
-      }
-      parts.unshift(part);
-    }
-    return parts.join(' > ') || element.localName;
-  };
   let overflow = null;
   if (scrollWidth > viewportWidth + 1) {
     const offenders = [];
@@ -124,7 +129,7 @@ function measurePage(deviceWidth) {
     return null;
   };
   const skip = 'pre,nav,.toolbar,.mg,figure.fig .fig-art,.deck-ui,.seg,.pill,.chip,.kicker,dialog,[hidden],.print-label,script,style';
-  const atom = 'svg,button,.tag,.meter-w,kbd,code';
+  const atom = 'svg,button,.tag,.meter-w,.nw,kbd,code';
   const groups = new Map();
   const groupOf = node => {
     const block = blockOf(node);
@@ -169,7 +174,9 @@ function measurePage(deviceWidth) {
     group.glued = /\S$/.test(node.data);
   }
   const lineBreaks = [];
-  const onLine = (unit, top) => unit.rects.filter(rc => Math.abs(rc.top - top) < rc.height * 0.6);
+  // the spaced units build.py keeps on the number's line
+  const UNIT = /^(?:mm|cm|km|m²|m³|m|kg|g|°C|℃|°|ms|min|s|h|kHz|MHz|GHz|Hz|KB|kB|MB|GB|TB|px|pt|dpi|kWh|kW|W|V|mA|dB|fps)(?![A-Za-z0-9_²³])/;
+  const onLine =(unit, top) => unit.rects.filter(rc => Math.abs(rc.top - top) < rc.height * 0.6);
   for (const [block, { units }] of groups) {
     if (units.length < 2) continue;
     const box = block.getBoundingClientRect();
@@ -201,13 +208,17 @@ function measurePage(deviceWidth) {
         if (!at || whole >= width - 2) continue;
         if (/[)\]}」』》〉·,.、。:;!?%]/.test(head))
           lineBreaks.push({ kind: 'punctuation-starts-line', selector: selectorOf(block), word: w.text, at });
-        else if (/[\p{L}\p{N}]/u.test(head) && /[\p{L}\p{N}]/u.test(tail))
+        else if ((/[\p{L}\p{N}]/u.test(head) && /[\p{L}\p{N}]/u.test(tail))
+          || (/\d/.test(head) && tail === '-' && /\d/.test(w.text[at - 2] || '')))
           lineBreaks.push({ kind: 'split-word', selector: selectorOf(block), word: w.text, at });
       }
     }
     const title = block.matches('h1,h2,h3,.lead');
     for (let k = 0; k + 1 < lines.length; k++) {
       const next = lines[k + 1].first;
+      const end = lines[k].words[lines[k].words.length - 1];
+      if (next !== end && /\d$/.test(end.text) && UNIT.test(next.text))
+        lineBreaks.push({ kind: 'unit-starts-line', selector: selectorOf(block), word: `${end.text} ${next.text}` });
       if (next === lines[k].words[lines[k].words.length - 1] || (next.afterBr && !title)) continue;
       const head = onLine(next, lines[k + 1].top);
       const need = Math.max(...head.map(rc => rc.right)) - Math.min(...head.map(rc => rc.left)) + space + 4;
@@ -219,6 +230,112 @@ function measurePage(deviceWidth) {
   }
   return { pageHeight, overflow, brokenImages, lineBreaks: lineBreaks.slice(0, 20) };
 }
+
+// The A4 content box: the page minus the @page margins (printToPDF's 0.4in when there are none).
+function printBox() {
+  const px = value => {
+    const m = /^([\d.]+)(mm|cm|in|pt|px)?$/.exec((value || '').trim());
+    return m ? parseFloat(m[1]) * { mm: 96 / 25.4, cm: 96 / 2.54, in: 96, pt: 96 / 72, px: 1 }[m[2] || 'px'] : null;
+  };
+  let page = null;
+  const visit = rules => { for (const rule of rules) { if (rule instanceof CSSPageRule) page = rule.style; else if (rule.cssRules) visit(rule.cssRules); } };
+  for (const sheet of document.styleSheets) { try { visit(sheet.cssRules); } catch { /* cross-origin sheet */ } }
+  const margin = side => (page && px(page.getPropertyValue(`margin-${side}`))) ?? 38.4;
+  return { width: 210 * 96 / 25.4 - margin('left') - margin('right'), height: 297 * 96 / 25.4 - margin('top') - margin('bottom') };
+}
+
+// Run on the print layout after the body became a row of columns one page box each: Chrome breaks
+// columns and pages with one engine (break-*, orphans, widows, margins truncated at a break), so a
+// column is a page. KEEP mirrors the print rules in assets/style.css that keep a block whole.
+function measurePages(W, H, KEEP) {
+  const origin = document.body.getBoundingClientRect();
+  const frags = node => {
+    let rects;
+    if (node.nodeType === 3) { const range = document.createRange(); range.selectNodeContents(node); rects = range.getClientRects(); }
+    else rects = node.getClientRects();
+    return [...rects].filter(r => r.width > 0 && r.height > 0).map(r => ({
+      page: Math.max(0, Math.floor(((r.left + r.right) / 2 - origin.left) / W)), top: r.top - origin.top, bottom: r.bottom - origin.top,
+    }));
+  };
+  // pages of the text lines and pictures inside el, -1 when it shows none, and their height: a
+  // broken box stretches to the page end and may spill padding onto a page where nothing shows
+  const shown = el => {
+    const pages = [], span = new Map();
+    const add = f => { for (const x of f) { pages.push(x.page); const s = span.get(x.page); span.set(x.page, s ? [Math.min(s[0], x.top), Math.max(s[1], x.bottom)] : [x.top, x.bottom]); } };
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: n => (n.nodeType === 3 ? /\S/.test(n.data) : n.matches('img,svg,video,canvas'))
+        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+    });
+    if (el.nodeType === 1 && el.matches('img,svg,video,canvas')) add(frags(el));
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) add(frags(node));
+    return { first: pages.length ? pages[0] : -1, last: pages.length ? pages[pages.length - 1] : -1, pages: new Set(pages), span,
+      height: [...span.values()].reduce((sum, [top, bottom]) => sum + bottom - top, 0) };
+  };
+  // page of the last thing shown before el, -1 when nothing is
+  const before = el => {
+    for (let e = el; e && e !== document.body; e = e.parentElement)
+      for (let s = e.previousElementSibling; s; s = s.previousElementSibling) { const p = shown(s).last; if (p >= 0) return p; }
+    return -1;
+  };
+  const text = el => (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const found = [];
+  const note = (kind, page, el) => found.push({ kind, page: page + 1, selector: selectorOf(el), text: text(el) });
+  const ruled = (s, side) => parseFloat(s[`border${side}Width`]) > 0 && s[`border${side}Style`] !== 'none';
+  const drawn = s => s.content !== 'none' && s.display !== 'none' && (ruled(s, 'Top') || ruled(s, 'Bottom'));
+  // a rule is at a page top when nothing shows above it on that page
+  for (const el of document.querySelectorAll('hr')) {
+    const f = frags(el)[0];
+    if (f && f.page > 0 && before(el) < f.page) note('rule-at-page-top', f.page, el);
+  }
+  // the rules between the header and the sections, drawn as a border or a pseudo-element
+  for (const el of document.querySelectorAll('main > *')) {
+    const f = frags(el);
+    if (!f.length) continue;
+    const cs = getComputedStyle(el);
+    const first = f[0], last = f[f.length - 1];
+    if (first.page > 0 && (ruled(cs, 'Top') || drawn(getComputedStyle(el, '::before'))) && before(el) < first.page)
+      note('rule-at-page-top', first.page, el);
+    else if (last.page > 0 && (ruled(cs, 'Bottom') || drawn(getComputedStyle(el, '::after'))) && shown(el).last < last.page)
+      note('rule-at-page-top', last.page, el);
+  }
+  for (const h of document.querySelectorAll('h2,h3,h4,.box-h,.notes-h,details>summary,.print-label')) {
+    const at = shown(h).last;
+    if (at < 0) continue;
+    let next = -1;
+    for (let el = h; el && el !== document.body && next < 0; el = el.parentElement)
+      for (let s = el.nextElementSibling; s && next < 0; s = s.nextElementSibling) next = shown(s).first;
+    if (next > at) note('heading-at-page-end', at, h);
+  }
+  const split = [];
+  for (const el of document.querySelectorAll(`${KEEP},p,tbody`)) {
+    if (split.some(a => a.contains(el))) continue;
+    const { pages, height } = shown(el);
+    if (pages.size < 2) continue;
+    const cs = getComputedStyle(el);
+    if (el.localName === 'tbody') {
+      // a long table may break, but not with one or two rows on a page
+      const rows = new Map();
+      for (const tr of el.rows) { const p = shown(tr).first; if (p >= 0) rows.set(p, (rows.get(p) || 0) + 1); }
+      if (![...rows.values()].some(n => n < 3)) continue;
+    } else if (el.localName === 'p') {
+      if (height > 5.5 * (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2)) continue;
+    } else if (height > 0.9 * H) continue;
+    split.push(el);
+    note('split-block', Math.min(...pages), el);
+  }
+  // pages (but the last) whose empty bottom is over a third of the page; a warning, since the next
+  // block may just be too tall for the space
+  const all = shown(document.body);
+  const pageGaps = [];
+  for (let p = 0; p < all.last; p++) {
+    const gap = H - (all.span.get(p)?.[1] ?? 0);
+    if (gap > H / 3) pageGaps.push({ page: p + 1, gap: Math.round(gap), share: +(gap / H).toFixed(2) });
+  }
+  return { pages: all.last + 1, pageBreaks: found.slice(0, 20), pageGaps };
+}
+
+// Mirrors the print rules in assets/style.css that keep a block on one page.
+const KEEP = '.print-sections section.sec,li,tr,figure,blockquote,dl,.cols,.notes,.warnbox,.cards,.card,.bar,.flow li,.lane li,ul:not(:has(>li:nth-child(11))),ol:not(:has(>li:nth-child(11))),.tbl:not(:has(tbody>tr:nth-child(7)))';
 
 const chromeArgs = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-extensions'];
 let chrome;
@@ -237,6 +354,8 @@ const report = {
   overflowX: [],
   slideOverflow: [],
   lineBreaks: [],
+  pageBreaks: [],
+  pageGaps: [],
   brokenImages: [],
   externalRequests: [],
   consoleErrors: [],
@@ -302,7 +421,7 @@ try {
     currentState = state.name;
     await send('Emulation.setDeviceMetricsOverride',
       { width: state.width, height: state.height, deviceScaleFactor: state.scale, mobile: state.mobile });
-    await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: state.scheme }] });
+    await send('Emulation.setEmulatedMedia', { media: state.media || '', features: [{ name: 'prefers-color-scheme', value: state.scheme }] });
     const loaded = cdp.once('Page.loadEventFired', sessionId, 60000);
     const navigation = await send('Page.navigate', { url: docUrl });
     if (navigation.errorText) throw new Error(`navigation failed: ${navigation.errorText}`);
@@ -320,7 +439,7 @@ try {
   // with --pdf alone the desktop state is still measured, only not captured
   for (const state of shotsDir ? STATES : STATES.slice(0, 1)) {
     await load(state);
-    const measured = await evaluate(`(${measurePage})(${state.width})`);
+    const measured = await evaluate(`(() => { const selectorOf = ${selectorOf}; return (${measurePage})(${state.width}); })()`);
     if (measured.overflow) report.overflowX.push({ state: state.name, ...measured.overflow });
     for (const lb of measured.lineBreaks) report.lineBreaks.push({ state: state.name, ...lb });
     for (const image of measured.brokenImages) {
@@ -363,6 +482,21 @@ try {
     report.states[state.name] = { width: state.width, pageHeight: measured.pageHeight, tiles, tilesNeeded: needed, truncated: !!shotsDir && needed > tiles };
   }
 
+  // The print layout at the A4 content width: line breaks as printed, then where the pages break.
+  if (pdfPath && !(await evaluate("document.body.classList.contains('slides')"))) {
+    const box = await evaluate(`(${printBox})()`);
+    await load({ name: 'print', width: Math.round(box.width), height: Math.round(box.height), scale: 1, mobile: false, scheme: 'light', media: 'print' });
+    await evaluate('document.querySelectorAll("details").forEach(details => { details.open = true; })');
+    const measured = await evaluate(`(() => { const selectorOf = ${selectorOf}; return (${measurePage})(${Math.round(box.width)}); })()`);
+    if (measured.overflow) report.overflowX.push({ state: 'print', ...measured.overflow });
+    for (const lb of measured.lineBreaks) report.lineBreaks.push({ state: 'print', ...lb });
+    await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style>html{overflow:visible}body{width:${box.width}px;height:${box.height}px;column-count:1;column-gap:0;column-fill:auto}</style>')`);
+    const paged = await evaluate(`(() => { const selectorOf = ${selectorOf}; return (${measurePages})(${box.width}, ${box.height}, ${JSON.stringify(KEEP)}); })()`);
+    report.pageBreaks.push(...paged.pageBreaks);
+    report.pageGaps.push(...paged.pageGaps);
+    report.states.print = { width: Math.round(box.width), pageHeight: Math.round(box.height), pages: paged.pages };
+  }
+
   if (pdfPath) {
     await load({ ...STATES[0], name: 'pdf' });
     await evaluate('document.querySelectorAll("details").forEach(details => { details.open = true; })');
@@ -394,7 +528,7 @@ if (exitCode === 2) process.exit(2);
 report.brokenImages = [...brokenImages.values()];
 report.externalRequests = [...external];
 report.consoleErrors = [...consoleErrors.values()].map(entry => ({ ...entry, states: [...entry.states] }));
-const problems = report.overflowX.length + report.slideOverflow.length + report.lineBreaks.length + report.brokenImages.length + report.externalRequests.length + report.consoleErrors.length;
+const problems = report.overflowX.length + report.slideOverflow.length + report.lineBreaks.length + report.pageBreaks.length + report.brokenImages.length + report.externalRequests.length + report.consoleErrors.length;
 report.ok = problems === 0;
 const cut = Object.entries(report.states).filter(([, s]) => s.truncated && !s.slides).map(([name, s]) => `${name} ${s.tiles}/${s.tilesNeeded}`);
 if (cut.length) process.stderr.write(`tiles cut by --max-tiles: ${cut.join(', ')}; rerun with a larger --max-tiles to see the rest\n`);

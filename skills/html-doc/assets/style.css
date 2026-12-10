@@ -31,7 +31,7 @@ header.top.has-side>.head{grid-area:head}header.top.has-side>.side{grid-area:sid
 .head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:16px;min-width:0}
 .head>*{grid-column:1/-1}.head>.kicker{grid-column:1;grid-row:1;align-self:center}
 .toolbar{grid-column:2;grid-row:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
-.tool{white-space:nowrap}
+.tool,.nw{white-space:nowrap}
 .tool{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:13px;color:var(--sub)}
 .tool:hover{background:var(--soft);color:var(--ink)}
 .tool .swap{display:inline-grid;justify-items:start}
@@ -373,9 +373,21 @@ body.theme-soft .mg-dst li.bin{border-radius:16px}
  .tbl{overflow:visible}
  th .arrow{display:none}
  .code pre{white-space:pre-wrap}
- section.sec{break-inside:auto}
- h2,h3,.box-h,details>summary{break-after:avoid}
- tr,figure,.card,.flow li,.bar,.lane li{break-inside:avoid}
+ body{orphans:3;widows:3}
+ h2,h3,h4,.box-h,.notes-h,details>summary,.print-label{break-after:avoid}
+ /* short groups stay on one page; scripts/render.mjs KEEP mirrors this list */
+ li,tr,p,figure,blockquote,dl,.cols,.notes,.warnbox,.cards,.card,.bar,.flow li,.lane li,ul:not(:has(>li:nth-child(11))),ol:not(:has(>li:nth-child(11))),.tbl:not(:has(tbody>tr:nth-child(7))){break-inside:avoid}
+ tbody>tr:nth-child(-n+2){break-after:avoid}
+ tbody>tr:nth-last-child(-n+2){break-before:avoid}
+ /* a group (a subheading and what follows up to the next one, or a :::cols or :::notes block)
+    stays together; a section breaks between groups, never between its title and the first one */
+ :is(h3,h4)~:not(h3,h4,.cols,.notes):has(+:not(h3,h4,.cols,.notes)){break-after:avoid}
+ /* the rule between sections ends the section above, so a page never starts with it */
+ header.top,.intro{padding-bottom:0}
+ section.sec{break-inside:auto;border-top:0;padding:0;margin-top:24pt}
+ /* print: sections keeps each section on one page (one item per reader decision) */
+ .print-sections section.sec{break-inside:avoid}
+ main>:has(+section.sec)::after{content:"";display:block;margin-top:16pt;border-top:1px solid var(--line);break-before:avoid}
  header.top.has-side{display:block}
  header.top .side{margin-top:16px}
  a[href^="http"]::after{content:" (" attr(href) ")";font-size:.85em;color:var(--mute);overflow-wrap:anywhere}

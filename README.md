@@ -176,8 +176,10 @@ directories yourself.
   `#` links) and warns on the habits that make shared documents worse: filler sections
   such as 개요 or 한계, sentence headings, two-digit years, em-dash run-ons, author-local
   paths. `scripts/render.mjs` then renders desktop, phone and dark tiles plus an A4 PDF
-  through Chrome/CDP and fails on overflow, broken images, any network request or
-  console errors, so the agent reads what the reader will see before handing over.
+  through Chrome/CDP and fails on overflow, bad line breaks, broken images, any network
+  request or console errors, and in the printed layout on a page that starts with a rule,
+  a heading left at a page end or a short block split over pages, so the agent reads
+  what the reader will see before handing over.
   Parallel parts (options, platforms, results) go into tabs inside the page. The
   same source with `layout: slides` becomes an HTML slide deck (arrow keys, swipe,
   overview, speaker notes, full screen, one slide per PDF page), and the renderer fails

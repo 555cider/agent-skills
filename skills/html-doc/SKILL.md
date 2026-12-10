@@ -117,20 +117,20 @@ node <skill-dir>/scripts/render.mjs doc.html --shots <scratch-dir> [--pdf]
 ```
 
 - Fix every build error and warning. A warning you keep needs a reason you can state.
-- `render.mjs` exits 1 on horizontal overflow, a line that ends early or starts with
-  punctuation (`lineBreaks`), broken images, network requests or console errors.
+- `render.mjs` exits 1 on horizontal overflow, a line that ends early, splits a word or starts
+  with punctuation or a unit (`lineBreaks`), broken images, network requests or console errors.
 - Read the tiles: the first desktop tile, every tile with a component you used, the
   phone tiles, one dark tile; for slides, every `slide-k` image. When stderr says
   tiles were cut, rerun with `--max-tiles N` for the part you still need to see. Look for what a
   reader trips on: a column too narrow for the longest text, a heading that does not
   say what follows, text that belongs in another section, a tag nobody can act on. Fix the source, rebuild, look again.
-- PDF: always for guides and whenever the user mentions print, PDF or sending it.
-  Check `pages` and `pageSize` in the JSON (A4 is `595x842pt`, a slide `720x405pt`)
-  and read at least the first page if a PDF viewer or rasteriser is available.
+- PDF: always for guides and whenever the user mentions print, PDF or sending it. `--pdf` also
+  checks the A4 print layout: `lineBreaks` in state `print`, `pageBreaks` (a rule at a page top, a
+  heading left at a page end, a short block split) and, as a warning, `pageGaps` (a page over a
+  third empty). Check `pages`, `pageSize` (A4 `595x842pt`); read page 1 and each page they name.
 
 ## 7. Hand over
 
-Give absolute paths to the HTML (and PDF), expanded (`C:\Users\…`, not `%TEMP%`), and
-keep the `.md` beside it so the next change is an edit and rebuild. To update a
-document, edit its source and rebuild; when only an old hand-made HTML exists, port it
-to a source first.
+Give absolute paths to the HTML (and PDF), expanded (`C:\Users\…`, not `%TEMP%`), and keep the
+`.md` beside it so the next change is an edit and rebuild. To update a document, edit its source
+and rebuild; when only an old hand-made HTML exists, port it to a source first.

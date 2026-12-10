@@ -376,8 +376,23 @@ printf ':::states[넓은 상태]\n- [*] -> 실패\n- 실패 -> 요약 생성 | 3
 build states-wide
 check "a state diagram too wide in one direction is drawn the other way, never silently a list" "$([ "$EC" = 0 ] && ! grep -q 'too wide to draw' "$WORK/states-wide.err" && grep -q 'warning' "$WORK/states-wide.err"; echo $?)" "$(errors states-wide)"
 
+printf '요청(2026-12-08) 처리, 길이(3 m 이상), 폭 0.38 m에서 2026. 12. 10. 개정, 도면 A31-002-01-A-007 기준.\n' | doc nobreak
+expect_markup "a date keeps its parentheses on one line" nobreak '<span class="nw">(2026-12-08)</span>' 1
+expect_markup "a number keeps its unit on one line" nobreak '<span class="nw">3 m</span>' 1
+expect_markup "a number keeps its unit before a particle" nobreak '<span class="nw">0.38 m</span>' 1
+expect_markup "a dotted date stays on one line" nobreak '<span class="nw">2026. 12. 10.</span>' 1
+expect_markup "a hyphenated drawing number stays on one line" nobreak '<span class="nw">A31-002-01-A-007</span>' 1
+printf '[2026-12-08 보고](https://example.com/2026-12-08)와 `3 m` 그리고 50 %% 와 1층 7개.\n' | doc nobreak-skip
+expect_markup "links, code, percent and Korean counters are left alone" nobreak-skip 'class="nw"' 0
+
 printf '본문.\n' | doc theme-bad 'theme: neon\n'
 expect_error theme-bad "theme 'neon' is not one of"
+
+printf '본문.\n' | doc print-sections 'print: sections\n'
+expect_markup "print: sections sets the body class" print-sections 'print-sections"' 1
+
+printf '본문.\n' | doc print-bad 'print: pages\n'
+expect_error print-bad "print 'pages' is not groups or sections"
 
 printf '본문.\n' | doc theme-dark 'theme: dark\n'
 expect_markup "theme sets the body class" theme-dark '<body class="theme-dark">' 1
