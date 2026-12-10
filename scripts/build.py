@@ -232,7 +232,31 @@ def inline(doc, text):
     text = re.sub(r"(?<![\w:/]):([a-z]+)\[([^\]]*)\]", directive, text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", text)
+    text = nobreak(text)
     return re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], text)
+
+
+# Chunks a line must not split: a date (with the parentheses around it), a number joined by
+# hyphens (1-1, A31-002-01), a number and its spaced unit (3 m). The browser breaks after a
+# hyphen and at every space, so they get white-space:nowrap instead of invisible characters.
+UNITS = r"(?:mm|cm|km|m²|m³|m|kg|g|°C|℃|°|ms|min|s|h|kHz|MHz|GHz|Hz|KB|kB|MB|GB|TB|px|pt|dpi|kWh|kW|W|V|mA|dB|fps)"
+NUM = r"\d+(?:[.,]\d+)*"
+RE_NOBREAK = re.compile(
+    r"(?<![A-Za-z0-9_\x00])\d{4}\.\s?\d{1,2}\.\s?\d{1,2}\.?"
+    r"|(\()?(?<![A-Za-z0-9_\x00-])[A-Za-z]*\d[A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![A-Za-z0-9_-])(?(1)\))"
+    rf"|(?<![A-Za-z0-9_\x00.,]){NUM}(?:\s?[~–]\s?{NUM})?\s{UNITS}(?![A-Za-z0-9_²³])")
+
+
+def nobreak(text):
+    out, in_link = [], 0
+    for part in re.split(r"(<[^>]*>)", text):
+        if part.startswith("<"):
+            in_link += 1 if re.match(r"<a[\s>]", part) else -1 if part.startswith("</a") else 0
+        elif not in_link:
+            part = RE_NOBREAK.sub(lambda m: m.group(0) if len(m.group(0)) > 24
+                                  else f'<span class="nw">{m.group(0)}</span>', part)
+        out.append(part)
+    return "".join(out)
 
 
 def image_tag(doc, alt, src, caption, width=None):
@@ -951,6 +975,10 @@ def build(src_path, icons, css, js):
     if theme not in THEMES:
         doc.err(f"theme '{theme}' is not one of {', '.join(THEMES)}", 1)
         theme = "plain"
+    print_mode = meta.get("print", "groups")
+    if print_mode not in ("groups", "sections"):
+        doc.err(f"print '{print_mode}' is not groups or sections", 1)
+        print_mode = "groups"
     layout = meta.get("layout", "doc")
     if layout not in ("doc", "slides"):
         doc.err(f"layout '{layout}' is not doc or slides", 1)
@@ -1015,7 +1043,7 @@ def build(src_path, icons, css, js):
     page = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>{html.escape(re.sub(r'[`*]', '', title))}</title><style>{css}</style></head>"
-            f'<body class="theme-{theme}{" review" if review else ""}"><div class="layout{" has-toc" if show_toc else ""}">{toc}<main>{header}'
+            f'<body class="theme-{theme}{" review" if review else ""}{" print-sections" if print_mode == "sections" else ""}"><div class="layout{" has-toc" if show_toc else ""}">{toc}<main>{header}'
             f'{f"<div class=intro>{intro_html}</div>" if intro_html else ""}'
             f'{"".join(sec_html)}</main></div>'
             f'<dialog class="lightbox"><button type="button" class="close" title="닫기" aria-label="닫기">'

@@ -18,6 +18,7 @@ toc: auto                             # auto (5+ sections) | on | off
 review: on                            # reader memo per section + "메모 포함 저장"
 layout: slides                        # doc (default) | slides
 theme: plain                          # plain (default) | dark | soft
+print: sections                       # groups (default) | sections: each ## whole on one page
 lang: ko                              # default: ko when Hangul appears, else en
 meta:                                 # key-value box under the title
   대상: 베타 참여 사용자
@@ -50,6 +51,10 @@ meta:                                 # key-value box under the title
 
 State colours mean data, not decoration: `ok` done, `info` changed or neutral news,
 `warn` needs someone's action, `bad` failed, `off` not done by decision.
+
+A date (`2026-12-08`, `2026. 12. 10.`, with parentheses right around it), a number joined by
+hyphens (`2-1`, `A31-002-01`) and a number with its spaced unit (`3 m`, `200 mm`) never break
+across lines; `%` and Korean counters (`7개`) are written attached.
 
 ## Blocks
 
@@ -197,6 +202,12 @@ Themes (`theme:`): `plain` is warm white with large type and hairlines; `dark` i
 dark page whose lead reads as the second, dimmer half of the title (for a presented
 or screen-only document); `soft` uses rounded filled panels and one blue accent. Print
 always uses the light palette.
+
+Print keeps a group on one page: a subheading with what follows up to the next one, a
+`:::cols` or `:::notes` block, a paragraph, a list of up to 10 items, a table of up to 6 rows,
+a figure. A section breaks between its groups, never between its title and the first group;
+a longer table breaks between rows (at least 3 on a page, header repeated). The rule between
+sections ends the section above it, so no page starts with it.
 
 `:meter[5/7]` in text or a table cell: a small bar with the value, green when full.
 

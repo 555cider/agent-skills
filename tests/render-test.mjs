@@ -108,6 +108,45 @@ try {
   writeFileSync(busy, `${head}<style>body{word-break:keep-all}code{padding:1px 6px;background:#eee;border:1px solid #ccc}kbd{padding:0 6px;border:1px solid #ccc}.tag{display:inline-flex;padding:1px 8px}</style>${paras}${figs}</body></html>`);
   const calm = render([busy]);
   check('inline code, keys, tags and leading images are not early breaks', calm.report?.lineBreaks?.length === 0, JSON.stringify(calm.report?.lineBreaks?.slice(0, 3)));
+  const printWrap = join(work, 'print-wrap.html');
+  writeFileSync(printWrap, `${head}<style>@media print{.pw{font:16px/1.5 monospace;word-break:keep-all}.a{width:19ch}.b{width:17ch}}</style>`
+    + '<p class="pw a">bbbbbb aaaa(2026-12-08)</p><p class="pw b">cccccccccccccc 3 m long</p></body></html>');
+  const printed = render([printWrap, '--pdf', join(work, 'print-wrap.pdf')]);
+  const printBreaks = (printed.report?.lineBreaks || []).filter(x => x.state === 'print');
+  check('--pdf measures line breaks in the print layout', printed.status === 1 && !printed.report?.lineBreaks?.some(x => x.state === 'desktop'), printed.output);
+  check('a date split at its hyphen is a split word', printBreaks.some(x => x.kind === 'split-word' && /2026-12-08/.test(x.word)), JSON.stringify(printBreaks));
+  check('a unit that starts a line is reported', printBreaks.some(x => x.kind === 'unit-starts-line' && x.word === '3 m'), JSON.stringify(printBreaks));
+  const paged = join(work, 'paged.html');
+  writeFileSync(paged, `${head}<style>@page{size:A4;margin:0}*{margin:0;padding:0}body{font:20px/30px sans-serif;max-width:none;padding:0}`
+    + 'hr{border:0;border-top:2px solid #000;height:0}ul{list-style:none}</style>'
+    + '<div style="height:1080px"></div><h3>제목</h3><p>제목 뒤 내용</p><div style="height:1100px"></div><hr><p>다음 내용</p>'
+    + '<div style="height:1000px"></div><ul><li>하나</li><li>둘</li><li>셋</li><li>넷</li></ul></body></html>');
+  const pagedRun = render([paged, '--pdf', join(work, 'paged.pdf')]);
+  const pageBreaks = pagedRun.report?.pageBreaks || [];
+  const has = (kind, page) => pageBreaks.some(x => x.kind === kind && x.page === page);
+  check('print layout pages match the pdf', pagedRun.report?.states?.print?.pages === 4 && pagedRun.report?.pdf?.pages === 4, JSON.stringify([pagedRun.report?.states?.print, pagedRun.report?.pdf]));
+  check('a heading left at a page end is reported', has('heading-at-page-end', 1), JSON.stringify(pageBreaks));
+  check('a rule at a page top is reported', has('rule-at-page-top', 3), JSON.stringify(pageBreaks));
+  check('a short list split over two pages is reported', has('split-block', 3), JSON.stringify(pageBreaks));
+  check('page breaks fail the run', pagedRun.status === 1 && pageBreaks.length === 3, pagedRun.output);
+  const gappy = join(work, 'gappy.html');
+  writeFileSync(gappy, `${head}<style>@page{size:A4;margin:0}*{margin:0;padding:0}body{font:20px/30px sans-serif;max-width:none;padding:0}</style>`
+    + '<p>짧은 글</p><div style="height:1100px;break-inside:avoid">통째로 넘어간 덩이</div></body></html>');
+  const gapRun = render([gappy, '--pdf', join(work, 'gappy.pdf')]);
+  check('a page left mostly empty is a warning, not a failure', gapRun.status === 0
+    && gapRun.report?.pageGaps?.length === 1 && gapRun.report.pageGaps[0].page === 1 && gapRun.report.pageGaps[0].share > 0.9,
+    JSON.stringify(gapRun.report?.pageGaps) + gapRun.output.slice(0, 300));
+  const sections = Array.from({ length: 14 }, (_, i) => `## ${i + 1}절 처리 {icon=edit}\n\n#### 요청\n${'요청 문장 '.repeat(6 + (i % 4) * 5)}\n\n`
+    + `:::cols\n#### 진행 현황\n${Array.from({ length: 2 + (i % 4) }, (_, k) => `- 진행 항목 ${k + 1}: 길이(${k + 2} m 이상) ${'설명 '.repeat(6 + ((k + 1) * (i + 3)) % 11)}`).join('\n')}\n`
+    + `+++\n#### 진행하지 않은 것\n- 사유 ${'설명 '.repeat(5 + (i * 7) % 13)}\n:::\n\n#### 알아 둘 점\n- 참고 ${'항목 '.repeat(4 + (i * 5) % 17)}\n`).join('\n');
+  const rows = Array.from({ length: 12 }, (_, i) => `| ${i + 1}-1 | 항목 ${i + 1} | :ok[반영] | 없음 |`).join('\n');
+  writeFileSync(join(work, 'report.md'), `---\ntitle: 기능 개선 요청(2026-12-08) 처리 결과\nlead: 요청 14건 처리\n---\n\n`
+    + `## 처리 요약 {icon=pie-chart}\n\n:::cards\n- 14 | 반영 | 전체 | ok\n:::\n\n| 번호 | 구분 | 처리 | 진행하지 않은 것 |\n|---|---|---|---|\n${rows}\n\n${sections}`);
+  execFileSync(py, [join(dirname(RENDER), 'build.py'), join(work, 'report.md'), '-o', join(work, 'report.html')], { stdio: 'ignore' });
+  const report14 = render([join(work, 'report.html'), '--pdf', join(work, 'report.pdf')]);
+  check('a report of short sections prints without page or line break findings or a page over a third empty',
+    report14.status === 0 && report14.report?.pageBreaks?.length === 0 && report14.report?.pageGaps?.length === 0 && report14.report?.pdf?.pages > 3,
+    JSON.stringify([report14.report?.pageBreaks, report14.report?.pageGaps, report14.report?.lineBreaks, report14.report?.pdf]).slice(0, 1200));
   const figDir = join(dirname(RENDER), '..', 'tests', 'figs');
   for (const f of existsSync(figDir) ? readdirSync(figDir).filter(n => n.endsWith('.md')).sort() : []) {
     const stem = f.slice(0, -3);
@@ -122,7 +161,7 @@ try {
   check('no pdf without --pdf', report.pdf === null && !existsSync(join(work, `${badStem}.pdf`)), JSON.stringify(report.pdf));
 } finally {
   rmSync(work, { recursive: true, force: true });
-  rmSync(defaultShots, { recursive: true, force: true });
+  for (const stem of [badStem, 'wrap', 'busy']) rmSync(join(dirname(defaultShots), stem), { recursive: true, force: true });
   try { rmdirSync(dirname(defaultShots)); } catch { /* not empty: another run or the user keeps renders there */ }
 }
 
