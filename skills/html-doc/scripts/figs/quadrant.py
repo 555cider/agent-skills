@@ -229,6 +229,11 @@ def css_pos(c, mode):
     return out
 
 
+def plain(text):
+    text = re.sub(r":[a-z]+\[([^|\]]*)(?:\|[^\]]*)?\]", r"\1", text)
+    return re.sub(r"[*`]", "", text)
+
+
 def axis(api, raw, what):
     title, _, ends = raw.partition("|")
     lo, _, hi = ends.partition("|")
@@ -247,7 +252,7 @@ def render(api, label, attrs, lines):
     xt, xlo, xhi = axis(api, attrs.get("x", ""), "x")
     yt, ylo, yhi = axis(api, attrs.get("y", ""), "y")
     names, raw = [], []
-    for ln in lines:
+    for ln in api.lines(lines):
         m = api.items(ln)
         n = re.match(r"^\s*=\s+(.*)$", ln)
         if n:
@@ -309,7 +314,7 @@ def render(api, label, attrs, lines):
         cs = {m: spots[m][0].get(("p", k)) for m in modes}
         style = ";".join(css_pos(cs[m], m) for m in modes if cs[m])
         cls = " ".join(c for c in ("qd-lb", "fb" if k in fb else "", mk) if c)
-        parts.append(f'<span class="{cls}" style="{style}" title="{api.esc(pts[k][0])}"><span class="t">{api.inline(t)}</span>'
+        parts.append(f'<span class="{cls}" style="{style}" title="{api.esc(plain(pts[k][0]))}"><span class="t">{api.inline(t)}</span>'
                      f'<span class="n">{num[k]}</span></span>')
     groups = []
     for q in range(4):

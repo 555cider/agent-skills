@@ -25,6 +25,11 @@ STATES = {
     "off": "minus-circle",
 }
 MARKS = {"keep": "유지", "chg": "변경", "new": "신규", "del": "삭제", "ask": "결정 대기", "hold": "보류"}
+MARKS_EN = {"keep": "Kept", "chg": "Changed", "new": "New", "del": "Removed", "ask": "Undecided", "hold": "On hold"}
+
+
+def marks(doc):
+    return MARKS if doc.lang == "ko" else MARKS_EN
 CONTAINERS = {"steps", "notes", "warn", "kv", "cards", "cols", "details", "tabs", "compare", "bars", "speaker"}
 THEMES = ("plain", "dark", "soft")
 INERT_TITLES = {"개요", "한계", "확인 방법", "결론", "마치며", "향후 과제", "참고 사항", "맺음말"}
@@ -192,7 +197,7 @@ def inline(doc, text):
         if name in MARKS:
             doc.marks.add(name)
             t, _, d = label.partition("|")
-            return (f'<span class="mk m-{name}" title="{MARKS[name]}"><b>{t.strip()}</b>'
+            return (f'<span class="mk m-{name}" title="{marks(doc)[name]}"><b>{t.strip()}</b>'
                     f'{f"<small>{d.strip()}</small>" if d.strip() else ""}</span>')
         if name == "meter":
             mm = re.match(r"^\s*([\d.]+)\s*/\s*([\d.]+)\s*(.*)$", label)
@@ -578,7 +583,7 @@ def legend(doc, used):
     keys = [k for k in MARKS if k in used]
     if len(keys) < 2:
         return ""
-    return '<div class="legend">' + "".join(f'<span class="lg m-{k}"><i></i>{MARKS[k]}</span>' for k in keys) + "</div>"
+    return '<div class="legend">' + "".join(f'<span class="lg m-{k}"><i></i>{marks(doc)[k]}</span>' for k in keys) + "</div>"
 
 
 def diagram(doc, name, label, attrs, lines, base):
@@ -606,12 +611,12 @@ CONTAINERS |= set(FIGS)
 
 
 class FigAPI:
-    MARKS = MARKS
     esc = staticmethod(html.escape)
 
     def __init__(self, doc, base):
         self.doc, self.base = doc, base
         self.lang = doc.lang
+        self.MARKS = marks(doc)
 
     def inline(self, text):
         return inline(self.doc, text)
@@ -633,6 +638,15 @@ class FigAPI:
 
     def caption(self, label):
         return f"<figcaption>{inline(self.doc, label)}</figcaption>" if label else ""
+
+    def lines(self, lines):
+        start = self.doc.line
+        try:
+            for k, ln in enumerate(lines):
+                self.doc.line = self.base + k + 1
+                yield ln
+        finally:
+            self.doc.line = start
 
     @staticmethod
     def items(line):

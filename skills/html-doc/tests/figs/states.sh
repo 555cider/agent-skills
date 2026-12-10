@@ -13,6 +13,7 @@ expect_markup "states: a narrower top-to-bottom view for mid widths and print" s
 expect_markup "states: the figure says how wide it must be to show" states-small 'class="st st-w' 1
 expect_markup "states: transition list for narrow screens" states-small '<ol class="st-list">' 1
 expect_markup "states: list marks the start and end" states-small '<em>끝 상태</em>' 1
+expect_markup "states: list marks the start" states-small '<em>시작</em>' 1
 expect_markup "states: key for start and end, per view" states-small 'class="st-key"' 2
 
 printf ':::states\n= 녹음 중 | 30초 조각 | new\n- 대기 -> 녹음 중 | 녹음 시작 | chg\n- 녹음 중 <-> 일시정지 | 일시정지 · 재개\n- 녹음 중 -> 녹음 중 | 조각 업로드\n:::\n' | doc states-marks

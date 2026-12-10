@@ -68,7 +68,7 @@ class Spec:
 
 def parse(api, attrs, lines):
     sp, raw, bad = Spec(), [], False
-    for ln in lines:
+    for ln in api.lines(lines):
         s = ln.strip()
         if not s:
             continue
