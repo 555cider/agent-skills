@@ -161,6 +161,9 @@ details>summary:hover{background:var(--soft);border-radius:10px}
 [role=tab]:hover{color:var(--ink)}
 [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
 [role=tabpanel]{padding:14px 0 0}
+body:not(.slides) .tabs{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:4px 16px 16px;--fig-bg:var(--card)}
+body:not(.slides) .tabs.toggle{padding-top:12px}
+.tabs.toggle>[role=tabpanel]{padding-top:16px}
 .tabs.toggle>[role=tablist]{display:inline-flex;gap:2px;box-shadow:none;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--soft);overflow:visible;max-width:100%}
 .tabs.toggle [role=tab]{border:0;border-radius:6px;padding:5px 16px;color:var(--sub);font-weight:600}
 .tabs.toggle [role=tab][aria-selected=true]{background:var(--seg,var(--card));color:var(--ink);box-shadow:0 0 0 1px var(--line),0 1px 2px rgb(0 0 0/.06)}

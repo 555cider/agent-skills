@@ -30,6 +30,10 @@ expect_markup "arch reorders a layer to remove a crossing" arch-auto 'data-cross
 printf ':::arch{order=fixed}\n+++ 위 | 가, 나\n+++ 아래 | 다, 라\n- 가 -> 라\n- 나 -> 다\n:::\n' | doc arch-fixed
 expect_markup "arch order=fixed keeps the written order" arch-fixed 'data-crossings="1" data-crossings-as-written="1"' 1
 expect_clean "arch order=fixed still routes clear of other lines" arch-fixed
+expect_markup "arch without marks has no legend" arch-fixed '<div class="legend">' 0
+
+printf ':::arch\n+++ 위 | 가, 나:del\n+++ 아래 | 다\n- 가 -> 다\n- 나 -> 다\n:::\n' | doc arch-one-mark
+expect_markup "arch with one mark still gets a legend (boxes carry no mark name)" arch-one-mark '<span class="lg m-del">' 1
 
 printf ':::arch\n+++ 위 | 가\n+++ 가운데 | 나, 다\n+++ 아래 | 라\n- 가 -> 라 | 건너뜀\n- 라 -> 가 | 응답\n- 나 <-> 다\n- 가 -> 나, 다\n:::\n' | doc arch-kinds
 expect_markup "arch draws skip-layer, upward and multi-target edges" arch-kinds 'data-e=' 5
