@@ -174,6 +174,8 @@ printf ':::tabs{.toggle}\n+++ 가\n가.\n+++ 나\n나.\n+++ 다\n다.\n+++ 라\n
 expect_error tabs-toggle-many ":::tabs{.toggle} is for two or three"
 printf ':::tabs{.toggle}\n+++ 하나\n하나.\n:::\n' | doc tabs-toggle-one
 expect_error tabs-toggle-one ":::tabs{.toggle} is for two or three"
+printf ':::tabs{.toggle}\n+++ 지금\n:::arch\n+++ 화면 | 앱\n+++ 저장소 | 표\n- 앱 -> 표\n:::\n+++ 계획\n:::arch\n+++ 화면 | 앱\n+++ 저장소 | 새 표:new\n- 앱 -> 새 표 | new\n:::\n:::\n' | doc tabs-nested-arch
+expect_markup ":::arch layers inside a tab stay in the figure" tabs-nested-arch 'role="tab"' 2
 
 printf ':::steps[x]{check}\n1. 첫 단계\n2. 둘째 단계\n:::\n' | doc steps-check
 expect_markup ":::steps{check} makes every step a task" steps-check 'class="task"' 2

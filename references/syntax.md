@@ -110,7 +110,8 @@ alone shows nothing.
 Tabs; arrow keys move between them. Tabs with the same `group` remember the reader's
 choice. Print shows every panel with its label. `:::tabs{.toggle}` draws two or three
 mutually exclusive views (지금 / 계획, 라이트 / 다크) as a segmented toggle instead of a
-tab strip, which reads as open-ended.
+tab strip, which reads as open-ended. A box around each tab set shows how far the tabs reach (not in slides).
+A nested container (a figure, table, fold) inside a tab keeps its own `+++` lines.
 
 ```
 :::cards
@@ -145,7 +146,8 @@ same columns:
 :::
 ```
 
-Change marks, shared by every diagram (the grid, stack, lanes and merge get a legend): `keep` 유지,
+Change marks, shared by every diagram (a legend lists the marks used; tree, cycle, timeline and seq,
+which print the mark name on each item, add it only for two kinds or more): `keep` 유지,
 `chg` 변경, `new` 신규, `del` 삭제 (struck through), `ask` 결정 대기 (dashed),
 `hold` 보류 (dashed grey). Inline, `:chg[이름|설명]` is a marked chip; several in one
 table cell stack.

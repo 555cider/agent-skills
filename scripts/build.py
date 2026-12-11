@@ -603,9 +603,29 @@ def mark_of(doc, s, what):
     return f"m-{s}" if s else ""
 
 
-def legend(doc, used):
+def top_level(lines):
+    """Yield (line, outside any nested container or code fence), so a nested figure's own '+++' lines stay inside it."""
+    depth, in_fence = 0, None
+    for ln in lines:
+        t = ln.strip()
+        fm = RE_FENCE.match(ln)
+        top = depth == 0 and not in_fence
+        if fm:
+            in_fence = None if in_fence and t.startswith(in_fence) else (in_fence or fm.group(2))
+        elif not in_fence and RE_OPEN.match(t):
+            depth += 1
+        elif not in_fence and t == ":::" and depth:
+            depth -= 1
+        yield ln, top
+
+
+# Figures that print the mark's name on each marked item: one kind needs no legend there.
+SELF_LABELLED = {"tree", "cycle", "timeline", "seq"}
+
+
+def legend(doc, used, least=2):
     keys = [k for k in MARKS if k in used]
-    if len(keys) < 2:
+    if len(keys) < least or keys == ["keep"]:
         return ""
     return '<div class="legend">' + "".join(f'<span class="lg m-{k}"><i></i>{marks(doc)[k]}</span>' for k in keys) + "</div>"
 
@@ -616,7 +636,7 @@ def diagram(doc, name, label, attrs, lines, base):
     outer, doc.marks = doc.marks, set()
     try:
         body = FIGS[name].render(FigAPI(doc, base), label, attrs, lines)
-        return body.replace("\x03", legend(doc, doc.marks))
+        return body.replace("\x03", legend(doc, doc.marks, 2 if name in SELF_LABELLED else 1))
     finally:
         doc.marks = outer | doc.marks
         doc.last_fig = name
@@ -736,8 +756,8 @@ def container(doc, name, label, attrs, lines, base):
         return f'<div class="cards" style="--n:{min(len(out), 4) or 1}">{"".join(out)}</div>'
     if name == "cols":
         parts, cur = [], []
-        for ln in lines:
-            if ln.strip() == "+++":
+        for ln, top in top_level(lines):
+            if top and ln.strip() == "+++":
                 parts.append(cur)
                 cur = []
             else:
@@ -747,8 +767,8 @@ def container(doc, name, label, attrs, lines, base):
         return f'<div class="cols" style="--n:{len(parts)}">{inner}</div>'
     if name == "tabs":
         parts, cur, label_now = [], None, None
-        for ln in lines:
-            m = re.match(r"^\+\+\+\s*(.*)$", ln.strip())
+        for ln, top in top_level(lines):
+            m = re.match(r"^\+\+\+\s*(.*)$", ln.strip()) if top else None
             if m:
                 if cur is not None:
                     parts.append((label_now, cur))
