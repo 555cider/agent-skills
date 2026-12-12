@@ -129,6 +129,9 @@ expect_warning short-year "two-digit year"
 printf '본문.\n\n## 한계 {icon=info}\n\n없음.\n' | doc habit-heading
 expect_warning habit-heading "section '한계' is a habit heading"
 
+printf '본문.\n\n## 한눈에 {icon=list}\n\n| 안 | 크기 |\n|---|---:|\n| 가 | 1 |\n' | doc glance-heading
+expect_warning glance-heading "section '한눈에' is a habit heading"
+
 printf '그림은 JPEG 로 저장.\n' | doc josa-space
 expect_warning josa-space "space between a Latin word and its Korean particle"
 

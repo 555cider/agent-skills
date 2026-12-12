@@ -13,7 +13,7 @@ doc seq-basic <<'EOF'
 - API 서버 --> 회의실 앱 | 초안 알림 | del
 :::
 EOF
-expect_markup "seq: figure is a numbered fig" seq-basic '<figure class="fig fig-seq"><figcaption>처리 순서</figcaption><div class="fig-art">' 1
+expect_markup "seq: figure is a numbered fig" seq-basic '<figure class="fig fig-seq"><figcaption><span>처리 순서</span></figcaption><div class="fig-art">' 1
 expect_markup "seq: one head box per participant" seq-basic 'class="sq-a"' 3
 expect_markup "seq: one lifeline per participant" seq-basic 'class="sq-l"' 3
 expect_markup "seq: six messages are not repeated at the foot" seq-basic 'sq-bot' 0

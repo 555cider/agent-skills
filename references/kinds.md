@@ -5,11 +5,13 @@ format (one `##` heading per kind, then reader, section order and front matter);
 that file exists it replaces this one, so a kind can be added, rewritten or dropped
 there without touching the skill.
 
-Pick the kind from what the reader will do with the document, then use its section
-order: the first section answers the question the reader opened the file with. Omit a
-section that would be empty or invented; never add one the material does not support.
-Section titles below are the default wording; rename them to the material's own
-topics when that reads better.
+Pick the kind from what the reader will do with the document. Its sections are an
+example order with the usual parts, not a skeleton: the first section shows the one thing
+this reader must see first (SKILL.md section 2), so two documents of one kind can open
+differently: a design that changes screens with the screens, one that changes a number
+with the number. Reorder, merge or drop parts to fit the material; never add one it does
+not support. Section titles below are default wording; rename them to the material's
+own topics.
 
 ## 사용 가이드 (how-to)
 
@@ -36,13 +38,16 @@ Rust RFC separates the user-facing and implementation views.
 - Header: `ask:` the decisions asked for, one line each with your opinion (several:
   an indented `-` list). `meta:` the code version and what was and was not measured.
 
-1. 한눈에 `lightbulb`: the change in numbers (`:::cards`, before → after) and the
-   flow before and after (`:::flow` with a 지금 and a 계획 row, change marks).
-2. One section per structure the change touches, each opening with the diagram for
-   its relationship ([diagrams.md](diagrams.md)): components and calls (`:::arch`),
-   a life cycle (`:::states`), who calls whom in order (`:::seq`), where things are
-   kept (`:::grid`), what a whole is made of (`:::stack`, `:::tree`); the problem in
-   one verdict sentence above.
+1. The proposal itself, named after it (`새 설정 화면`, `중복 묶음 기준`), in the form the
+   change takes: new screens large next to the current ones; a changed number as
+   `:::cards` (before → after); a changed flow as `:::flow` with a 지금 and a 계획 row;
+   a choice between designs as the options side by side. Not a table listing the
+   sections below.
+2. One section per part the change touches, each in the shape of its content: a
+   relationship as its diagram ([diagrams.md](diagrams.md): `:::arch`, `:::states`,
+   `:::seq`, `:::grid`, `:::stack`, `:::tree`), a screen as the screenshot, values as
+   a table, a short rule as bullets. The problem in one verdict sentence above when it
+   is not obvious; 지금/계획 tabs only where the reader compares that view.
 3. 단계 `git-branch`: `:::timeline` when the phases have dates, else `:::lanes`, one
    column per phase; ordering reasons as bullets.
 4. Evidence (a trial, a measurement) as a table with `:meter[]` cells.

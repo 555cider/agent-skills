@@ -29,5 +29,8 @@ steps, so one figure can show the current and the planned state together instead
 two figures or a 현황/계획 table.
 
 Two figures that answer the same question are one figure too many: keep the clearer one.
+A section with no relationship to show needs no figure: a table, a screenshot or a few
+bullets carry it. The document's first figure is the one thing the reader must see first
+(SKILL.md section 2), not a summary of the sections below.
 When none of these fits, draw inline SVG in a raw HTML block rather than forcing the
 material into the nearest directive.

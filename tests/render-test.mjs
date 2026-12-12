@@ -108,6 +108,16 @@ try {
   writeFileSync(busy, `${head}<style>body{word-break:keep-all}code{padding:1px 6px;background:#eee;border:1px solid #ccc}kbd{padding:0 6px;border:1px solid #ccc}.tag{display:inline-flex;padding:1px 8px}</style>${paras}${figs}</body></html>`);
   const calm = render([busy]);
   check('inline code, keys, tags and leading images are not early breaks', calm.report?.lineBreaks?.length === 0, JSON.stringify(calm.report?.lineBreaks?.slice(0, 3)));
+  const flexText = join(work, 'flex-text.html');
+  writeFileSync(flexText, `${head}<p style="display:flex;gap:10px">지금(<span class="nw">24 px</span> 걸음)</p></body></html>`);
+  const flexed = render([flexText]);
+  check('text split into flex items by a kept-together unit is reported', flexed.status === 1 && flexed.report?.lineBreaks?.some(x => x.kind === 'flex-gap-in-text' && x.word === '24 px'), flexed.output);
+  writeFileSync(join(work, 'units.md'), '---\ntitle: 단위\nkind: 보고서\ndate: 2026-12-12\n---\n\n## 표\n\n'
+    + '| 화면 | 지금(24 px 걸음) |\n|---|---:|\n' + [1, 2, 3, 4, 5].map(n => `| ${n} | ${n} |`).join('\n')
+    + '\n\n:::flow[흐름(24 px 걸음)]\n- 하나 | 설명\n- 둘 | 끝\n:::\n\n:::bars[막대(3 m 거리)]\n- 가 | 3\n- 나 | 5\n:::\n');
+  execFileSync(py, [join(dirname(RENDER), 'build.py'), join(work, 'units.md'), '-o', join(work, 'units.html')], { stdio: 'ignore' });
+  const units = render([join(work, 'units.html')]);
+  check('sortable table headers and figure captions keep 24 px inside their text', !units.report?.lineBreaks?.some(x => x.kind === 'flex-gap-in-text'), JSON.stringify(units.report?.lineBreaks?.slice(0, 3)));
   const printWrap = join(work, 'print-wrap.html');
   writeFileSync(printWrap, `${head}<style>@media print{.pw{font:16px/1.5 monospace;word-break:keep-all}.a{width:19ch}.b{width:17ch}}</style>`
     + '<p class="pw a">bbbbbb aaaa(2026-12-08)</p><p class="pw b">cccccccccccccc 3 m long</p></body></html>');

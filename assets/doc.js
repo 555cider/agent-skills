@@ -89,7 +89,8 @@ $('table.sortable').forEach(table => {
     const b = document.createElement('span');
     b.setAttribute('role', 'button'); b.tabIndex = 0; b.className = 'sort'; b.title = '정렬';
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } });
-    b.innerHTML = th.innerHTML + '<span class="arrow" aria-hidden="true"></span>';
+    // one label item, so the button's flex gap sits only before the arrow (not inside 지금(24 px …))
+    b.innerHTML = '<span>' + th.innerHTML + '</span><span class="arrow" aria-hidden="true"></span>';
     th.textContent = ''; th.append(b); th.setAttribute('aria-sort', 'none');
     b.addEventListener('click', () => {
       const cur = th.getAttribute('aria-sort');

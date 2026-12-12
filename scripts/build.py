@@ -32,7 +32,7 @@ def marks(doc):
     return MARKS if doc.lang == "ko" else MARKS_EN
 CONTAINERS = {"steps", "notes", "warn", "kv", "cards", "cols", "details", "tabs", "compare", "bars", "speaker"}
 THEMES = ("plain", "dark", "soft")
-INERT_TITLES = {"개요", "한계", "확인 방법", "결론", "마치며", "향후 과제", "참고 사항", "맺음말"}
+INERT_TITLES = {"개요", "한계", "확인 방법", "결론", "마치며", "향후 과제", "참고 사항", "맺음말", "한눈에", "한눈에 보기"}
 JOSA = r"(?:으로|로|를|을|은|는|와|과|의|에서|에|가|이다)"
 
 
@@ -681,7 +681,8 @@ class FigAPI:
         return blocks(self.doc, lines, self.base)
 
     def caption(self, label):
-        return f"<figcaption>{inline(self.doc, label)}</figcaption>" if label else ""
+        # one span: the caption row is flex, and loose text beside a kept-together 24 px gets its gap
+        return f"<figcaption><span>{inline(self.doc, label)}</span></figcaption>" if label else ""
 
     def lines(self, lines):
         start = self.doc.line
@@ -823,7 +824,7 @@ def container(doc, name, label, attrs, lines, base):
         body = "".join(f'<div class="bar {st}"><span class="bl">{inline(doc, l)}</span>'
                        f'<span class="bt"><span class="bf" style="width:{v / top * 100:.1f}%"></span></span>'
                        f'<span class="bv">{html.escape(raw)}{unit}</span></div>' for l, raw, v, st in rows)
-        cap = f'<figcaption>{lab}</figcaption>' if lab else ""
+        cap = f'<figcaption><span>{lab}</span></figcaption>' if lab else ""
         return f'<figure class="bars">{cap}{body}</figure>'
     if name == "speaker":
         if not doc.slides:

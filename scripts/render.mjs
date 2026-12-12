@@ -228,6 +228,14 @@ function measurePage(deviceWidth) {
           line: lines[k].words.map(w => w.text).join(' ').slice(-40) });
     }
   }
+  // Text and an inline piece (a kept-together 24 px, bold, code) side by side as children of a
+  // flex or grid box become separate items, so the box's gap opens inside the sentence.
+  for (const el of (body || root).querySelectorAll('.nw, strong, em, code, a, kbd')) {
+    const box = el.parentElement;
+    if (!box || box.closest(skip) || !/flex|grid/.test(getComputedStyle(box).display)) continue;
+    if (![...box.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+    lineBreaks.push({ kind: 'flex-gap-in-text', selector: selectorOf(box), word: el.textContent.trim().slice(0, 40) });
+  }
   return { pageHeight, overflow, brokenImages, lineBreaks: lineBreaks.slice(0, 20) };
 }
 
