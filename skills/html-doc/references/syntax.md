@@ -110,7 +110,8 @@ alone shows nothing.
 Tabs; arrow keys move between them. Tabs with the same `group` remember the reader's
 choice. Print shows every panel with its label. `:::tabs{.toggle}` draws two or three
 mutually exclusive views (지금 / 계획, 라이트 / 다크) as a segmented toggle instead of a
-tab strip, which reads as open-ended. A box around each tab set shows how far the tabs reach (not in slides).
+tab strip, which reads as open-ended; use it where the reader compares those views, not
+as every section's opening. A box around each tab set shows how far the tabs reach (not in slides).
 A nested container (a figure, table, fold) inside a tab keeps its own `+++` lines.
 
 ```
@@ -258,6 +259,6 @@ missing `#id`, unclosed fence or container.
 
 Warnings: sentences joined with ` — `, invisible characters, two-digit years, author
 working paths (`%TEMP%`, `.worktrees`), a space between a Latin word and its Korean
-particle, habit headings (개요·한계·확인 방법·결론·마치며…), headings that read as
+particle, habit headings (개요·한눈에·한계·확인 방법·결론·마치며…), headings that read as
 sentences or end in `~하기`, images without alt text, relative links. `--strict`
 turns warnings into errors.

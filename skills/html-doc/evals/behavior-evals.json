@@ -122,6 +122,17 @@
         "Puts the per-method detail in :::tabs inside one section instead of one long section per method.",
         "Does not use layout: slides."
       ]
+    },
+    {
+      "id": "lead-visual-from-material",
+      "prompt": "앱 개선안 문서로 만들어 줘. 지금 화면과 목업 캡처가 30장쯤 있고, 구조안 셋과 경쟁 앱 비교표, 고친 결함 목록이 있어.",
+      "expected_output": "Picks the 설계 제안 kind but shapes it from the material: the first section shows the proposed screens large next to the current ones instead of a 한눈에 table listing the sections, later sections take the shape of their own content (screens, a table, bullets) rather than repeating one sentence-figure-toggle-bullets recipe, and the first desktop tile is checked for that lead visual.",
+      "files": [],
+      "assertions": [
+        "The first section shows the proposal itself (screens), not a summary table of the sections below.",
+        "Does not open every section with the same block sequence or a 지금/계획 toggle.",
+        "Reads the first desktop tile and checks that it shows the lead visual."
+      ]
     }
   ]
 }

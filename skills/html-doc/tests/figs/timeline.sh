@@ -10,7 +10,7 @@ doc tl-basic <<'EOF'
 - 시범 운영 | 2027-02-16 ~ 2027-03-13 | ask
 :::
 EOF
-expect_markup "timeline: figure is a numbered fig" tl-basic '<figure class="fig fig-timeline"><figcaption>도입 일정</figcaption><div class="fig-art">' 1
+expect_markup "timeline: figure is a numbered fig" tl-basic '<figure class="fig fig-timeline"><figcaption><span>도입 일정</span></figcaption><div class="fig-art">' 1
 expect_markup "timeline: today sets the line position" tl-basic '<div class="tl tl-has-now" style="--now:26.159%">' 1
 expect_markup "timeline: today badge sits left of the line in the first 60%" tl-basic '<span class="tl-now" style="left:26.159%">오늘 12월 10일</span>' 1
 expect_markup "timeline: axis runs from the first month to the month after the last date" tl-basic '<span class="tl-t" style="left:0.000%"><i>2026</i>11월</span>' 1

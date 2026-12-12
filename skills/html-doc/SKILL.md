@@ -20,33 +20,36 @@ or CSS or copy the stylesheet: a new look means changing `assets/style.css` here
 
 The kinds are the user's list, `~/.html-doc/kinds.md`; while it does not exist, use the
 examples in [references/kinds.md](references/kinds.md). Pick the kind from what the reader
-will do (check items, follow steps, decide, choose, understand); its section order is
-the skeleton. To add, change or drop a kind on request, copy the examples there first if
-missing, edit that file in the same format and tell the user its path. Collect the
-material first: received text verbatim, measured numbers, real screenshots, decisions
-the user made. What it does not contain stays out; an empty section is dropped.
+will do (check items, follow steps, decide, choose, understand); its sections are an example
+order to adapt, not a form to fill. To add, change or drop a kind on request, copy the examples
+there first if missing, edit that file in the same format and tell the user its path. Collect
+the material first: received text verbatim, measured numbers, real screenshots, decisions the
+user made. What it does not contain stays out; an empty section is dropped.
 
 ## 2. Choose the form and the reading path
 
-A document is one scrolling page with a table of contents. Use `layout: slides`
-(section 5) only when someone presents it to an audience.
-
-Readers scan pictures and skip paragraphs. Shape each part by how it is taken in:
+Start from the material, not the kind: the one thing this reader must see first is the
+first and largest visual. Changed screens large, the current next to the new; a result in
+numbers as `:::cards` or a table; a choice as the options side by side; an order in time
+as a flow; parts and calls as a map. No 한눈에 or summary section that only lists the
+sections below. Readers scan pictures, but a part gets a figure only when it shows a
+relationship; each part takes the shape of its own content:
 
 | The part is | Shape |
 |---|---|
-| A structure or relationship | a diagram first, picked in [references/diagrams.md](references/diagrams.md) by the relationship it shows (order, who calls whom, states, hierarchy, dates, two criteria, a loop, components, where things go, composition); never the same type twice in a row; the detail table after it, in tabs or folded |
-| A change from now to planned | that diagram with change marks (`keep chg new del ask hold`), not a 현황/계획 table |
-| Parallel variants read one at a time: options, platforms, roles, areas | one section with `:::tabs`, the summary above the tabs |
+| A structure or relationship | a diagram, picked in [references/diagrams.md](references/diagrams.md) by the relationship it shows (order, who calls whom, states, hierarchy, dates, two criteria, a loop, components, where things go, composition); never the same type twice in a row; the detail table after it, in tabs or folded |
+| A change from now to planned | that diagram with change marks (`keep chg new del ask hold`), not a 현황/계획 table; a 지금/계획 toggle only where the reader compares that one screen |
+| Parallel variants read one at a time: options, platforms, roles, areas | one section with `:::tabs{group=…}`, the summary above the tabs |
 | Steps or reasoning that build on each other | sections in order, `:::steps` |
 | Detail most readers skip: reasons, logs, raw data | `:::details` |
-| The same screen before and after | `:::compare` |
+| The same screen before and after | `:::compare` for wide screens; phone shots side by side in `:::cols` |
 
-Three or more sections with the same inner outline belong in one section's tabs; what
-the reader compares across tabs goes in a table or diagram above them.
+Sections do not repeat one recipe (sentence, figure, 지금/계획 tabs, bullets); parallel
+variants with one outline go in one section's tabs, their comparison above.
 
 Answer first: a decision you need goes in `ask:` at the top; the first section shows
-the answer itself, not a description of it. Say each fact once.
+the answer itself (that first visual), not a description or index of it. Say each fact once.
+A document is one scrolling page with contents; `layout: slides` (section 5) only when presented.
 
 ## 3. Write the source
 
@@ -85,10 +88,7 @@ interaction that print cannot show.
 | Reader need | Use |
 |---|---|
 | Inspect all rows, not your summary of them | full table: sort and filter turn on by size |
-| Variants by OS, role or option | `:::tabs{group=…}` instead of repeating text |
 | Follow a procedure and keep their place | `:::steps{check}` or `- [ ]` tasks |
-| Reasons, logs, raw data that most readers skip | `:::details` |
-| See what changed on screen | `:::compare` or captioned shots |
 | Unfamiliar term | `:term[용어\|정의]` |
 | Answer you per section and send it back | `review: on` (memo per section, "메모 포함 저장" downloads a copy carrying the memos and checks; opening that copy lists them) |
 
@@ -119,7 +119,7 @@ node <skill-dir>/scripts/render.mjs doc.html --shots <scratch-dir> [--pdf]
 - Fix every build error and warning. A warning you keep needs a reason you can state.
 - `render.mjs` exits 1 on horizontal overflow, a line that ends early, splits a word or starts
   with punctuation or a unit (`lineBreaks`), broken images, network requests or console errors.
-- Read the tiles: the first desktop tile, every tile with a component you used, the
+- Read the tiles: the first desktop tile (does it show that one thing?), every tile with a component you used, the
   phone tiles, one dark tile; for slides, every `slide-k` image. When stderr says
   tiles were cut, rerun with `--max-tiles N` for the part you still need to see. Look for what a
   reader trips on: a column too narrow for the longest text, a heading that does not
