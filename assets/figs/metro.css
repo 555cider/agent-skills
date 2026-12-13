@@ -1,0 +1,71 @@
+.fig-metro{margin:8px 0 28px;--l1:#e8590c;--l2:#1c7ed6;--l3:#0c8599}
+@media screen and (prefers-color-scheme:dark){.fig-metro{--l1:#ff922b;--l2:#4dabf7;--l3:#3bc9db}}
+@media screen{body.theme-dark .fig-metro{--l1:#ff922b;--l2:#4dabf7;--l3:#3bc9db}}
+.fig-metro .fig-art{container-type:inline-size}
+.fig-metro .l1{--lc:var(--l1)}.fig-metro .l2{--lc:var(--l2)}.fig-metro .l3{--lc:var(--l3)}
+.mt-opts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mt-opts input{position:absolute;opacity:0;pointer-events:none}
+.mt-opts label{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:88px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--sub);font-size:14px;line-height:1.5;cursor:pointer}
+.mt-opts label:hover{border-color:var(--sub)}
+.mt-opts input:checked+label{border-color:var(--ink);color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.mt-opts input:focus-visible+label{outline:2px solid var(--focus);outline-offset:2px}
+.mt-opts .sw{width:10px;height:10px;border-radius:50%;background:var(--lc)}
+.mt-key{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:13px;color:var(--mute)}
+i.mt-cap{flex:none;display:block;width:20px;height:14px;border:2px solid var(--ink);border-radius:7px;background:var(--card);box-sizing:border-box}
+.mt-draw{position:relative;margin:20px auto 0}
+.mt-draw>svg{position:absolute;left:0;top:0;overflow:visible}
+.mt-draw .ln{fill:none;stroke:var(--lc);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.mt-draw .cap{fill:var(--card);stroke:var(--ink);stroke-width:2.5}
+.mt-draw .dot{fill:var(--lc)}
+.mt-draw .dash{fill:var(--card);stroke-dasharray:5 3}
+.mt-draw .cap.dash{stroke:var(--sub)}
+.mt-draw .dot.dash{stroke:var(--lc);stroke-width:3}
+.mt-draw .cap.m-del{stroke:var(--bad)}
+.mt-lb{position:absolute;transform:translateY(-50%);line-height:1.4}
+.mt-lb.lt{text-align:right}
+.mt-lb>b,.mt-s>div>b{display:block;font-size:15px;line-height:20px;font-weight:650;color:var(--ink)}
+.mt-lb>span,.mt-s>div>span{display:block;margin-top:2px;font-size:13px;line-height:18px;color:var(--mute)}
+.mt-lb code,.mt-s code{font-size:inherit;padding:0 3px}
+.fig-metro .pill{display:inline-block;margin-left:6px;padding:0 7px;border-radius:99px;font:700 11px/1.7 var(--font);font-style:normal;white-space:nowrap;vertical-align:1px;background:var(--soft);color:var(--mute)}
+.fig-metro .m-chg .pill{background:var(--info-soft);color:var(--info)}.fig-metro .m-new .pill{background:var(--ok-soft);color:var(--ok)}
+.fig-metro .m-del .pill{background:var(--bad-soft);color:var(--bad)}.fig-metro .m-ask .pill{background:var(--warn-soft);color:var(--warn)}
+.fig-metro .m-hold .pill{background:var(--off-soft);color:var(--off)}
+.fig-metro .m-del b{color:var(--mute);text-decoration:line-through}.fig-metro .m-del .pill{text-decoration:none}
+.fig-metro :is(.m-ask,.m-hold) b{color:var(--sub)}
+.mt :is(.ln,.dot,.mt-lb,.mt-br){transition:opacity .15s}
+.mt:has(.o1:checked) :is(.mt-draw,.mt-alt) :is(.l2,.l3),.mt:has(.o2:checked) :is(.mt-draw,.mt-alt) :is(.l1,.l3),.mt:has(.o3:checked) :is(.mt-draw,.mt-alt) :is(.l1,.l2){opacity:.15}
+.mt-alt{display:none;margin-top:16px}
+.mt-list{position:relative;list-style:none;margin:0;padding:0}
+.mt-list::before{content:"";position:absolute;left:8.5px;top:14px;bottom:14px;border-left:3px solid var(--line)}
+.mt-s{position:relative;display:flex;align-items:flex-start;gap:12px;margin:0;padding:6px 0}
+.mt-s>i{position:relative;z-index:1;margin-top:3px}
+.mt-s>div{min-width:0}
+.mt-sp{margin:4px 0 4px 30px;display:grid;gap:10px}
+.mt-br{border-left:3px solid var(--lc);padding:2px 0 2px 12px}
+.mt-bn{margin:0;font-size:12px;font-weight:700;line-height:1.5;color:var(--lc)}
+.mt-br ol{list-style:none;margin:0;padding:0}
+i.mt-dot{flex:none;display:block;width:12px;height:12px;margin-left:4px;border-radius:50%;background:var(--lc);box-sizing:border-box}
+.mt-s:is(.m-new,.m-del,.m-ask,.m-hold)>i.mt-dot{background:var(--card);border:2px dashed var(--lc)}
+.mt-s:is(.m-new,.m-del,.m-ask,.m-hold)>i.mt-cap{border-style:dashed;border-color:var(--sub)}
+.mt-list-only .mt-draw{display:none}.mt-list-only .mt-alt{display:block}
+@container (max-width:319.98px){.mt-at-320 .mt-draw{display:none}.mt-at-320 .mt-alt{display:block}}
+@container (max-width:359.98px){.mt-at-360 .mt-draw{display:none}.mt-at-360 .mt-alt{display:block}}
+@container (max-width:399.98px){.mt-at-400 .mt-draw{display:none}.mt-at-400 .mt-alt{display:block}}
+@container (max-width:439.98px){.mt-at-440 .mt-draw{display:none}.mt-at-440 .mt-alt{display:block}}
+@container (max-width:479.98px){.mt-at-480 .mt-draw{display:none}.mt-at-480 .mt-alt{display:block}}
+@container (max-width:519.98px){.mt-at-520 .mt-draw{display:none}.mt-at-520 .mt-alt{display:block}}
+@container (max-width:559.98px){.mt-at-560 .mt-draw{display:none}.mt-at-560 .mt-alt{display:block}}
+@container (max-width:599.98px){.mt-at-600 .mt-draw{display:none}.mt-at-600 .mt-alt{display:block}}
+@container (max-width:639.98px){.mt-at-640 .mt-draw{display:none}.mt-at-640 .mt-alt{display:block}}
+@container (max-width:679.98px){.mt-at-680 .mt-draw{display:none}.mt-at-680 .mt-alt{display:block}}
+@container (max-width:719.98px){.mt-at-720 .mt-draw{display:none}.mt-at-720 .mt-alt{display:block}}
+@container (max-width:759.98px){.mt-at-760 .mt-draw{display:none}.mt-at-760 .mt-alt{display:block}}
+@container (max-width:799.98px){.mt-at-800 .mt-draw{display:none}.mt-at-800 .mt-alt{display:block}}
+@container (max-width:839.98px){.mt-at-840 .mt-draw{display:none}.mt-at-840 .mt-alt{display:block}}
+@container (max-width:879.98px){.mt-at-880 .mt-draw{display:none}.mt-at-880 .mt-alt{display:block}}
+@container (max-width:919.98px){.mt-at-920 .mt-draw{display:none}.mt-at-920 .mt-alt{display:block}}
+@container (max-width:959.98px){.mt-at-960 .mt-draw{display:none}.mt-at-960 .mt-alt{display:block}}
+@container (max-width:999.98px){.mt-at-1000 .mt-draw{display:none}.mt-at-1000 .mt-alt{display:block}}
+@container (max-width:1039.98px){.mt-at-1040 .mt-draw{display:none}.mt-at-1040 .mt-alt{display:block}}
+@media screen and (max-width:980px){body:not(.slides) .mt-draw{display:none}body:not(.slides) .mt-alt{display:block}.mt-key{margin-left:0}}
+@media print{.mt-s,.mt-br{break-inside:avoid}}

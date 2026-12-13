@@ -37,7 +37,7 @@ relationship; each part takes the shape of its own content:
 
 | The part is | Shape |
 |---|---|
-| A structure or relationship | a diagram, picked in [references/diagrams.md](references/diagrams.md) by the relationship it shows (order, who calls whom, states, hierarchy, dates, two criteria, a loop, components, where things go, composition); never the same type twice in a row; the detail table after it, in tabs or folded |
+| A structure or relationship | a diagram, picked in [references/diagrams.md](references/diagrams.md) by the relationship it shows (order, who calls whom, states, hierarchy, dates, two criteria, a loop, variants sharing steps, components, where things go, composition); never the same type twice in a row; the detail table after it, in tabs or folded |
 | A change from now to planned | that diagram with change marks (`keep chg new del ask hold`), not a 현황/계획 table; a 지금/계획 toggle only where the reader compares that one screen |
 | Parallel variants read one at a time: options, platforms, roles, areas | one section with `:::tabs{group=…}`, the summary above the tabs |
 | Steps or reasoning that build on each other | sections in order, `:::steps` |

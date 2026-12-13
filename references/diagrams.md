@@ -8,6 +8,7 @@ build warns when one type follows itself.
 | The reader asks | Relationship | Directive | Syntax |
 |---|---|---|---|
 | In what order does it happen? | steps in one line, now vs planned | `:::flow` | [syntax.md](syntax.md#containers) |
+| Which steps do the variants share, and where do they part? | 2 or 3 kinds through one pipeline | `:::metro` | [figs/metro.md](figs/metro.md) |
 | Who sends what to whom, in what order? | messages between actors over time | `:::seq` | [figs/seq.md](figs/seq.md) |
 | What state can it be in, and what moves it? | states and transitions, retries, side states | `:::states` | [figs/states.md](figs/states.md) |
 | What is it made of, level by level? | hierarchy, parts of parts | `:::tree` | [figs/tree.md](figs/tree.md) |
