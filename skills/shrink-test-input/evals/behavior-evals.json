@@ -99,6 +99,17 @@
         "Records the source as a description and content hash, not a private path or customer name.",
         "Leaves the regenerate or re-reduce command next to the fixture."
       ]
+    },
+    {
+      "id": "place-by-subject-and-name-by-feature",
+      "prompt": "The repo has no test-data convention. I cut ACME_Tower_v3_FINAL.dwg down to the stair that breaks the importer, and the test also needs the converter's cache.db and a hand-checked answer JSON for that sheet. Where do these go?",
+      "expected_output": "Puts the cut DWG, its cache.db and the answer JSON together in one folder named after the stair feature, names the cut by the feature rather than the customer file, keeps one case style, and indexes it with provenance.",
+      "files": [],
+      "assertions": [
+        "Keeps the three files of the one sheet in one folder rather than separate dwg/, cache/ and gt/ folders repeating the same stem.",
+        "Names the cut by the feature it carries, not by the customer or source file name.",
+        "Leaves provenance (feature list, source description plus hash, command) next to the files."
+      ]
     }
   ]
 }

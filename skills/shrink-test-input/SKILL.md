@@ -101,8 +101,12 @@ drifts into a broken file that exercises a parse-error path instead.
 - Run the test on the original (when present) and on the shrunk input: same verdict.
 - Open the final file once more with the authoritative reader.
 
-## 8. Leave provenance next to the shrunk input
+## 8. Place, name and index it
 
+Follow the repo's layout for test data. Without one: keep the files one test reads
+about one subject (source, cut, ground truth, recorded output) in one folder named
+after that subject, not in folders per file kind that repeat the same stem; name a
+cut by the feature it carries, not its source or owner; use one case style per tree.
 In the repo's test-data index or a header comment: the feature list, the source as a
 description plus a content hash (not a private path, not the customer's name), the
 form chosen and why, and the command that regenerates or re-reduces it. Tests refer
