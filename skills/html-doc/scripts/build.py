@@ -26,6 +26,7 @@ STATES = {
 }
 MARKS = {"keep": "유지", "chg": "변경", "new": "신규", "del": "삭제", "ask": "결정 대기", "hold": "보류"}
 MARKS_EN = {"keep": "Kept", "chg": "Changed", "new": "New", "del": "Removed", "ask": "Undecided", "hold": "On hold"}
+KEY_COL_MAX = 8  # first-column labels up to this many characters do not wrap
 
 
 def marks(doc):
@@ -582,6 +583,9 @@ def table(doc, rows, attrs=None):
         body.append("<tr>" + "".join(
             f'<td data-label="{labels[k]}"{align_attr(aligns, k)}>'
             f"{inline(doc, c)}</td>" for k, c in enumerate(cs)) + "</tr>")
+    firsts = [re.sub(r"<[^>]+>", "", inline(doc, cells(r)[0])) for r in rows[2:]]
+    if len(head) >= 2 and firsts and max(len(html.unescape(f)) for f in firsts) <= KEY_COL_MAX:
+        cls.append("keycol")  # short row labels stay on one line
     if doc.in_grid:
         cls.append("grid")
     return (f'<div class="tbl"{" data-filter" if filt else ""}><table class="{" ".join(cls)}"><thead><tr>{th}</tr></thead>'
@@ -620,7 +624,7 @@ def top_level(lines):
 
 
 # Figures that print the mark's name on each marked item: one kind needs no legend there.
-SELF_LABELLED = {"tree", "cycle", "timeline", "seq"}
+SELF_LABELLED = {"tree", "cycle", "timeline", "seq", "metro"}
 
 
 def legend(doc, used, least=2):

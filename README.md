@@ -175,6 +175,7 @@ directories yourself.
   request, per-section reader memos saved into a copy that goes back to the author.
   Diagrams are generated from short lists and chosen by the relationship they show:
   sequence, state transitions, hierarchy, dated timeline, 2×2 quadrant, cycle,
+  route map of variants sharing one pipeline,
   layered architecture with routed edges, annotated screenshots, flows and merges.
   The build rejects what breaks self-containment (remote images, scripts, dangling
   `#` links) and warns on the habits that make shared documents worse: filler sections

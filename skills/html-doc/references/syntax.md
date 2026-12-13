@@ -82,7 +82,7 @@ across lines; `%` and Korean counters (`7개`) are written attached.
 
 Open with `:::name[label]{attrs}`, close with `:::`. Containers nest. Pick a diagram in
 [diagrams.md](diagrams.md); `:::seq`, `:::states`, `:::tree`, `:::timeline`, `:::quadrant`,
-`:::cycle`, `:::arch` and `:::callout` are documented in [figs/](figs/).
+`:::cycle`, `:::metro`, `:::arch` and `:::callout` are documented in [figs/](figs/).
 
 ```
 :::steps[작업 이름]{icon=terminal check}

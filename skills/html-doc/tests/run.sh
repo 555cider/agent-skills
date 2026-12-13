@@ -158,6 +158,9 @@ rows 5 "" | doc table5
 expect_markup "5-row table is sortable" table5 'sortable' 1
 rows 4 "" | doc table4
 expect_markup "4-row table is not sortable" table4 'sortable' 0
+expect_markup "short first-column labels stay on one line" table4 'keycol' 1
+printf '| 빈 곳 | 보완 |\n|---|---|\n| 회의 끝 자동 서식 회의록이 사라짐 | 작성 단추 |\n' | doc tablelong
+expect_markup "long first-column labels may wrap" tablelong 'keycol' 0
 
 rows 10 ':ok[반영]' | doc table10
 expect_markup "10-row table with state tags gets a filter" table10 'data-filter' 1
