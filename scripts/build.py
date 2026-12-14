@@ -574,6 +574,11 @@ def table(doc, rows, attrs=None):
     head_html = [inline(doc, h) for h in head]
     labels = [html.escape(html.unescape(re.sub(r"<[^>]+>", "", h))) for h in head_html]
     th = "".join(f'<th{align_attr(aligns, k)}>{h}</th>' for k, h in enumerate(head_html))
+    def plain(c):
+        return html.unescape(re.sub(r"<[^>]+>", "", inline(doc, c)))
+    # later columns of short labels (area, state) stay on one line too; the first is `keycol`
+    short = {k for k in range(1, len(head))
+             if all(len(plain(c)) <= KEY_COL_MAX for c in [(cells(r) + [""] * len(head))[k] for r in rows[2:]])}
     body = []
     for r in rows[2:]:
         cs = cells(r)
@@ -581,7 +586,7 @@ def table(doc, rows, attrs=None):
             doc.warn(f"table row has {len(cs)} cells, header has {len(head)}")
         cs = (cs + [""] * len(head))[: len(head)]
         body.append("<tr>" + "".join(
-            f'<td data-label="{labels[k]}"{align_attr(aligns, k)}>'
+            f'<td data-label="{labels[k]}"{align_attr(aligns, k)}{" class=nw" if k in short else ""}>'
             f"{inline(doc, c)}</td>" for k, c in enumerate(cs)) + "</tr>")
     firsts = [re.sub(r"<[^>]+>", "", inline(doc, cells(r)[0])) for r in rows[2:]]
     if len(head) >= 2 and firsts and max(len(html.unescape(f)) for f in firsts) <= KEY_COL_MAX:
