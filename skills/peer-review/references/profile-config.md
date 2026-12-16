@@ -20,9 +20,10 @@ settings in one review.
   names (`codex`, `claude`, `opencode`, `agy`).
 - `model` — optional. Forwarded to the CLI's model flag. Omit to let the
   CLI use whatever it defaults to.
-- `effort` — optional. Applied where supported (codex, Claude, and opencode;
-  opencode 2.x only together with `model`, as its `#variant` suffix);
-  silently ignored elsewhere.
+- `effort` — optional. Applied where the CLI takes it (codex, Claude, agy,
+  and opencode; opencode 2.x only together with `model`, as its `#variant`
+  suffix). Where it cannot be applied the reviewer still runs and stdout gets
+  `WARN=effort_ignored reviewer=<profile> cli=<cli> effort=<effort>`.
 - An empty profile entry (`"opencode": { "cli": "opencode" }`) is
   equivalent to `--reviewer=opencode` with no config at all.
 - Any other key (a misspelling such as `"Model"` or `"reasoning_effort"`)

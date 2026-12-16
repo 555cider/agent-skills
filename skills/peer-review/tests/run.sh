@@ -80,8 +80,8 @@ make_stub_cli() {
 if printf '%s\n' "$@" | grep -qx -- '--help'; then
   case "${0##*/}" in
     codex) printf '%s\n' '--sandbox --ephemeral --ignore-user-config --ignore-rules' ;;
-    agy) printf '%s\n' '--sandbox --mode' ;;
-    claude) printf '%s\n' '--permission-mode --tools --strict-mcp-config --mcp-config --no-session-persistence --effort' ;;
+    agy) printf '%s\n' '--sandbox --mode --effort' ;;
+    claude) printf '%s\n' '--permission-mode --tools --strict-mcp-config --mcp-config --restricted --no-session-persistence --effort' ;;
   esac
   exit 0
 fi
@@ -125,7 +125,10 @@ for arg in "$@"; do
   prev="$arg"
 done
 if [ -n "$agent" ] && [ -n "${PEER_REVIEW_STUB_AGENT_COPY:-}" ]; then
-  cp ".opencode/agent/$agent.md" "$PEER_REVIEW_STUB_AGENT_COPY"
+  case "$STUB_STYLE" in
+    v1) cp ".opencode/agent/$agent.md" "$PEER_REVIEW_STUB_AGENT_COPY" ;;
+    *) cp ".opencode/agents/$agent.md" "$PEER_REVIEW_STUB_AGENT_COPY" ;;
+  esac
 fi
 printf 'stub review ok\n'
 EOF
@@ -169,7 +172,7 @@ cat >"$D2/.peer-review.json" <<'EOF'
 {
   "reviewers": {
     "opencode-test": { "cli": "opencode", "model": "gpt-5" },
-    "agy-test": { "cli": "agy", "model": "gemini-3.5-flash" }
+    "agy-test": { "cli": "agy", "model": "gemini-3.5-flash", "effort": "high" }
   }
 }
 EOF
@@ -192,6 +195,7 @@ else
   pass "opencode temp agent cleaned up"
 fi
 assert_file_has_line "agy receives model value" "$ARGS.agy" "gemini-3.5-flash"
+assert_eq "agy receives effort" "--effort high" "$(grep -A1 -x -- --effort "$ARGS.agy" | tr '\n' ' ' | sed 's/ $//')"
 
 # --- opencode 2.x dropped --pure: private server, archived session, effort as #variant,
 #     an agent that denies every tool before allowing the read tools ---
@@ -211,8 +215,22 @@ assert_file_has_line "opencode 2.x receives model with variant" "$ARGS.opencode"
 assert_file_has_line "opencode 2.x runs a private server" "$ARGS.opencode" "--standalone"
 assert_file_has_line "opencode 2.x archives the session" "$ARGS.opencode" "--archived"
 assert_file_not_contains "opencode 2.x gets no removed --pure" "$ARGS.opencode" "--pure"
-assert_file_contains "opencode 2.x agent denies every tool first" "$D2/opencode_agent.md" '"*": deny'
-assert_file_contains "opencode 2.x agent keeps .env unreadable" "$D2/opencode_agent.md" '"*.env": deny'
+assert_file_has_line "opencode 2.x agent uses the permissions list" "$D2/opencode_agent.md" "permissions:"
+assert_eq "opencode 2.x agent denies every tool first" '- action: "*" resource: "*" effect: deny' \
+  "$(grep -m1 -A2 -- '- action:' "$D2/opencode_agent.md" | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//')"
+assert_eq "opencode 2.x agent keeps .env unreadable" 'effect: deny' \
+  "$(grep -A1 -- 'resource: "\*\.env"$' "$D2/opencode_agent.md" | tail -1 | sed 's/^ *//')"
+assert_eq "opencode 2.x agent allows only the read tools" "glob grep list read " \
+  "$(grep -B2 -- 'effect: allow' "$D2/opencode_agent.md" | sed -n 's/.*action: "\(.*\)"/\1/p' | sort -u | tr '\n' ' ')"
+assert_file_not_contains "opencode 2.x gets no effort warning with a model" "$WORK/out" "WARN=effort_ignored"
+cat >"$D2/.peer-review.json" <<'EOF'
+{ "reviewers": { "opencode-2": { "cli": "opencode", "effort": "high" } } }
+EOF
+run_opencode 2.x-no-model
+assert_exit "opencode 2.x run with effort but no model" 0
+assert_file_has_line "opencode 2.x effort without a model is reported" "$WORK/out" \
+  "WARN=effort_ignored reviewer=opencode-2 cli=opencode effort=high"
+assert_file_not_contains "opencode 2.x without a model gets no -m" "$ARGS.opencode" "-m"
 # Without --standalone a 2.x build would use the shared server, which may not see the
 # generated agent: refuse instead of running unguarded.
 make_opencode_stub_cli "$D2/bin/opencode" v2-shared
@@ -406,6 +424,7 @@ run_pr "$D8" "$CFG_PATH" plan.md --reviewer=1-3 --host=opencode --timeout=10
 assert_exit "profile range" 0
 assert_eq "1-3 picks every profile" "REVIEW=p-a REVIEW=p-b REVIEW=p-c " "$(reviews_in_out)"
 assert_file_has_line "claude effort reaches argv without a CR" "$ARGS.claude" "low"
+assert_file_has_line "claude ignores ambient settings" "$ARGS.claude" "--restricted"
 
 # A misspelt key is ignored, but out loud.
 D15="$WORK/config-unknown-key"
@@ -599,6 +618,20 @@ EOF
 chmod +x "$D17/bin/codex"
 run_pr "$D17" "$D17/bin:$CORE_PATH" plan.md --reviewer=codex --host=claude --timeout=5
 assert_exit "a colour-codes-only reply counts as empty" 5
+
+# --- a failed filename claim (exit 4) removes the files claimed for earlier reviewers ---
+D18="$WORK/claim-fail"
+new_repo "$D18"
+make_stub_cli "$D18/bin/codex"
+make_stub_cli "$D18/bin/claude"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$D18/bin/ls"
+chmod +x "$D18/bin/ls"
+mkdir -p "$D18/.peer-review/reviews"
+: >"$D18/.peer-review/reviews/$(date +%Y-%m-%d)-plan-claude-r1.md"
+run_pr "$D18" "$D18/bin:$CORE_PATH" plan.md --reviewer=codex,claude --host=opencode --timeout=5
+assert_exit "an unclaimable review filename" 4
+LEFT="$(cd "$D18/.peer-review/reviews" && command ls -A | grep -v -- '-plan-claude-r1\.md$' | tr '\n' ' ')"
+assert_eq "a failed claim leaves no review or temp file" "" "$LEFT"
 
 printf '\n=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
