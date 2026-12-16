@@ -40,6 +40,7 @@ assert_status 0 "durable FIFO session ledger" node "$HERE/ledger.mjs"
 assert_status 0 "lifecycle CLI JSON contracts" node "$HERE/lifecycle-cli.mjs"
 assert_status 0 "locator precision report" node "$HERE/locator-report.mjs"
 assert_status 0 "source locator input shapes and search errors" node "$HERE/locate-source.mjs"
+assert_status 0 "framework source hints, stack frames, and source maps" node "$HERE/source-hints.mjs"
 
 # Real Chromium integration. Chrome absence is an explicit, successful skip.
 node "$HERE/e2e.mjs" >"$TMP/e2e.out" 2>"$TMP/e2e.err"

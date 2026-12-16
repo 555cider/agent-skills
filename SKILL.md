@@ -214,13 +214,14 @@ with the failed assertion and artifacts.
 - Read `references/source-location.md` when candidate confidence is not obvious.
 - Read `references/verification.md` before editing or interpreting verifier output.
 - Read `references/safety-policy.md` before any auto-apply decision.
-- Read `references/examples.md` for representative high-confidence and ambiguous outcomes.
+- Read `references/examples.md` for high-confidence and ambiguous outcomes.
 - `assets/picker-runtime.js` is the transient picker runtime.
 - `scripts/dom-picker.mjs` is the zero-dependency Chromium driver and verifier.
-- `scripts/session-ledger.mjs` owns durable FIFO, claim, status, and cancellation transitions.
-- `scripts/cli-options.mjs` is the option parser the driver and locator share.
-- `scripts/locate-source.mjs` is the deterministic local source locator.
-- `scripts/locator-report.mjs` reports locator precision from saved fix results.
+- `scripts/source-hints.mjs` maps framework hints to source.
+- `scripts/session-ledger.mjs` owns FIFO, claim, status, and cancel transitions.
+- `scripts/cli-options.mjs` is the shared option parser.
+- `scripts/locate-source.mjs` is the deterministic source locator.
+- `scripts/locator-report.mjs` reports locator precision from fix results.
 
 ## Forward-test substantial revisions
 
