@@ -95,6 +95,18 @@ class PortReservations(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertNotEqual(int(second.stdout), base)
 
+    def test_unreadable_registered_git_dirs_do_not_block_allocation(self):
+        blocker = self.root / 'not-a-dir'
+        blocker.write_text('file', encoding='utf-8')
+        as_dir = self.root / 'ports-is-dir'
+        (as_dir / 'worktree-ports').mkdir(parents=True)
+        rows = [{'git_dir': str(blocker / 'gitdir'), 'base': 20000},
+                {'git_dir': str(as_dir), 'base': 20010}]
+        (self.root / 'registry.json').write_text(json.dumps(rows), encoding='utf-8')
+        result = self.reserve('fresh')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / 'fresh' / 'worktree-ports').exists())
+
     def test_corrupt_registry_is_not_overwritten(self):
         path = self.root / 'registry.json'
         path.write_text('{broken', encoding='utf-8')

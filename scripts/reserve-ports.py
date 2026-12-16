@@ -70,7 +70,7 @@ def recorded_base(git_dir):
         for line in (Path(git_dir) / 'worktree-ports').read_text(encoding='utf-8').splitlines():
             if line.startswith('WORKTREE_PORT_BASE='):
                 return int(line.split('=', 1)[1])
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         return None
 
 
