@@ -12,6 +12,7 @@ import mimetypes
 import os
 import re
 import sys
+from html.parser import HTMLParser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -173,7 +174,9 @@ def inline(doc, text):
 
     def link(m):
         label, href = m.group(1), html.unescape(m.group(2))
-        if href.startswith("#"):
+        if link_scheme_refused(doc, href):
+            pass
+        elif href.startswith("#"):
             doc.anchors.append((doc.line, href[1:]))
         elif not re.match(r"[a-z][a-z0-9+.-]*:", href, re.I):
             doc.warn(f"relative link '{href}' will break once the HTML is sent elsewhere")
@@ -290,6 +293,87 @@ RE_ITEM = re.compile(r"^(\s*)([-*]|\d+[.)])\s+(.*)$")
 RE_TROW = re.compile(r"^\s*\|.*\|\s*$")
 RE_TSEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 RE_IMG_ONLY = re.compile(r'^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)(?:\{width=(\d+)\})?\s*$')
+UNSAFE_LINK_SCHEMES = ("javascript", "vbscript", "data")
+RE_SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):", re.I)
+RE_REMOTE_URL = re.compile(r"(?:[a-z][a-z0-9+.-]*:)?//", re.I)
+RE_CSS_REMOTE = re.compile(r"""url\(\s*['"]?\s*(?:[a-z][a-z0-9+.-]*:)?//|@import\b""", re.I)
+RESOURCE_ATTRS = ("src", "poster", "data", "background")
+URL_ATTRS = {"href", "xlink:href", "action", "formaction", "to", "from", "values"}
+
+
+def url_scheme(value):
+    m = RE_SCHEME.match(re.sub(r"[\x00-\x20]", "", value))
+    return m.group(1).lower() if m else ""
+
+
+def link_scheme_refused(doc, href, line=None):
+    scheme = url_scheme(href)
+    if scheme in UNSAFE_LINK_SCHEMES:
+        doc.err(f"link '{href}' uses {scheme}:, which a shared document must not carry; "
+                "link to an https:// page or a #section", line)
+        return True
+    return False
+
+
+class RawHtmlCheck(HTMLParser):
+    def __init__(self, doc, first_line):
+        super().__init__(convert_charrefs=False)
+        self.doc, self.first_line, self.in_style = doc, first_line, False
+
+    def line(self, extra=0):
+        return self.first_line + self.getpos()[0] - 1 + extra
+
+    def remote(self, what, extra=0):
+        self.doc.err(f"raw HTML loads a remote resource ({what}); keep the document self-contained", self.line(extra))
+
+    def script(self, what):
+        self.doc.err(f"raw HTML runs script ({what}); keep the document self-contained", self.line())
+
+    def css(self, text, what, multiline=False):
+        m = RE_CSS_REMOTE.search(text)
+        if m:
+            self.remote(what, text[:m.start()].count("\n") if multiline else 0)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.script("<script>")
+        elif tag == "link":
+            self.remote("<link>")
+        self.in_style = tag == "style"
+        for name, value in attrs:
+            name, value = name.lower(), value or ""
+            if name.startswith("on"):
+                self.script(f"{tag} {name}")
+            elif name == "style":
+                self.css(value, f"{tag} style url()")
+            elif name in ("href", "xlink:href") and tag in ("a", "area"):
+                link_scheme_refused(self.doc, value, self.line())
+            elif (name in RESOURCE_ATTRS or name in URL_ATTRS) and url_scheme(value) in ("javascript", "vbscript"):
+                self.script(f"{tag} {name}")
+            elif name in RESOURCE_ATTRS or name in ("href", "xlink:href"):
+                if RE_REMOTE_URL.match(value.strip()):
+                    self.remote(f"{tag} {name}")
+            elif name in ("srcset", "imagesrcset"):
+                if any(RE_REMOTE_URL.match(c.strip()) for c in value.split(",")):
+                    self.remote(f"{tag} {name}")
+
+    handle_startendtag = handle_starttag
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.css(data, "<style> url() or @import", True)
+
+
+def check_raw_html(doc, raw, first_line):
+    checker = RawHtmlCheck(doc, first_line)
+    checker.feed(raw)
+    checker.close()
+
+
 RE_RAW_BLOCK = re.compile(
     r"</?(address|article|aside|audio|blockquote|canvas|details|dialog|div|dl|fieldset|figcaption|figure|footer|"
     r"form|h[1-6]|header|hr|iframe|img|link|main|nav|ol|p|picture|pre|script|section|style|summary|svg|table|"
@@ -444,8 +528,7 @@ def blocks(doc, lines, base):
             while j < len(lines) and lines[j].strip():
                 j += 1
             raw = "\n".join(lines[i:j])
-            if re.search(r"""(?:src|href)\s*=\s*["']https?://""", raw) or re.search(r"<(script|link)\b", raw, re.I):
-                doc.err("raw HTML loads a remote resource or script; keep the document self-contained")
+            check_raw_html(doc, raw, base + i + 1)
             out.append(raw)
             i = j
             continue
@@ -981,7 +1064,7 @@ def build_slides(doc, meta, meta_kv, title, lang, intro, secs, start, css, js):
           f'</div><div class="notes-panel" hidden aria-live="polite"></div>')
     return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>{html.escape(re.sub(r'[`*]', '', title))}</title><style>{css}@media print{{@page{{size:960px 540px;margin:0}}}}</style></head>"
+            f"<title>{html.escape(re.sub(r'[`*]', '', title))}</title><style>{css}@media print{{@page{{size:960px 540px;margin:0;@bottom-center{{content:none}}}}}}</style></head>"
             f'<body class="slides"><main class="deck" aria-roledescription="발표 자료">{"".join(slides)}</main>{ui}'
             f'<dialog class="lightbox"><button type="button" class="close" title="닫기" aria-label="닫기">'
             f'{doc.icon("x", 20)}</button></dialog><script>{js}</script></body></html>')

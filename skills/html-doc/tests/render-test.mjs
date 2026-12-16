@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +90,9 @@ try {
   execFileSync(py, [join(dirname(RENDER), 'build.py'), join(work, 'page.md'), '-o', join(work, 'page.html')], { stdio: 'ignore' });
   const page = render([join(work, 'page.html'), '--pdf', join(work, 'page.pdf')]);
   check('document pdf stays A4', page.report?.pdf?.pageSize === '595x842pt', JSON.stringify(page.report?.pdf));
+  const outlined = path => existsSync(path) && /\/Type\s*\/Outlines/.test(readFileSync(path).toString('latin1'));
+  check('document pdf has bookmarks', outlined(join(work, 'page.pdf')));
+  check('deck pdf has bookmarks', outlined(deckRun.report?.pdf?.path || ''), JSON.stringify(deckRun.report?.pdf));
   const longDeck = deck('long', '## 하나 {icon=flag}\n\n본문\n\n## 넘침 {icon=list}\n\n' + Array.from({ length: 14 }, (_, i) => `문단 ${i + 1}\n`).join('\n'));
   const long = render([longDeck, '--pdf', join(work, 'long.pdf')]);
   check('a slide taller than the canvas fails with its number', long.status === 1 && long.report?.slideOverflow?.some(x => x.slide === 3), long.output);

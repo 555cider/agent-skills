@@ -89,6 +89,11 @@ expect_error() { # name, message
   check "error: $1" $? "exit $EC: $(errors "$1")"
 }
 
+expect_clean() { # label, name
+  build "$2" --strict
+  check "$1" "$EC" "strict exit $EC: $(errors "$2")"
+}
+
 printf -- '---\nkind: 보고\n---\n\n## 설치 {icon=download}\n\n본문.\n' >"$WORK/no-title.md"
 expect_error no-title "front matter needs 'title:'"
 
@@ -100,6 +105,49 @@ expect_error bad-container "unknown container ':::nosuch'"
 
 printf '![원격 그림](https://example.com/a.png)\n' | doc remote-image
 expect_error remote-image "remote image 'https://example.com/a.png'"
+
+printf '[누름](javascript:alert(1)) 참고.\n' | doc link-js
+expect_error link-js "link 'javascript:alert(1)' uses javascript:"
+grep -qF ':7: error:' "$WORK/link-js.err"
+check "error: link-js names the source line" $? "$(errors link-js)"
+
+printf '[누름](DATA:text/html,hi) 참고.\n' | doc link-data
+expect_error link-data "link 'DATA:text/html,hi' uses data:"
+
+printf '[누름](vbscript:msgbox) 참고.\n' | doc link-vbscript
+expect_error link-vbscript "link 'vbscript:msgbox' uses vbscript:"
+
+printf '<p><a href="https://example.com/a">외부 문서</a></p>\n' | doc raw-a-href
+expect_clean "raw HTML link to an https page builds" raw-a-href
+
+printf '<p><abbr title="JavaScript: 소개">JS</abbr></p>\n' | doc raw-title-js
+expect_clean "a title that starts with JavaScript: builds" raw-title-js
+
+printf '<p><a href="javascript:alert(1)">누름</a></p>\n' | doc raw-a-js
+expect_error raw-a-js "link 'javascript:alert(1)' uses javascript:"
+
+printf '<p>\n<img src="//cdn.example.com/a.png" alt="그림">\n</p>\n' | doc raw-src-protocol-relative
+expect_error raw-src-protocol-relative "raw HTML loads a remote resource"
+grep -qF ':8: error:' "$WORK/raw-src-protocol-relative.err"
+check "error: raw-src-protocol-relative names the source line" $? "$(errors raw-src-protocol-relative)"
+
+printf '<div style="background:url(http://example.com/a.png)">본문</div>\n' | doc raw-css-url
+expect_error raw-css-url "raw HTML loads a remote resource"
+
+printf '<style>.a { background: url("//cdn.example.com/a.png") }</style>\n' | doc raw-style-url
+expect_error raw-style-url "raw HTML loads a remote resource"
+
+printf '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" srcset="https://example.com/a.png 2x" alt="그림">\n' | doc raw-srcset
+expect_error raw-srcset "raw HTML loads a remote resource"
+
+printf '<svg viewBox="0 0 10 10"><use href="https://example.com/s.svg#a"/></svg>\n' | doc raw-svg-use
+expect_error raw-svg-use "raw HTML loads a remote resource"
+
+printf '<div onclick="alert(1)">본문</div>\n' | doc raw-onclick
+expect_error raw-onclick "raw HTML runs script"
+
+printf '<p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="점"></p>\n' | doc raw-data-img
+expect_clean "raw HTML with an inline data: image builds" raw-data-img
 
 printf '[다른 절](#nowhere) 참고.\n' | doc missing-anchor
 expect_error missing-anchor "link to '#nowhere' has no target"
@@ -192,11 +240,6 @@ expect_markup "review: on adds a memo button per section" review 'class="memo-bt
 expect_markup "review: on embeds the reader state" review 'id=reader-state' 1
 printf '본문.\n' | doc no-review
 expect_markup "no review: no memo button" no-review 'memo-btn' 0
-
-expect_clean() { # label, name
-  build "$2" --strict
-  check "$1" "$EC" "strict exit $EC: $(errors "$2")"
-}
 
 printf -- '- 상위\n  - 하위 하나\n  - 하위 둘\n' | doc nested-list
 expect_markup "nested list stays a list" nested-list '<ul>' 2

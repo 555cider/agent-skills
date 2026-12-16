@@ -510,7 +510,7 @@ try {
     await evaluate('document.querySelectorAll("details").forEach(details => { details.open = true; })');
     const printed = await send('Page.printToPDF', {
       paperWidth: 8.27, paperHeight: 11.69, printBackground: true, preferCSSPageSize: true,
-      displayHeaderFooter: false, transferMode: 'ReturnAsBase64',
+      displayHeaderFooter: false, generateDocumentOutline: true, transferMode: 'ReturnAsBase64',
     });
     const bytes = Buffer.from(printed.data, 'base64');
     mkdirSync(dirname(pdfPath), { recursive: true });

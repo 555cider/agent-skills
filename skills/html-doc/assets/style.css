@@ -367,7 +367,7 @@ body.theme-soft .mg-dst li.bin{border-radius:16px}
 }
 @media print{
  .card{container-type:inline-size}.card .n{font-size:min(34px,20cqi)}.card .n.long,.card .n.xlong{font-size:min(28px,16cqi)}
- @page{size:A4;margin:14mm 14mm 16mm}
+ @page{size:A4;margin:14mm 14mm 16mm;@bottom-center{content:counter(page) " / " counter(pages);font-size:8.5pt;color:#8a8a8a}}
  :root{--bg:#fff;--card:#fff}
  body{background:#fff;font-size:11pt;line-height:1.6}
  .layout,.layout.has-toc{display:block;max-width:none;padding:0}
