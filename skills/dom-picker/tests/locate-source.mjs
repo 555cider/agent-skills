@@ -57,6 +57,45 @@ try {
   assert.equal(fromSnapshot.status, 0, `a snapshot event is a supported input: ${fromSnapshot.stderr}`);
   assert.equal(fromSnapshot.json.candidates[0].path, "src/Toolbar.tsx");
 
+  const directPaths = (result, family) => result.json.candidates
+    .filter((entry) => entry.signals.some((signal) => signal.direct && signal.family === family)).map((entry) => entry.path).sort();
+  const hintPick = (sourceHints) => ({ attributes: {}, text: "zz-unmatched", sourceHints });
+
+  const cssRepo = repo("css-boundary", { "a.css": "x{}\n", "src/data.css": "y{}\n" });
+  const css = locate(cssRepo, { payload: { picks: [hintPick({ matchedStyles: [{ selectorText: ".zz", sourceUrl: "http://localhost:5173/src/data.css" }] })] } });
+  assert.equal(css.status, 0, css.stderr);
+  assert.deepEqual(directPaths(css, "css-origin"), ["src/data.css"], "a.css is not a path suffix of src/data.css");
+  const cssOnlyRoot = repo("css-root-only", { "a.css": "x{}\n" });
+  const noCss = locate(cssOnlyRoot, { payload: { picks: [hintPick({ matchedStyles: [{ selectorText: ".zz", sourceUrl: "/src/data.css" }] })] } });
+  assert.deepEqual(directPaths(noCss, "css-origin"), []);
+
+  const mono = repo("monorepo", { "apps/a/src/App.tsx": "x\n", "apps/b/src/App.tsx": "x\n", "apps/a/src/Only.tsx": "x\n" });
+  const react = (fileName) => hintPick({ react: [{ component: null, fileName, lineNumber: 3, columnNumber: 5 }] });
+  assert.deepEqual(directPaths(locate(mono, { payload: { picks: [react("/src/App.tsx")] } }), "runtime"), [],
+    "a dev-server path shared by two packages is ambiguous");
+  assert.deepEqual(directPaths(locate(mono, { payload: { picks: [react("/src/Only.tsx")] } }), "runtime"), ["apps/a/src/Only.tsx"]);
+  assert.deepEqual(directPaths(locate(mono, { payload: { picks: [react(join(mono, "apps", "b", "src", "App.tsx"))] } }), "runtime"),
+    ["apps/b/src/App.tsx"], "an absolute path inside the repository is exact");
+  assert.deepEqual(directPaths(locate(mono, { payload: { picks: [react("webpack://app/./src/Only.tsx?abc")] } }), "runtime"), ["apps/a/src/Only.tsx"]);
+  const nested = repo("nested", { "src/App.tsx": "x\n", "web/src/App.tsx": "x\n" });
+  assert.deepEqual(directPaths(locate(nested, { payload: { picks: [react("/elsewhere/web/src/App.tsx")] } }), "runtime"), [],
+    "two path-suffix matches are not resolved by listing order");
+  const rootApp = repo("root-app", { "src/components/Button.tsx": "x\n", "packages/ui/src/components/Button.tsx": "x\n" });
+  assert.deepEqual(directPaths(locate(rootApp, { payload: { picks: [react("/src/components/Button.tsx")] } }), "runtime"),
+    ["src/components/Button.tsx"], "a dev-server path that names a repo-root file exactly wins over a nested package");
+
+  const frameworks = repo("frameworks", { "src/Card.vue": "x\n", "src/routes/+page.svelte": "x\n", "src/Shell.tsx": "x\n" });
+  const nearestFirst = locate(frameworks, { payload: { picks: [hintPick({
+    vue: [{ component: "Card", fileName: "/src/Card.vue" }],
+    svelte: [{ component: null, fileName: "src/routes/+page.svelte", lineNumber: 4, columnNumber: 1 }],
+    react: [{ component: "button", fileName: "/src/Shell.tsx" }, { component: "Layout", fileName: "/src/Card.vue" }],
+  })] } });
+  assert.deepEqual(directPaths(nearestFirst, "runtime"), ["src/Card.vue", "src/Shell.tsx", "src/routes/+page.svelte"]);
+  const runtimeWeight = (path) => nearestFirst.json.candidates.find((entry) => entry.path === path)
+    .signals.filter((signal) => signal.family === "runtime").map((signal) => signal.weight).sort();
+  assert.deepEqual(runtimeWeight("src/Shell.tsx"), [0.58]);
+  assert.deepEqual(runtimeWeight("src/Card.vue"), [0.18, 0.58], "an ancestor hint weighs less than the nearest one");
+
   const unreadablePossible = process.platform === "win32" || process.getuid?.() !== 0;
   if (unreadablePossible) {
     const partial = repo("partial", { "src/Toolbar.tsx": toolbar, "src/Locked.tsx": toolbar });

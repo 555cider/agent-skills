@@ -71,7 +71,7 @@ node scripts/dom-picker.mjs verify --request=/tmp/.../request.json --assertions=
 - Tab/Enter selection, reversible Widen/Narrow history, viewport-aware panel placement, and clamped
   overlay labels improve keyboard, mobile, and zoom use.
 - Picks include locator ladders, accessibility, layout, overflow, pseudo-style, matched CSS, and
-  React hints.
+  React (including React 19 owner stacks via source maps), Vue, and Svelte source hints.
 - A bounded `find` command discovers stable selectors from visible text without requiring custom
   CDP snippets, and `snapshot --session` makes chat-driven picks first-class FIFO work.
 - Source location is deterministic and confidence-gated.

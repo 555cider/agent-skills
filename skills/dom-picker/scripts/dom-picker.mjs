@@ -30,6 +30,7 @@ import {
 } from "./session-ledger.mjs";
 import { CDP, closeChrome, launchChrome, requireWebSocket } from "./chrome-cdp.mjs";
 import { parseOptions } from "./cli-options.mjs";
+import { frameworkProbeExpression, resolveFrameworkHints } from "./source-hints.mjs";
 
 /* `stop --session` asks the long-running driver to shut down through files beside the session
    manifest. A signal cannot do it everywhere: on Windows killing the process runs no handler,
@@ -389,26 +390,14 @@ function extractFrameTree(frameTree) {
   return frames;
 }
 
-async function collectReactHints(connection, selector, contextId) {
-  if (!selector || !contextId) return [];
-  const expression = `(function(){
-    var el;try{el=document.querySelector(${JSON.stringify(selector)});}catch(_){return []}
-    if(!el)return [];
-    var key=Object.keys(el).find(function(k){return k.indexOf('__reactFiber$')===0||k.indexOf('__reactInternalInstance$')===0});
-    var fiber=key&&el[key],out=[],seen={};
-    for(var i=0;fiber&&i<24;i++,fiber=fiber.return){
-      var type=fiber.type,name=typeof type==='string'?type:(type&&(type.displayName||type.name))||null;
-      var source=fiber._debugSource||null;
-      var token=String(name||'')+'|'+String(source&&source.fileName||'')+'|'+String(source&&source.lineNumber||'');
-      if((name||source)&&!seen[token]){seen[token]=1;out.push({component:name,fileName:source&&source.fileName||null,lineNumber:source&&source.lineNumber||null,columnNumber:source&&source.columnNumber||null});}
-    }
-    return out.slice(0,12);
-  })()`;
+async function collectFrameworkHints(connection, selector, contextId, allowedOrigin) {
+  const empty = { react: [], vue: [], svelte: [] };
+  if (!selector || !contextId) return empty;
   try {
-    const result = await evaluate(connection, expression, contextId);
-    return result.result?.value || [];
+    const result = await evaluate(connection, frameworkProbeExpression(selector), contextId);
+    return await resolveFrameworkHints(result.result?.value, { allowedOrigin });
   } catch {
-    return [];
+    return empty;
   }
 }
 
@@ -459,7 +448,7 @@ async function enrichSnapshot(target, pick, captureScreenshot) {
       ...pick,
       frameId: topFrameId,
       sourceHints: {
-        react: await collectReactHints(connection, locator?.selector, defaultContext?.id),
+        ...(await collectFrameworkHints(connection, locator?.selector, defaultContext?.id, urlOrigin(target.url))),
         matchedStyles: await collectMatchedStyles(connection, locator?.selector, styleSheets),
       },
     };
@@ -890,7 +879,7 @@ class PickerSession {
       const locator = (pick.locators || []).find((item) => item.unique && item.selector) || (pick.locators || [])[0];
       const defaultContext = this.defaultContextForFrame(pick.frameId);
       pick.sourceHints = {
-        react: await collectReactHints(this.connection, locator?.selector, defaultContext?.id),
+        ...(await collectFrameworkHints(this.connection, locator?.selector, defaultContext?.id, this.allowedOrigin)),
         matchedStyles: pick.frameId === this.topFrameId ? await collectMatchedStyles(this.connection, locator?.selector, this.styleSheets) : [],
       };
       enrichedPicks.push(pick);

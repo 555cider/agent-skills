@@ -115,10 +115,21 @@ function suffixHint(value, files) {
   if (!value) return null;
   let decoded = String(value);
   try { decoded = decodeURIComponent(decoded); } catch { /* keep original */ }
-  decoded = decoded.replace(/^webpack:\/\/?/, "").replace(/^file:\/\//, "").replace(/^https?:\/\/[^/]+/, "").replace(/^\/@fs\//, "/");
-  decoded = decoded.split(/[?#]/)[0].replace(/\\/g, "/");
-  const direct = files.find((file) => decoded.endsWith(`/${file}`) || decoded === file || decoded.endsWith(file));
-  if (direct) return direct;
+  decoded = decoded.replace(/^webpack(?:-internal)?:\/\/[^/]*/, "/").replace(/^file:\/\//, "").replace(/^https?:\/\/[^/]+/, "")
+    .replace(/^\/@fs\//, "/");
+  decoded = decoded.split(/[?#]/)[0].replace(/\\/g, "/").replace(/\/(?:\.\/)+/g, "/").replace(/\/{2,}/g, "/");
+  const native = decoded.replace(/^\/(?=[A-Za-z]:\/)/, "");
+  if (isAbsolute(native)) {
+    const exact = normalizePath(repoRoot, native);
+    if (exact && fileSet.has(exact)) return exact;
+  }
+  const tail = decoded.startsWith("/") ? decoded : `/${decoded}`;
+  const matches = files.filter((file) => tail.endsWith(`/${file}`) || `/${file}`.endsWith(tail));
+  if (matches.length > 1) {
+    const rooted = matches.find((file) => `/${file}` === tail);
+    if (rooted) return rooted;
+  }
+  if (matches.length) return matches.length === 1 ? matches[0] : null;
   const base = decoded.split("/").pop();
   const basenameMatches = files.filter((file) => file.split("/").pop() === base);
   return basenameMatches.length === 1 ? basenameMatches[0] : null;
@@ -179,10 +190,15 @@ for (const pick of picks) {
   addSignal("text", "visible text", cleanText(pick.text, 120), 0.34);
   addSignal("text", "accessible name", cleanText(pick.accessibleName, 120), 0.3);
   for (const nearby of (pick.nearbyText || []).slice(0, 5)) addSignal("nearby", "nearby text", cleanText(nearby, 120), 0.13);
-  for (const hint of pick.sourceHints?.react || []) {
-    const hinted = suffixHint(hint.fileName, files);
-    addDirect("runtime", `React source ${hint.component || "component"}`, hinted, 0.58);
-    if (hint.component && hint.component.length >= 3) addSignal("component", `React component ${hint.component}`, hint.component, 0.28);
+  for (const [framework, key] of [["React", "react"], ["Vue", "vue"], ["Svelte", "svelte"]]) {
+    const hints = pick.sourceHints?.[key];
+    let nearest = true;
+    for (const hint of Array.isArray(hints) ? hints : []) {
+      const hinted = suffixHint(hint.fileName, files);
+      addDirect("runtime", `${framework} source ${hint.component || "component"}`, hinted, nearest ? 0.58 : 0.18);
+      if (hinted) nearest = false;
+      if (hint.component && hint.component.length >= 3) addSignal("component", `${framework} component ${hint.component}`, hint.component, 0.28);
+    }
   }
   for (const rule of pick.sourceHints?.matchedStyles || []) {
     const hinted = suffixHint(rule.sourceUrl, files);
