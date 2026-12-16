@@ -1,0 +1,36 @@
+:root {
+  --faint: #c8c8c8;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  background: #ffffff;
+  color: #111111;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+.muted {
+  color: #b0b0b0;
+}
+
+.tokened {
+  color: var(--faint);
+}
+
+.panel {
+  background: #3a3a3a;
+  padding: 8px;
+}
+
+.panel .dim {
+  color: #5a5a5a;
+}
+
+.loud {
+  color: #c0c0c0 !important;
+}
+
+p.loud {
+  color: #111111;
+}

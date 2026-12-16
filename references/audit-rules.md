@@ -31,6 +31,8 @@ WCAG text contrast is a confirmed `Fail` below 4.5:1 for normal text or 3:1 for 
 
 - `zoom-200` halves the desktop CSS viewport and doubles its scale, then reruns layout, target, and keyboard checks.
 - `reflow-320` uses a 320 CSS-px desktop viewport and fails page-level horizontal scrolling. An intentionally two-dimensional surface must scroll internally or use `data-ui-audit-reflow-exempt="true"` with a documented reason.
+- `text-spacing` injects the WCAG 1.4.12 override (line height 1.5, letter spacing 0.12em, word spacing 0.16em, paragraph spacing 2em, all `!important`) before the app loads, on every viewport, then reruns every document rule; `textClip`, `nonScrollableOverflow`, and `horizontalOverflow` are the ones the override usually trips. Polish signals are dropped in that cell; findings and required advisories stay.
+- The `forced-colors` theme emulates a dark Windows contrast theme. Chrome computes the forced values, so the colour rules, the keyboard probe, and the icon checks read what the user sees: `box-shadow` and gradient backgrounds compute to `none`, background colours become `Canvas`, `url()` background images and SVG fills other than `currentColor` keep their own colours. `more-contrast` only sets `prefers-contrast: more`; it catches the page's own high-contrast overrides.
 - Target size is checked in every pointer-capable layout. A target below 24×24 CSS px fails only when the WCAG spacing exception also fails. Inline text links are exempt; essential/equivalent cases may use `data-ui-audit-target-exempt="true"` or a whitelist entry.
 - The 24–44px mobile comfort range is an optional advisory, not a conformance failure.
 - The detector intentionally does not recurse into open shadow roots or inspect pixels/semantics inside `iframe`, `canvas`, `object`, or `embed`. Every visible such surface produces a required `uninspectedSurface` advisory. Resolve it with separate rendered evidence, or add `data-ui-audit-surface-exempt="<reason>"` to that exact host only when equivalent evidence already exists; an empty reason does not exempt it.
@@ -47,6 +49,28 @@ WCAG text contrast is a confirmed `Fail` below 4.5:1 for normal text or 3:1 for 
 - Keyboard traversal counts the summary of closed `<details>` and excludes its hidden descendants; counting those descendants makes a valid dialog focus trap look incomplete.
 - Phone cells (`isMobile: true`) are touch-emulated: `(hover: hover)` and `(pointer: fine)` styles do not apply there, so hover-gated reveals render as they do on a phone.
 
+### Accessible names
+
+`unlabeledInput`, `emptyInteractiveTarget`, `placeholderAsOnlyLabel`, `labelInName`, and the
+button-craft name (`buttonVariantSprawl`, `duplicateActionInGroup`) read one accessible name per
+control. Before the first rule pass of a cell the runner lists the rendered buttons, links,
+fields, and widget roles (`window.__uiAuditNameTargets()`), asks Chrome for each one's computed
+name with CDP `Accessibility.getPartialAXTree` (sent concurrently), and hands the names back to
+the page (`window.__uiAuditReceiveNames`). The source Chrome used becomes `nameFrom`
+(`aria-labelledby`, `aria-label`, `label`, `value`, `contents`, `title`, `placeholder`, `alt`).
+Measured on Chrome: 100 controls in 4,400 nodes 33ms, 1,000 controls 190ms, 4,000 controls in
+94,000 nodes 1.2s; `getFullAXTree` plus a node lookup took 2–5× longer with a 9–30MB reply, so
+the per-element call is the one used.
+
+`audit.js` injected without the runner (MCP, DevTools, Playwright `evaluate`) has no browser
+names and falls back to a simplified computation in accname order: `aria-labelledby` (referenced
+text), `aria-label`, button `value`, `<label>`, rendered content (`img` alt, `svg > title`,
+`aria-hidden` left out), `title`, `placeholder`. It does not follow `aria-label` or hidden
+content inside a referenced element, CSS generated content, or embedded-control values. A
+control added after the runner collected names also falls back. Each signal that depends on a
+name records `measured.nameComputation: "browser" | "simplified"`; the runner's
+`coverage.matrix[].accessibleNames` records the collection.
+
 ### Cautions when reading results
 
 - Unioning rule names across scroll positions so a top report masks a missing rule in a later viewport report.
@@ -56,7 +80,7 @@ WCAG text contrast is a confirmed `Fail` below 4.5:1 for normal text or 3:1 for 
 - Claiming a modal trap from DOM structure without trusted forward and reverse Tab input.
 - Reading the DOM after the Escape probe and treating it as cell evidence; the probe closes dialogs on purpose and runs last for that reason.
 - Reporting wrapped tabs or a hamburger on a mobile cell; both rules are desktop-only by design.
-- Treating a placeholder as the field's label. `unlabeledInput` covers a control with no accessible name at all; `placeholderAsOnlyLabel` covers the aria-labeled control whose only *visible* naming text vanishes at the first keystroke.
+- Treating a placeholder as the field's label. `unlabeledInput` covers a control with no accessible name, or one named only by its placeholder (Chrome does name a field by its placeholder); `placeholderAsOnlyLabel` covers the control named another way whose only *visible* naming text vanishes at the first keystroke.
 - Reporting `alt=""` as a missing alternative text. An empty `alt` is an explicit declaration that the image carries no information, which is the right answer for decoration; `imageMissingAlt` fires only when the attribute is absent entirely.
 - Reading a silent `selectAutoSubmit` as proof that nothing auto-submits. Only inline `onchange` attributes are visible to the DOM pass; a listener added with `addEventListener` is not, and belongs to a functional interaction test.
 - Demanding a skip link on a page that already has a `main` landmark. The landmark is itself a bypass mechanism, which is why `skipLinkMissing` fires only when neither route exists.
@@ -105,8 +129,17 @@ Required control boundaries and icon-only control graphics (WCAG 1.4.11).
   and fill against the adjacent rendered background. At least one required cue must
   reach `3:1`; compare the unrounded ratio and round only report evidence.
 - **Icon-only controls:** when a button/link has no visible letter or number, compare
-  its symbol or SVG fill/stroke paints with the immediate control surface. A single
-  solid paint below `3:1` is an auto-measured `Fail`.
+  its symbol, SVG shape fill/stroke paints, and the `background-color` of any mask-image
+  icon (on the control, a descendant, or their `::before`/`::after`) with the immediate
+  control surface (the parent's surface when the control itself is masked). A stroked
+  shape whose fill encloses no area (an open line path without `fill="none"`) counts only
+  its stroke. A single solid paint below `3:1` is an auto-measured `Fail`.
+- **Forced colors:** when `(forced-colors: active)` matches and a named icon-only control
+  (at most 96px a side) has no SVG, symbol, mask, image element, pseudo-element glyph, or
+  bordered shape (a descendant, or its own `::before`/`::after` such as a CSS chevron), its
+  gradient or colour-fill icon was removed: `Fail`. When its only
+  graphic is a `url()` background or `content: url()` image, which keeps its own colours on
+  the forced `Canvas`, it is `Risk/needs-visual`.
 - **Review fallback:** gradients, images, filters, border images, shadows, indeterminate
   backgrounds, or multiple icon paints with a low-contrast part become
   `Risk/needs-visual`, not an invented failure.
@@ -180,6 +213,7 @@ Content present in the DOM but rendered box collapsed to ~0 (broken flex/height 
 - **Method:** an enabled submit or explicitly primary-marked button; flag if its fill
   `saturation < 0.25` AND fill-vs-page contrast `< 1.5:1` (pale, blends in → reads disabled).
   Ghost/outline buttons are skipped, and arbitrary largest buttons are never assumed primary.
+  Skipped under forced colors, where every button takes the same system colours.
 
 ## selectedStateAmbiguity — `Risk` — visual-judgment
 Segmented/tab/radio groups where the wrong item looks active.
@@ -274,6 +308,11 @@ A plain data table whose numeric cells are tinted by value (heat-map background)
   `focusIndicatorReview` as a required `needs-visual` advisory instead of inventing a ratio.
 - **Coverage guard:** the first programmatically positioned traversal target is not used for
   focus-visibility claims; subsequent targets require trusted keyboard input.
+- **Forced colors:** a `box-shadow` ring computes to `none`, so a control whose only focus
+  cue is a shadow fails. Chrome turns the outline and border colour of the focused element to
+  `Highlight`; a bordered control passes on that border, while a colour change on a zero-width
+  border or a `none` outline is not counted. A transparent outline beside the shadow ring
+  becomes visible and passes.
 
 ## layoutShiftCLS — `Fail`(>0.25) / `Risk`(>0.1) — auto-measured
 - **Method:** reads a CLS accumulator populated by a `layout-shift` PerformanceObserver. The
@@ -306,8 +345,13 @@ A plain data table whose numeric cells are tinted by value (heat-map background)
 - **FP guards:** skips hidden/exempt elements; ignores elements inside `pre`, `code`, `svg`, `math`, `script`, or `style`.
 
 ## unlabeledInput — `Risk` — auto-measured
-- **Method:** Finds visible, non-exempt form controls (`input`, `select`, `textarea`). Flags controls that lack a `<label>` wrapper, a `<label>` associated via `id`/`for`, or accessible labeling attributes (`aria-label`, `aria-labelledby`, `title`). Excludes non-labeled input types like `hidden`, `submit`, `button`, `image`, `reset`.
-- **Threshold:** presence of form control without accessible label/name.
+- **Method:** Finds visible, non-exempt form controls (`input`, `select`, `textarea`) and reads
+  their accessible name (see "Accessible names" under Cross-rule notes). Flags a control whose
+  name is empty or comes only from its `placeholder`. Excludes non-labeled input types like
+  `hidden`, `submit`, `button`, `image`, `reset`.
+- **Threshold:** no name from a `<label>`, `aria-labelledby`, `aria-label`, or `title`. An
+  `aria-labelledby` that resolves to empty text names nothing; an empty `<label>` labels nothing.
+- **Evidence:** `measured.accessibleName`, `nameFrom`, `nameComputation`.
 
 ## lineLength — `Polish` — auto-measured
 - **Method:** Finds visible block-level text containers (`p`, `article`, `section`, `div`, `span`) with direct text content longer than `lineLenMax` (default `95` characters). Checks if the inner rendered width exceeds the readable limit (`lineLenMax * fontSize * 0.45`).
@@ -349,7 +393,8 @@ A plain data table whose numeric cells are tinted by value (heat-map background)
   CSSOM does not expose a reliable numeric used value.
 - This is readability guidance, not a WCAG AA failure. WCAG text-spacing
   conformance requires content to survive user overrides, not every authored
-  paragraph to start at `1.5`.
+  paragraph to start at `1.5`; the `text-spacing` adaptation applies that override
+  and reruns the clipping and overflow rules.
 
 ## textWrapFill — `Polish` — auto-measured
 Text should fill the width it is given and wrap at the edge. One finding per block and kind
@@ -400,9 +445,55 @@ Text should fill the width it is given and wrap at the edge. One finding per blo
   because computed styles hold px.
 
 ## emptyInteractiveTarget — `Fail` — auto-measured
-- **Method:** Finds visible interactive elements (`button`, `a`, `[role=button]`) with zero text content, no visible child images/SVGs, and no accessible name (`aria-label`, `title`).
+- **Method:** Finds visible interactive elements (`button`, `a`, `[role=button]`) with zero text content, no visible child images/SVGs, and an empty accessible name (see "Accessible names").
 - **Threshold:** presence of empty, unlabeled interactive control.
 - **FP guards:** ignores hidden/exempt elements.
+
+## labelInName — `Fail` / `Risk` — auto-measured
+The visible label is not part of the accessible name (WCAG 2.5.3 Label in Name). A speech-input
+user says what they see ("저장 누르기"); a control named `save` does not answer.
+- **Candidates:** visible, non-exempt elements with a non-empty `aria-label` or
+  `aria-labelledby` whose role takes its name from content: `button`, `a[href]`,
+  `input[type=button|submit|reset]` (the visible label is the `value`), and `role=button`,
+  `link`, `checkbox`, `radio`, `switch`, `tab`, `menuitem`, `menuitemcheckbox`,
+  `menuitemradio`, `option`, `treeitem`. Same candidate set as axe-core 4.14
+  `label-content-name-mismatch` (widget roles that support name from content).
+- **Visible text:** rendered text nodes inside the control; for an `input` only the `value` of
+  `type=button|submit|reset` (a checkbox's `value` is not shown). Left out: sr-only/clipped text,
+  text inside `svg` or `kbd` (shortcut keys), and text set in an icon font (font family matching `icon`, `Material
+  Icons`, `Material Symbols`; the ligature name `tune` is an icon, not a label).
+  `aria-hidden` text that is painted still counts.
+- **Normalisation (both sides):** Unicode NFKC (full-width `ＳＡＶＥ` → `save`), lower case,
+  parenthesised text removed (`Export (CSV)` → `export`), every character that is not a
+  letter, digit, or combining mark becomes a space (punctuation, symbols, emoji, Private Use
+  Area glyphs), then words by `Intl.Segmenter` (word granularity; Japanese and Chinese split
+  without spaces), else by spaces.
+- **Skip (not interpretable):** visible text that leaves no words, or a single non-digit
+  character (`×`, `B`, `새`): the rule cannot tell an icon letter from a label. Same for a name
+  that normalises to one such character.
+- **Left out of the visible words:** words made only of digits (a count badge `3`, `+99`, a
+  tab's `12`). In a `checkbox`, `radio`, `switch`, `menuitemcheckbox`, or `menuitemradio`, state
+  words (`on`, `off`, `yes`, `no`, `checked`, `enabled`, `켬`, `끔`, `켜짐`, `꺼짐`, `사용`,
+  `미사용`, `선택`, `해제` and their pairs) are its state, not its label.
+- **Skip (state text):** a state role named by `aria-labelledby` pointing at visible text outside
+  it: that text is its visible label, and everything it shows inside is state.
+- **Threshold:** the visible words must appear in order as a contiguous run of words in the
+  name. A Hangul word may match a name word that starts with it, so particles and endings
+  attach: 「저장」 passes `저장하기` and `문서 저장`, 「파일 저장」 passes `파일을 저장하기`,
+  「저장」 fails `save`. More than 6 visible words (a whole-card or row link holding a title,
+  price, and status) is `Risk` instead of `Fail` (`threshold.failMaxWords`): which of those
+  words is the label needs a look.
+- **Evidence:** `measured.visibleText`, `accessibleName`, `nameFrom`, `nameComputation`,
+  `labelWords`, `nameWords`.
+- **Differences from axe-core:** NFKC folding, the Hangul suffix match, and the state-text skip are ours (axe
+  compares whole words only, so it reports `저장` against `저장하기`); icon fonts are
+  recognised by font family, not by axe's canvas ligature measurement; axe's
+  `valueTextRoles` option and its `aa`/`abc` symbolic-text list are not modelled.
+- **Limits:** a Hangul word also matches a longer unrelated word with the same start
+  (`저장` in `저장소`). A visible label outside the control (a checkbox's `<label>`) is not
+  compared, as in axe.
+- **Source:** WCAG 2.2 SC 2.5.3 and its Understanding document; rule definition from
+  axe-core 4.14 `label-content-name-mismatch` (MPL-2.0; definition only, no code) and ACT rule `2ee8b8`.
 
 ## misalignedRowItems — `Polish` — auto-measured
 - **Method:** Finds horizontally adjacent siblings with similar heights. Compares vertical center values.
@@ -446,12 +537,16 @@ Text should fill the width it is given and wrap at the edge. One finding per blo
 - **Threshold:** clickable element lacks `cursor: pointer`.
 - **FP guards:** ignores hidden/exempt elements.
 
-## zoom-200 / reflow-320 — adaptation matrix checks
+## zoom-200 / reflow-320 / text-spacing — adaptation matrix checks
 - `zoom-200` halves the selected desktop CSS viewport and doubles its device scale, then
   reruns document/layout/keyboard rules to catch 200% text loss and clipping.
 - `reflow-320` uses a 320 CSS-px desktop viewport. Page-level horizontal overflow fails;
   internally scrollable data surfaces pass. A documented essential two-dimensional surface
   may use `data-ui-audit-reflow-exempt=true`.
+- `text-spacing` (WCAG 1.4.12) keeps the viewport, injects the spacing override before the
+  app's code, proves it on the first paragraph, and reruns document/layout/keyboard rules.
+  A fixed `height` or `width` with `overflow: hidden` around text becomes a `textClip` Fail;
+  a box that sizes with `min-height`/`min-width` passes. It runs on phone cells too.
 - Adaptations are cell dimensions recorded in coverage rather than detector rule names;
   every signal's `cell.adaptation` identifies the failing mode.
 
@@ -482,14 +577,16 @@ parallel panels whose positions stay put.
 A field whose only visible naming text is its placeholder (WCAG 3.3.2).
 - **Method:** inspect visible controls with a non-empty `placeholder`. Pass when a visible
   `<label>` wraps or references the control, or `aria-labelledby` resolves to a visible
-  non-empty element. Otherwise report when the control still carries an accessible name
-  (`aria-label`, `aria-labelledby`, `title`) — the placeholder is then the only label the
-  eye ever gets, and it disappears at the first keystroke.
-- **Threshold:** no visible label element + an accessible name present.
+  non-empty element. Otherwise report when the control's accessible name comes from anything
+  but the placeholder (`aria-label`, `aria-labelledby`, `title`, an sr-only `<label>`) — the
+  placeholder is then the only label the eye ever gets, and it disappears at the first keystroke.
+- **Threshold:** no visible label element + a non-placeholder accessible name.
 - **FP guards:** `type=search` and controls inside `[role=search]` are exempt (the
   magnifying-glass convention). Input types that render no placeholder are skipped.
-  Mutually exclusive with `unlabeledInput`, which owns the case where nothing names the
-  control at all. A visually-hidden label does not count as a visible label.
+  Mutually exclusive with `unlabeledInput`, which owns the case where nothing but the
+  placeholder names the control. A visually-hidden label does not count as a visible label.
+- **Evidence:** `measured.accessibleName`, `accessibleNameSource` (where the name came from),
+  `nameComputation`.
 
 ## modalEscapeUnhandled — `Fail` — trusted auto-measurement
 Escape is the exit users try before reading anything.
@@ -810,8 +907,7 @@ Shared candidate set for the two button rules: visible, enabled `button`, `[role
 with another widget role (tab, menu item, option, switch, checkbox, radio) is that widget,
 not a button. A control nested in another button or link is part of it. Icon-only means no
 visible letter or digit (sr-only text and `aria-hidden` glyphs do not count). The name is the
-simplified accessible name (`aria-label`, `aria-labelledby`, content, `value`, `title`),
-whitespace collapsed and case folded.
+accessible name (see "Accessible names"), whitespace collapsed and case folded.
 
 ## buttonVariantSprawl — `Polish` (count) / `Risk` (same name) — auto-measured / visual-judgment
 Too many button looks on one screen, or one action drawn two ways.

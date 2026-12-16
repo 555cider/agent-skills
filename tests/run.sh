@@ -96,6 +96,22 @@ JS
 EC=$?
 assert_exit "each scroll report proves its own audit rule coverage" 0
 
+node --input-type=module - "$HERE/../scripts/source-locations.mjs" >"$WORK/out" 2>"$WORK/err" <<'JS'
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { suffixHint } = await import(pathToFileURL(process.argv[2]).href);
+const listing = files => ({ root: resolve('repo'), files, fileSet: new Set(files) });
+assert.equal(suffixHint('http://localhost:5173/a.css', listing(['a.css', 'src/data.css'])), 'a.css');
+assert.equal(suffixHint('http://localhost:5173/src/data.css?t=1', listing(['a.css', 'src/data.css'])), 'src/data.css');
+assert.equal(suffixHint('http://localhost:5173/src/data.css', listing(['a.css'])), null);
+assert.equal(suffixHint('http://localhost:5173/src/App.css', listing(['web/src/App.css', 'admin/src/App.css'])), null);
+assert.equal(suffixHint('/@fs/' + resolve('repo', 'admin/src/App.css').replace(/\\/g, '/'), listing(['web/src/App.css', 'admin/src/App.css'])), 'admin/src/App.css');
+JS
+EC=$?
+assert_exit "source paths match on a path boundary and only when one file fits" 0
+
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$HERE/fixtures" >"$WORK/http.log" 2>&1 &
 SERVER_PID=$!
@@ -272,6 +288,46 @@ if [ "$EC" -ne 0 ]; then
   fail "fixture contract details" "$(cat "$WORK/contract.err" 2>/dev/null | tr '\n' '|' | head -c 1200)"
 fi
 
+# ---- audit.js injected without the runner (MCP/DevTools path) falls back to the simplified name ----
+node --input-type=module - "$HERE/../scripts" "http://127.0.0.1:$PORT/label-in-name.html" >"$WORK/out" 2>"$WORK/err" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const [scripts, url] = process.argv.slice(2);
+const { launchChrome, closeChrome, CDP } = await import(pathToFileURL(join(scripts, 'chrome-cdp.mjs')).href);
+const chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu'], profilePrefix: 'ui-audit-profile-' });
+let cdp;
+try {
+  cdp = await CDP.connect(chrome.wsUrl);
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  await cdp.send('Page.enable', {}, sessionId);
+  const loaded = cdp.once('Page.loadEventFired', sessionId);
+  await cdp.send('Page.navigate', { url }, sessionId);
+  await loaded;
+  await cdp.send('Runtime.evaluate', { expression: readFileSync(join(scripts, 'audit.js'), 'utf8') }, sessionId);
+  const result = await cdp.send('Runtime.evaluate', { expression: 'JSON.stringify(window.__uiAudit({}))', returnByValue: true }, sessionId);
+  const report = JSON.parse(result.result.value);
+  const hits = rule => report.findings.concat(report.advisories).filter(f => f.rule === rule);
+  const ids = rule => hits(rule).map(f => f.selector).sort();
+  assert.deepEqual(ids('labelInName'), ['#card-link', '#hidden-labelledby', '#ko-save-en', '#link-mismatch', '#submit-mismatch', '#tab-mismatch']);
+  assert.equal(hits('labelInName').find(f => f.selector === '#card-link').severity, 'Risk');
+  assert.ok(hits('labelInName').every(f => f.measured.nameComputation === 'simplified'), JSON.stringify(hits('labelInName')));
+  assert.deepEqual(ids('unlabeledInput'), ['#empty-ref-input']);
+  assert.deepEqual(ids('placeholderAsOnlyLabel'), ['#sr-label-input']);
+} finally {
+  if (cdp) cdp.close();
+  await closeChrome(chrome);
+}
+JS
+EC=$?
+assert_exit "audit.js without the runner names controls by the simplified computation" 0
+if [ "$EC" -ne 0 ]; then
+  fail "simplified name details" "$(tr '\n' '|' <"$WORK/err" | head -c 600)"
+fi
+
 # ---- a missing route is unverified coverage, not an empty green audit ----
 audit missing-route "$(config_file "{\"routes\":[\"/missing.html\"],\"viewports\":[$M_VP],$BASE_CFG}")"
 assert_exit "missing route blocks audit" 1
@@ -284,6 +340,7 @@ for CASE in \
   'empty-routes|{"routes":[]}' \
   'theme-init|{"themes":["app-dark"]}' \
   'state-mock|{"stateMocks":{"default":[{"pattern":"**/api/items","minMatches":0,"body":[]}]}}' \
+  'source-probe|{"sourceProbe":{"maxPerRule":-1}}' \
   "setup-upload|{\"stateSetups\":{\"open\":{\"actions\":[{\"type\":\"upload\",\"selector\":\"#a\",\"files\":[\"$UPLOAD_MISSING\"]}],\"expect\":[{\"selector\":\"#a\"}]}}}"; do
   NAME="${CASE%%|*}"; EXTRA="${CASE#*|}"
   CFG="$(config_file "$(node -e 'const extra=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify({routes:["/clean.html"],viewports:[{name:"m",width:390,height:844,isMobile:true,dpr:1}],themes:["light"],states:["default"],scrollPositions:["top"],...extra}))' "$EXTRA")")"
@@ -296,6 +353,29 @@ done
 audit theme-error "$(config_file "{\"routes\":[\"/clean.html\"],\"viewports\":[$M_VP],\"themes\":[\"broken\"],\"states\":[\"default\"],\"scrollPositions\":[\"top\"],\"themeInitScripts\":{\"broken\":\"throw new Error('theme boom')\"}}")"
 assert_exit "theme init failure blocks coverage" 1
 check_py "theme init error is preserved" theme-error 'assert "theme boom" in cells[0]["error"], cells'
+
+# ---- built-in contrast themes set every media feature in one emulation call ----
+audit contrast-themes "$(config_file "{\"routes\":[\"/high-contrast.html\"],\"viewports\":[$D_VP],\"themes\":[\"forced-colors\",\"more-contrast\"],\"states\":[\"default\"],\"adaptations\":[],\"scrollPositions\":[\"top\"]}")"
+check_py "forced-colors and more-contrast cells record their emulated media" contrast-themes '
+by = {c["theme"]: c for c in cells}
+assert all(c["status"] == "checked" and c["themeDriver"] == "media" for c in cells), cells
+media = lambda theme: {f["name"]: f["value"] for f in by[theme]["themeMedia"]}
+assert media("forced-colors") == {"prefers-color-scheme": "dark", "forced-colors": "active", "prefers-contrast": "more"}, by["forced-colors"]
+assert media("more-contrast") == {"prefers-color-scheme": "light", "prefers-contrast": "more"}, by["more-contrast"]
+assert by["forced-colors"]["reducedMotionProbe"]["status"] == "checked", by["forced-colors"]'
+
+# ---- text spacing runs on phone cells too and fails only where the override clips ----
+audit text-spacing "$(config_file "{\"routes\":[\"/text-spacing.html\"],\"viewports\":[$M_VP],\"themes\":[\"light\"],\"states\":[\"default\"],\"adaptations\":[\"text-spacing\",\"zoom-200\"],\"scrollPositions\":[\"top\"]}")"
+check_py "text-spacing cell records an author !important override, owns the clip findings, and emits no Polish" text-spacing '
+assert [c["adaptation"] for c in cells] == ["none", "text-spacing"], cells
+spaced = cells[1]
+assert spaced["status"] == "checked" and spaced["textSpacing"]["status"] == "applied", spaced
+assert spaced["textSpacing"]["measuredOn"] == "p" and spaced["textSpacing"]["overridden"] == {"paragraphSpacing": 0}, spaced
+assert not any(a["severity"] == "Polish" and any(c["adaptation"] == "text-spacing" for c in a["cells"]) for a in advisories), advisories
+assert spaced["suppressed"]["adaptation"] >= 1 and any(a["rule"] == "bodyTextAlignment" for a in advisories), (spaced["suppressed"], advisories)
+clips = [f for f in findings if f["rule"] == "textClip"]
+assert {f["selector"].split("#")[-1] for f in clips} == {"fixed-card", "fixed-badge"}, clips
+assert all({c["adaptation"] for c in f["cells"]} == {"text-spacing"} for f in clips), clips'
 
 # ---- whitelist suppresses ALL matching instances and their subtree ----
 # adbanners.html has two low-contrast `.ad-banner` slots. The buggy safeMatch only compared the
@@ -326,6 +406,47 @@ twins = [f["selector"] for f in findings if f["rule"] == "effectiveContrast" and
 assert not any("twin-c" in s for s in twins), twins
 assert any("twin-a" in s for s in twins) and any("twin-b" in s for s in twins), twins'
 
+# ---- findings carry the winning declaration's file, line, and column as source candidates ----
+# Run from the fixture directory: sourceProbe.root defaults to the working directory, so paths
+# come back relative to it. Expected lines are read from the fixtures, not hard-coded.
+at_of() { awk -v s="$2" 'index($0,s){print NR "," index($0,s); exit}' "$HERE/fixtures/$1"; }
+SRC_MUTED="$(at_of source-locations.css 'color: #b0b0b0')"
+SRC_BODY_BG="$(at_of source-locations.css 'background: #ffffff')"
+SRC_TOKEN="$(at_of source-locations.css '--faint: #c8c8c8')"
+SRC_LOUD="$(at_of source-locations.css 'color: #c0c0c0 !important')"
+SRC_EMBEDDED="$(at_of source-locations.html 'color: #bdbdbd')"
+SRC_ROW_HOVER="$(at_of hover-motion.html 'background:#2a2a2a')"
+(cd "$HERE/fixtures" && audit source-locations "$(config_file "{\"routes\":[\"/source-locations.html\",\"/hover-motion.html\",\"/focus-indicator.html\"],\"viewports\":[$D_VP],$BASE_CFG}")")
+check_py "source candidates name the stylesheet, style element, style attribute, token, and !important winner" source-locations "
+by = {f['selector']: f for f in findings if f['rule'] == 'effectiveContrast'}
+def at(entry): return (entry.get('line'), entry.get('column'))
+color = by['#external']['source'][0]
+assert color['property'] == 'color' and color['origin'] == 'stylesheet' and color['ruleSelector'] == '.muted', color
+assert color['path'] == 'source-locations.css' and color['url'].endswith('/source-locations.css') and at(color) == ($SRC_MUTED), color
+bg = by['#external']['source'][1]
+assert bg['property'] == 'background' and bg['element'] == 'ancestor' and at(bg) == ($SRC_BODY_BG), bg
+token = by['#token']['source'][0]['token']
+assert token['property'] == '--faint' and token['value'] == '#c8c8c8' and at(token) == ($SRC_TOKEN), token
+inline = by['#inline']['source'][0]
+assert inline['origin'] == 'inline-style' and inline['path'] == 'source-locations.html' and 'line' not in inline, inline
+embedded = by['#embedded']['source'][0]
+assert embedded['origin'] == 'style-element' and embedded['path'] == 'source-locations.html' and at(embedded) == ($SRC_EMBEDDED), embedded
+loud = by['#loud']['source'][0]
+assert loud['important'] is True and loud['value'] == '#c0c0c0' and at(loud) == ($SRC_LOUD), loud
+row = next(f for f in findings if f['rule'] == 'hoverStateContrast' and f['selector'] == '#row-edit')
+assert [(s['ruleSelector'], at(s)) for s in row['source'] if s['property'] == 'background'] == [('#row-table tr:hover', ($SRC_ROW_HOVER))], row['source']
+focus = next(f for f in findings if f['rule'] == 'focusIndicatorMissing' and f['selector'] == '#bad-focus')
+assert any(s['property'] == 'outline' and s['value'] == 'none' and ':focus' in s['ruleSelector'] for s in focus['source']), focus['source']
+assert not any('source' in s for s in findings + advisories if s['rule'] in ('scriptError', 'modalEscapeUnhandled')), 'unmapped rule got a source'
+proof = next(c for c in cells if c['route'] == '/source-locations.html')['sourceProbe']
+assert proof['status'] == 'checked' and proof['looked'] == proof['located'] == 6 and proof['overCap'] == 0, proof"
+(cd "$HERE/fixtures" && audit source-cap "$(config_file "{\"routes\":[\"/source-locations.html\"],\"viewports\":[$D_VP],$BASE_CFG,\"sourceProbe\":{\"maxPerRule\":2}}")")
+check_py "source lookups stop at sourceProbe.maxPerRule per rule and cell" source-cap '
+contrast = [f for f in findings if f["rule"] == "effectiveContrast"]
+assert len(contrast) == 6 and sum("source" in f for f in contrast) == 2, [(f["selector"], "source" in f) for f in contrast]
+proof = cells[0]["sourceProbe"]
+assert proof["looked"] == 2 and proof["overCap"] == 4, proof'
+
 # ---- runner-generated keyboard and pointer findings honor whitelist and baseline ----
 audit runner-signals "$(config_file "{\"routes\":[\"/focus-obscured.html\",\"/interaction-layout.html\"],\"viewports\":[$M_VP,$D_VP],$BASE_CFG,\"auditConfig\":{\"whitelist\":[\"#covered-action\"]},\"baseline\":[{\"rule\":\"missingHoverFeedback\",\"selector\":\"#search-action\"},{\"rule\":\"missingHoverFeedback\",\"selector\":\"#sort-order\"}]}")"
 check_py "keyboard findings honor whitelist and pointer findings honor baseline" runner-signals '
@@ -346,7 +467,7 @@ assert_exit "invalid state setup blocks completion" 1
 check_py "state setup failure is recorded" setup-error 'assert cells[0]["status"] == "error" and "timed out" in cells[0]["error"], cells'
 
 # ---- every cell gets an isolated browser context ----
-audit context-isolation "$(config_file "{\"routes\":[\"/context-isolation.html\"],\"themes\":[\"light\"],\"states\":[\"one\",\"two\"],\"viewports\":[$M_VP],\"stateSetups\":{\"one\":{\"expect\":[{\"selector\":\".fresh\",\"state\":\"visible\"}]},\"two\":{\"expect\":[{\"selector\":\".fresh\",\"state\":\"visible\"}]}}}")"
+audit context-isolation "$(config_file "{\"routes\":[\"/context-isolation.html\"],\"themes\":[\"light\"],\"adaptations\":[],\"states\":[\"one\",\"two\"],\"viewports\":[$M_VP],\"stateSetups\":{\"one\":{\"expect\":[{\"selector\":\".fresh\",\"state\":\"visible\"}]},\"two\":{\"expect\":[{\"selector\":\".fresh\",\"state\":\"visible\"}]}}}")"
 check_py "browser storage is isolated per matrix cell" context-isolation \
   'assert len(cells) == 2 and all(c["status"] == "checked" for c in cells), cells'
 

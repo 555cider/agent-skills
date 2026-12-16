@@ -7,7 +7,7 @@
   ],
   "themes": ["light", "dark"],
   "states": ["default"],
-  "adaptations": ["zoom-200", "reflow-320"],
+  "adaptations": ["zoom-200", "reflow-320", "text-spacing"],
   "workers": 2,
   "scrollPositions": ["top", "bottom"],
   "settleMs": 400,
@@ -18,6 +18,7 @@
   "themeInitScripts": {},
   "keyboardProbe": { "maxSteps": 120, "settleMs": 0 },
   "hoverProbe": { "maxTargets": 80, "settleMs": 0, "maxWaitMs": 250, "denseGapPx": 12 },
+  "sourceProbe": { "maxPerRule": 10 },
   "baseline": [],
   "auditConfig": {
     "contrast": { "normal": 4.5, "large": 3.0, "nonText": 3.0, "colorCue": 3.0 },

@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { assessRuleCoverage } from './rule-coverage.mjs';
+import { attachSourceLocations, sourceProbeSettings } from './source-locations.mjs';
 import { CDP, closeChrome, launchChrome, requireWebSocket, sleep } from './chrome-cdp.mjs';
 
 requireWebSocket('ui-audit audit-chrome.mjs',
@@ -123,6 +124,25 @@ const adaptations = cfg.adaptations ?? [];
 const auditCfg = cfg.auditConfig || {};
 const baseline = cfg.baseline || [];
 const themeInitScripts = cfg.themeInitScripts || {};
+const THEME_MEDIA = {
+  light: [{ name: 'prefers-color-scheme', value: 'light' }],
+  dark: [{ name: 'prefers-color-scheme', value: 'dark' }],
+  'forced-colors': [{ name: 'prefers-color-scheme', value: 'dark' }, { name: 'forced-colors', value: 'active' }, { name: 'prefers-contrast', value: 'more' }],
+  'more-contrast': [{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-contrast', value: 'more' }],
+};
+const THEME_MEDIA_PROOF = {
+  'forced-colors': '(forced-colors: active) and (prefers-contrast: more)',
+  'more-contrast': '(prefers-contrast: more) and (forced-colors: none)',
+};
+function themeMedia(theme) {
+  return THEME_MEDIA[theme] || [{ name: 'prefers-color-scheme', value: theme }];
+}
+const ADAPTATIONS = ['zoom-200', 'reflow-320', 'text-spacing'];
+const VIEWPORT_ADAPTATIONS = ['zoom-200', 'reflow-320'];
+const TEXT_SPACING = { lineHeight: 1.5, letterSpacing: 0.12, wordSpacing: 0.16, paragraphSpacing: 2 };
+const TEXT_SPACING_CSS = `*,*::before,*::after{line-height:${TEXT_SPACING.lineHeight}!important;letter-spacing:${TEXT_SPACING.letterSpacing}em!important;word-spacing:${TEXT_SPACING.wordSpacing}em!important}p{margin-bottom:${TEXT_SPACING.paragraphSpacing}em!important}`;
+const TEXT_SPACING_INIT = `(()=>{const add=()=>{if(document.getElementById('__ui-audit-text-spacing'))return;const s=document.createElement('style');s.id='__ui-audit-text-spacing';s.textContent=${JSON.stringify(TEXT_SPACING_CSS)};document.documentElement.appendChild(s);};if(document.documentElement)add();else{const o=new MutationObserver(()=>{if(document.documentElement){o.disconnect();add();}});o.observe(document,{childList:true});}})();`;
+const TEXT_SPACING_PROOF = `(()=>{const el=document.querySelector('p')||document.body;const cs=getComputedStyle(el);const fs=parseFloat(cs.fontSize)||16;const r=v=>Math.round(v*1000)/1000;return{present:!!document.getElementById('__ui-audit-text-spacing'),probe:el.tagName.toLowerCase(),lineHeight:r(parseFloat(cs.lineHeight)/fs),letterSpacing:r(parseFloat(cs.letterSpacing)/fs),wordSpacing:r(parseFloat(cs.wordSpacing)/fs),paragraphSpacing:el.tagName==='P'?r(parseFloat(cs.marginBottom)/fs):null};})()`;
 /**
  * Scripts run on every new document, before the app's own code, in every cell.
  *
@@ -146,6 +166,7 @@ const apiMockPattern = cfg.apiMockPattern || '**/api/**';
 const stateSetups = cfg.stateSetups || {};
 const keyboardCfg = cfg.keyboardProbe || {};
 const hoverCfg = cfg.hoverProbe || {};
+const sourceCfg = cfg.sourceProbe ?? {};
 const waitForSelector = cfg.waitForSelector || null;
 const workers = Number(cfg.workers ?? 2);
 const settleMs = Number(process.env.UI_AUDIT_SETTLE_MS ?? cfg.settleMs ?? 1200);
@@ -235,7 +256,7 @@ if (!adaptations || !Array.isArray(adaptations)) configurationError('adaptations
 if (!themeInitScripts || typeof themeInitScripts !== 'object' || Array.isArray(themeInitScripts)) configurationError('themeInitScripts must be an object');
 if (!stateMocks || typeof stateMocks !== 'object' || Array.isArray(stateMocks)) configurationError('stateMocks must be an object');
 for (const theme of themes) {
-  if (!['light', 'dark'].includes(theme) &&
+  if (!THEME_MEDIA[theme] &&
       (typeof themeInitScripts[theme] !== 'string' || !themeInitScripts[theme].trim())) {
     configurationError(`themeInitScripts.${theme} must be a non-empty script for custom theme ${JSON.stringify(theme)}`);
   }
@@ -244,7 +265,7 @@ if (!Number.isInteger(workers) || workers < 1 || workers > 8) {
   configurationError('workers must be an integer between 1 and 8');
 }
 for (const adaptation of adaptations) {
-  if (!['zoom-200', 'reflow-320'].includes(adaptation)) {
+  if (!ADAPTATIONS.includes(adaptation)) {
     configurationError(`unsupported adaptation: ${JSON.stringify(adaptation)}`);
   }
 }
@@ -256,18 +277,20 @@ for (const state of Object.keys(stateMocks)) {
 // Chrome starts, not surface as one unverified cell per matrix entry.
 let keyboardSettings;
 let hoverSettings;
+let sourceSettings;
 try {
   if (!stateSetups || typeof stateSetups !== 'object' || Array.isArray(stateSetups)) throw new Error('stateSetups must be an object');
   for (const state of Object.keys(stateSetups)) validateStateSetup(state, stateSetups[state]);
   keyboardSettings = keyboardProbeSettings(keyboardCfg);
   hoverSettings = hoverProbeSettings(hoverCfg);
+  sourceSettings = sourceProbeSettings(sourceCfg);
 } catch (error) {
   configurationError(error && error.message || error);
 }
 
 // Screenshots this runner names are replaced every run; a PNG left from an earlier matrix
 // would otherwise read as evidence for a cell this run never rendered. Other files stay.
-const SCREEN_NAME = /_(none|zoom-200|reflow-320)_(top|bottom|full)\.png$/;
+const SCREEN_NAME = /_(none|zoom-200|reflow-320|text-spacing)_(top|bottom|full)\.png$/;
 const FULL_PAGE_MAX_DEVICE_PX = 16384;
 mkdirSync(join(outDir, 'screens'), { recursive: true });
 for (const name of readdirSync(join(outDir, 'screens'))) {
@@ -341,6 +364,49 @@ async function runtimeJson(cdp, sessionId, expression) {
     throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || 'page evaluation failed');
   }
   return JSON.parse(response.result.value);
+}
+
+function axNameOf(response) {
+  const node = response && response.nodes && response.nodes[0];
+  if (!node || node.ignored) return null;
+  const name = node.name && typeof node.name.value === 'string' ? node.name.value.replace(/\s+/g, ' ').trim() : '';
+  const used = ((node.name && node.name.sources) || []).find(source => !source.superseded && source.value && source.value.value);
+  let from = null;
+  if (name && used) {
+    if (used.type === 'contents' || used.type === 'placeholder') from = used.type;
+    else if (used.attribute) from = used.attribute;
+    else if (/^label/.test(used.nativeSource || '')) from = 'label';
+    else from = used.nativeSource || used.type;
+  }
+  return { name, from };
+}
+
+async function collectAccessibleNames(cdp, sessionId) {
+  const started = Date.now();
+  let listId = null;
+  try {
+    const listed = await cdp.send('Runtime.evaluate', { expression: 'window.__uiAuditNameTargets()' }, sessionId);
+    if (listed.exceptionDetails || !listed.result || !listed.result.objectId) throw new Error(listed.exceptionDetails?.text || 'no name target list');
+    listId = listed.result.objectId;
+    const props = await cdp.send('Runtime.getProperties', { objectId: listId, ownProperties: true }, sessionId);
+    const elements = props.result.filter(p => /^\d+$/.test(p.name)).sort((a, b) => a.name - b.name)
+      .map(p => p.value && p.value.objectId);
+    const names = await Promise.all(elements.map(objectId => objectId
+      ? cdp.send('Accessibility.getPartialAXTree', { objectId, fetchRelatives: false }, sessionId).then(axNameOf, () => null)
+      : null));
+    const received = await cdp.send('Runtime.callFunctionOn', {
+      objectId: listId, functionDeclaration: 'function(names){return window.__uiAuditReceiveNames(this,names);}',
+      arguments: [{ value: names }], returnByValue: true,
+    }, sessionId);
+    if (received.exceptionDetails) throw new Error(received.exceptionDetails.exception?.description || received.exceptionDetails.text);
+    return { status: 'checked', driver: 'cdp-accessibility', elements: elements.length,
+      named: names.filter(item => item && item.name).length, unnamed: names.filter(item => item && !item.name).length,
+      ignored: names.filter(item => !item).length, ms: Date.now() - started };
+  } catch (error) {
+    return { status: 'error', driver: 'simplified', reason: String(error && error.message || error), ms: Date.now() - started };
+  } finally {
+    if (listId) await cdp.send('Runtime.releaseObject', { objectId: listId }, sessionId).catch(() => {});
+  }
 }
 
 const KEY_CODES = {
@@ -1063,7 +1129,7 @@ function hoverStateSignals(target, prepared, result, hoverMs, seenTooltips = new
 
 const MOTION_RESTORE_WAIT_MS = 1000;
 async function runReducedMotionProbe(cdp, sessionId, theme, whitelist = [], baselineEntries = []) {
-  const restore = [{ name: 'prefers-color-scheme', value: theme }];
+  const restore = themeMedia(theme);
   await cdp.send('Emulation.setEmulatedMedia',
     { features: restore.concat([{ name: 'prefers-reduced-motion', value: 'reduce' }]) }, sessionId);
   let scan;
@@ -1245,7 +1311,7 @@ function deviceMetrics(vp, adaptation) {
 const specs = [];
 for (const route of routes) {
   for (const vp of viewports) {
-    const cellAdaptations = ['none'].concat(vp.isMobile ? [] : adaptations);
+    const cellAdaptations = ['none'].concat(adaptations.filter(item => !vp.isMobile || !VIEWPORT_ADAPTATIONS.includes(item)));
     for (const theme of themes) {
       for (const state of states) {
         for (const adaptation of cellAdaptations) specs.push({ index: specs.length, route, vp, theme, state, adaptation });
@@ -1290,7 +1356,7 @@ try {
     const cellRulesExpected = [];
     const cellRulesRun = [];
     const cellRuleCoverage = [];
-    const suppression = { whitelist: 0, baseline: 0, perRuleCap: 0, advisoryCap: 0, byRule: {} };
+    const suppression = { whitelist: 0, baseline: 0, perRuleCap: 0, advisoryCap: 0, adaptation: 0, byRule: {} };
     let targetId = null;
     let browserContextId = null;
     let stopDocumentResponses = null;
@@ -1321,13 +1387,14 @@ try {
       // mouse-only device on every host.
       else await cdp.send('Page.addScriptToEvaluateOnNewDocument',
         { source: 'Object.defineProperty(Navigator.prototype,"maxTouchPoints",{get:function(){return 0},configurable:true});' }, sessionId);
-      await cdp.send('Emulation.setEmulatedMedia',
-        { features: [{ name: 'prefers-color-scheme', value: theme }] }, sessionId);
+      await cdp.send('Emulation.setEmulatedMedia', { features: themeMedia(theme) }, sessionId);
       cell.themeDriver = themeInitScripts[theme] ? 'init-script' : 'media';
+      if (THEME_MEDIA_PROOF[theme]) cell.themeMedia = themeMedia(theme);
       if (themeInitScripts[theme]) {
         const themeSource = `(()=>{const run=()=>{try{${String(themeInitScripts[theme])}\n;window.__uiAuditThemeInit={ok:true};}catch(e){window.__uiAuditThemeInit={ok:false,error:String(e&&e.message||e)};}};if(document.documentElement)run();else{const o=new MutationObserver(()=>{if(document.documentElement){o.disconnect();run();}});o.observe(document,{childList:true});}})();`;
         await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: themeSource }, sessionId);
       }
+      if (adaptation === 'text-spacing') await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: TEXT_SPACING_INIT }, sessionId);
       // Before INIT and before the app: a gate suppressed after boot has already painted.
       for (const source of initScripts) {
         await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }, sessionId);
@@ -1352,6 +1419,20 @@ try {
         const themeProof = await runtimeJson(cdp, sessionId, 'window.__uiAuditThemeInit||{ok:false,error:"theme init did not run"}');
         if (!themeProof.ok) throw new Error('theme init failed: ' + themeProof.error);
       }
+      if (THEME_MEDIA_PROOF[theme]) {
+        const query = THEME_MEDIA_PROOF[theme];
+        if (!await runtimeJson(cdp, sessionId, `matchMedia(${JSON.stringify(query)}).matches`)) throw new Error(`${theme} emulation did not apply: ${query} does not match`);
+      }
+      if (adaptation === 'text-spacing') {
+        const spacing = await runtimeJson(cdp, sessionId, TEXT_SPACING_PROOF);
+        if (!spacing.present) throw new Error('text-spacing override style is missing from the document after load');
+        const overridden = {};
+        for (const key of ['lineHeight', 'letterSpacing', 'wordSpacing', 'paragraphSpacing']) {
+          if (spacing[key] != null && Math.abs(spacing[key] - TEXT_SPACING[key]) > 0.01) overridden[key] = spacing[key];
+        }
+        cell.textSpacing = { status: 'applied', ...TEXT_SPACING, measuredOn: spacing.probe };
+        if (Object.keys(overridden).length) cell.textSpacing.overridden = overridden;
+      }
       if (waitForSelector) {
         const encoded = JSON.stringify(waitForSelector);
         await waitFor(() => runtimeJson(cdp, sessionId, `(()=>{const el=document.querySelector(${encoded});if(!el)return false;const r=el.getBoundingClientRect(),s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0;})()`), 15000);
@@ -1373,7 +1454,12 @@ try {
         cellBaseline = await runtimeJson(cdp, sessionId, `window.__uiAuditBaselineAliases(${JSON.stringify(baseline)})`) || baseline;
       } catch {}
 
+      if (adaptation === 'text-spacing' &&
+          !await runtimeJson(cdp, sessionId, `!!document.getElementById('__ui-audit-text-spacing')`)) {
+        throw new Error('text-spacing override style was removed before measurement');
+      }
       const detectStarted = Date.now();
+      cell.accessibleNames = await collectAccessibleNames(cdp, sessionId);
       for (let positionIndex = 0; positionIndex < scrollPositions.length; positionIndex++) {
         const sp = scrollPositions[positionIndex];
         const expr = sp === 'bottom' ? 'window.scrollTo(0, document.body.scrollHeight)'
@@ -1390,7 +1476,14 @@ try {
         for (const rule of reportRuleCoverage.rulesRun) if (!cellRulesRun.includes(rule)) cellRulesRun.push(rule);
         mergeSuppression(suppression, report.coverage?.suppressed);
         for (const signal of report.findings || []) { signal.scroll = sp; signal.cell = identity; cellFindings.push(signal); }
-        for (const signal of report.advisories || []) { signal.scroll = sp; signal.cell = identity; cellAdvisories.push(signal); }
+        for (const signal of report.advisories || []) {
+          if (adaptation === 'text-spacing' && signal.severity === 'Polish') {
+            suppression.adaptation++;
+            suppression.byRule[signal.rule] = (suppression.byRule[signal.rule] || 0) + 1;
+            continue;
+          }
+          signal.scroll = sp; signal.cell = identity; cellAdvisories.push(signal);
+        }
         if (!noShots && (sp === 'top' || sp === 'bottom')) {
           const shotStarted = Date.now();
           const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
@@ -1458,6 +1551,14 @@ try {
         signal.scroll = 'motion'; signal.cell = identity;
         addSignal(signal, cellFindings, cellAdvisories);
       }
+
+      const sourceStarted = Date.now();
+      try {
+        cell.sourceProbe = await attachSourceLocations(cdp, sessionId, cellFindings, sourceSettings);
+      } catch (error) {
+        cell.sourceProbe = { status: 'error', reason: String(error && error.message || error) };
+      }
+      timings.sourceMs = Date.now() - sourceStarted;
 
       // Destructive: Escape closes the dialog, so this is the last thing that
       // touches the page in this cell. No evidence is read from the DOM after it.
