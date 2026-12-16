@@ -7,7 +7,8 @@ worktree-cycle recorded on the branch (`branch.<b>.worktreeCycleBase`), else
 `worktree-cycle.base`, else the branch checked out in the main worktree.
 
 Git calls: `worktree list`, one `config`, then per worktree one `status` and, when its
-branch is not the base, one `diff base...HEAD`, run concurrently.
+branch is not the base, one `diff base...HEAD`, run concurrently. `check` adds one in-memory
+`merge-tree` per overlapping worktree whose shared files are committed.
 
 One file, standard library only (Python 3.10+). worktree-cycle runs it as a script and
 plan-graph imports it; the two copies are kept byte-identical by
@@ -18,7 +19,8 @@ Usage:
   worktree_overlap.py check --branch BRANCH [--base BASE] [--repo DIR] [--exclude PATH] [--json]
 
 `list` prints one line per other active worktree with the area it changes. `check` warns
-when BRANCH's changes touch files another active worktree also changes. Both always exit 0
+when BRANCH's changes touch files another active worktree also changes, and says whether the
+two branches would merge cleanly or conflict. Both always exit 0
 once the arguments parse: the result is advice, never a gate.
 """
 
@@ -36,6 +38,13 @@ from typing import Iterable
 GIT_TIMEOUT = 15
 AREA_LIMIT = 3
 SAMPLE_LIMIT = 5
+MERGE_NOTE = {
+    "conflict": "merging the two branches would conflict: ",
+    "clean": "the two branches merge cleanly",
+    "partial": "their committed changes merge cleanly; other shared files are still uncommitted there",
+    "uncommitted": "shared files are uncommitted there, so the merge was not tried",
+    "unknown": "could not try the merge in memory (git merge-tree --write-tree failed; it needs git 2.38+)",
+}
 
 
 # `git status` refreshes the index and takes index.lock when it can; run in another agent's
@@ -262,6 +271,50 @@ def find_overlaps(selectors: Iterable[str], worktrees: Iterable[Worktree]) -> li
     return found
 
 
+def merge_conflicts(repo: str, ours: str, theirs: str) -> tuple[str, list[str]]:
+    """Merge two commits in memory: ("clean", []), ("conflict", files) or ("unknown", [])."""
+    code, out = _git(repo, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs])
+    if code == 0:
+        return "clean", []
+    if code == 1:
+        return "conflict", sorted(set(_split_z(out)[1:]))
+    return "unknown", []
+
+
+def classify_overlaps(
+    repo: str, branch: str, overlaps: list[dict[str, object]], worktrees: list[Worktree]
+) -> None:
+    """Add `merge` (clean, partial, conflict, unknown, uncommitted) and `conflicts` to each overlap.
+
+    Only committed work is compared; a shared file the other worktree has not committed yet
+    cannot be merged in memory, so that overlap stays `uncommitted`, or `partial` when the
+    committed part merges cleanly.
+    """
+    by_path = {item.path: item for item in worktrees}
+    pending: list[tuple[dict[str, object], str]] = []
+    partial: set[int] = set()
+    for overlap in overlaps:
+        other = by_path.get(str(overlap["path"]))
+        overlap["conflicts"] = []
+        files = list(overlap["files"])  # type: ignore[arg-type]
+        if other is None or other.main or not other.head or not set(files) & set(other.committed):
+            overlap["merge"] = "uncommitted"
+            continue
+        if not set(files) <= set(other.committed):
+            partial.add(id(overlap))
+        pending.append((overlap, other.head))
+    if not pending:
+        return
+
+    def run(job: tuple[dict[str, object], str]) -> tuple[dict[str, object], tuple[str, list[str]]]:
+        return job[0], merge_conflicts(repo, f"refs/heads/{branch}", job[1])
+
+    with ThreadPoolExecutor(max_workers=min(8, len(pending))) as pool:
+        for overlap, (state, conflicts) in pool.map(run, pending):
+            overlap["merge"] = "partial" if state == "clean" and id(overlap) in partial else state
+            overlap["conflicts"] = conflicts
+
+
 def area(files: Iterable[str], limit: int = AREA_LIMIT) -> str:
     """Where the changes sit: the busiest top directories, two levels deep."""
     counts: dict[str, int] = {}
@@ -329,6 +382,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         warnings.append(f"no base known for '{args.branch}'")
     exclude = [*args.exclude, *([mine.path] if mine else [])]
     overlaps = find_overlaps(files, _others(worktrees, exclude))
+    classify_overlaps(args.repo, args.branch, overlaps, worktrees)
     if args.json:
         print(json.dumps({
             "branch": args.branch,
@@ -348,6 +402,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
             label = item["branch"] or "detached"
             tag = " (main)" if item["main"] else ""
             print(f"    {label}{tag}  {item['path']}: {_sample(item['files'])}", file=sys.stderr)
+            print(f"      {MERGE_NOTE[str(item['merge'])]}{_sample(item['conflicts'])}", file=sys.stderr)
         print(
             "    Landing first is fine; tell whoever owns those worktrees so they rebase"
             " and re-check the shared files.",
