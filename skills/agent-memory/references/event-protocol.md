@@ -7,6 +7,16 @@ kinds: `session_start`, `user_prompt`, `tool_completed`, `assistant_stop`, or
 Common envelope fields are id, session id, harness, repo key, created/expiry
 timestamps, compressed payload, payload digest, and redaction findings.
 
+Redaction (`redaction.py`) replaces private keys, bearer tokens, JWTs, vendor
+keys and tokens (OpenAI, GitHub, AWS, Google, Stripe, Slack, Hugging Face, GitLab,
+npm), `key=value`/`key: value` secrets (`password`, `token`, `DB_PASSWORD`,
+`client_secret` and the like; a whole-value placeholder such as `${VAR}`,
+`<placeholder>`, `%VAR%` or `****` stays, and an unquoted `key: value` counts
+only when the value has a digit, mixed case, or 12+ characters with symbols), the
+password in a URL (`scheme://user:[REDACTED]@host`), email addresses, phone
+numbers, and home and temporary directory paths (`C:\Users\…`, `C:/Users/…`,
+`/c/Users/…`, `/mnt/c/Users/…`, `/home/…`, `/Users/…`, `/tmp/…`).
+
 ## Harness mapping
 
 | Meaning | Claude | Codex | OpenCode |
@@ -74,8 +84,10 @@ A prompt hook still working 8 s after the launcher started
 read from `.git` files; git itself runs only for layouts that reader does not
 follow (`GIT_DIR` and similar overrides, config includes, quoted values).
 
-Other hooks emit `{}`. Stop/session-end hooks enqueue work and launch a detached
-`worker --once`; the host does not wait for model consolidation. Set
+Other hooks emit `{}`. Stop/session-end hooks enqueue work; Stop launches a
+detached `worker --once` when any job is runnable, session-end leaves its job to
+the next Stop to stay inside the host's session-end budget. The host does not
+wait for model consolidation. Set
 `AGENT_MEMORY_SYNC_WORKER=1` only in deterministic tests.
 
 All exceptions at this boundary are swallowed after emitting `{}`. The host

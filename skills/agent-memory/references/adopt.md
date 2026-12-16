@@ -13,11 +13,17 @@ agent-memory adopt --cwd "$PWD" --format json               # adopt into the que
 
 Sources are `claude-md` (`~/.claude/CLAUDE.md`, `<repo>/CLAUDE.md`,
 `<repo>/CLAUDE.local.md`), `codex-agents` (`AGENTS.md`), `codex-memory`
-(`~/.codex/memories/MEMORY.md`, `memory_summary.md`), `remember`
+(`memories/MEMORY.md` and `memory_summary.md`, and v2's
+`memories_v2/memory_summary.md`, under `~/.codex` and `$CODEX_HOME`), `remember`
 (`.remember/core-memories.md`), and `claude-memory` — Claude Code's
 auto-memory, `<config>/projects/<slug>/memory/*.md` under `~/.claude`,
-`$CLAUDE_CONFIG_DIR` (ignored when `--home` is given), and every
-`--claude-config-dir <dir>` (one per extra profile). Pass `--source` to narrow,
+`$CLAUDE_CONFIG_DIR` (both environment variables are ignored when `--home` is
+given), and every `--claude-config-dir <dir>` (one per extra profile), plus the
+folder an `autoMemoryDirectory` setting names: from a config dir's
+`settings.json` it holds every project's memory, so only `type: user` facts are
+adopted (global) and the rest is skipped as `unknown-project`; from a read
+repository's `.claude/settings{.local,}.json` it is keyed to that repository.
+v2's `General Tips` section carries no repository, so it is not adopted. Pass `--source` to narrow,
 `--scan <repo>` to read another checkout's project files, and `--llm` to let the
 configured provider classify and restate what the parser delimited. An `--llm`
 run reports `llm`: `provider`, `refined`, `batches`, `failed_batches`, and the

@@ -111,7 +111,8 @@ The DB separates:
 - FTS5, trigram, and optional sqlite-vec indexes.
 
 Raw prompt/final events expire after seven days; session-end handoff events
-expire after fourteen. Procedures and caveats become stale after ninety days
+expire after fourteen, and so does a `handoff` memory unless `remember
+--valid-until` says otherwise. Procedures and caveats become stale after ninety days
 without verification and are downranked, not deleted.
 
 ## Everyday commands

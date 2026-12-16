@@ -36,9 +36,6 @@ HARNESSES = {"claude", "codex", "opencode", "generic"}
 # lifetimes even when one machine keeps both in sync by hand.
 ADOPT_SOURCES = ("claude-md", "claude-memory", "codex-agents", "codex-memory", "remember")
 # Evidence kinds an import writes so a batch stays addressable afterwards.
-# `evidence.kind` is the only per-record label the v2 schema already has room
-# for, and bumping SCHEMA_VERSION to add a column would strand every existing
-# store: db.py refuses a version mismatch and there is no migration path.
 IMPORT_EVIDENCE_PREFIX = "import."
 IMPORT_BATCH_EVIDENCE = "import.batch"
 
@@ -76,6 +73,11 @@ BUSY_TIMEOUT_MS = 5000
 # `UserPromptSubmit` averaged 3,380ms against its own 5s hook timeout, and 16 runs
 # in six days hit that timeout — spending the full wait AND losing the injection.
 HOOK_BUSY_TIMEOUT_MS = 1000
+# Claude Code gives all session-end hooks 1.5 s together (a plugin hook's own
+# timeout does not raise it), Codex 1-3 s. Starting bash and Python takes
+# 0.4-0.7 s of that, and handing a busy store's write to the background
+# another ~0.15 s, so the wait for the lock gets what is left with a margin.
+SESSION_END_BUSY_TIMEOUT_MS = 250
 # Seconds the prompt hook may take, from the launcher's start, before it answers
 # `{}` and exits on its own. The host kills a hook at its timeout (15 s in the
 # shipped hook files) and discards the output, logging an error each prompt; on a

@@ -23,6 +23,7 @@ remember [STATEMENT]
   --path-glob GLOB           repeatable
   --evidence JSON|kind:text  repeatable
   --replaces ID
+  --valid-until DATE|ISO     stop recalling it then; handoff default 14 days
 
 forget [QUERY]
   --id ID
@@ -129,10 +130,11 @@ the source), `unknown-project` (project-scoped with no repo key and no
 `adopt` also return a `batch` token naming everything they wrote.
 
 `adopt` reads another agent's markdown memory — `CLAUDE.md`, `CLAUDE.local.md`,
-`AGENTS.md`, `~/.codex/memories/{MEMORY.md,memory_summary.md}`,
-`.remember/core-memories.md`, Claude Code auto-memory
-(`<config>/projects/<slug>/memory/*.md` for `~/.claude`, `$CLAUDE_CONFIG_DIR`
-and each `--claude-config-dir`; read only when `--source claude-memory|all` or
+`AGENTS.md`, `{~/.codex,$CODEX_HOME}/memories/{MEMORY.md,memory_summary.md}`
+and `memories_v2/memory_summary.md`, `.remember/core-memories.md`, Claude Code
+auto-memory (`<config>/projects/<slug>/memory/*.md` for `~/.claude`,
+`$CLAUDE_CONFIG_DIR` and each `--claude-config-dir`, and an
+`autoMemoryDirectory` folder; read only when `--source claude-memory|all` or
 `--claude-config-dir` is given) — converts it to an `agent-memory.export.v2`
 payload and feeds it to `import` without `--trust`; records always land in the
 review queue. `adopt list` only reports what the machine has and writes nothing.
@@ -170,7 +172,11 @@ repo-key --cwd PATH
 reindex
 ```
 
-Adapters own `hook`. Stop/session-end launches `worker --once`. A prompt hook
+Adapters own `hook`. Stop launches `worker --once` whenever a job is runnable;
+session-end only queues its job for the next Stop, because Claude Code cancels
+session-end hooks after 1.5 s in total (a plugin hook's `timeout` does not raise
+that) and Codex after at most 3 s. Session-end also waits at most 250 ms for a
+busy store's write lock before handing the event to the background. A prompt hook
 whose recall could not be logged on a busy store hands the exposures to the
 background capture it starts anyway, or launches `record-exposures` when the
 capture itself went through, so the session is not shown the same records

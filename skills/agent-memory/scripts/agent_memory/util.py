@@ -26,6 +26,23 @@ def utc_after(*, days: int = 0, seconds: int = 0) -> str:
     ).replace("+00:00", "Z")
 
 
+def parse_valid_until(value: str) -> str:
+    """`YYYY-MM-DD` (that day's 00:00 UTC) or an ISO timestamp, stored like `utc_now`.
+
+    Expiry compares stored strings, so every value takes the one format.
+    """
+
+    text = value.strip()
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise MemoryError(f"--valid-until wants YYYY-MM-DD or an ISO timestamp, not {value!r}") from exc
+    moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+    if moment <= datetime.now(UTC):
+        raise MemoryError(f"--valid-until {value} is already past")
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 # Evidence `adopt` wrote before `evidence.source_path` existed names its file
 # only in the summary: "<file> § <heading>", "<file> — why: <reason>", or
 # "quoted in <file>" for a command. Redaction may have rewritten that file, so

@@ -75,7 +75,9 @@ agent-memory remember --cwd "$PWD" --scope project --kind preference \
 Kinds are `preference`, `constraint`, `decision`, `procedure`, `caveat`, and
 `handoff`. Use `global` only when the user clearly intends cross-project reuse.
 Add `--condition harness=codex` or `--path-glob 'frontend/**'` when applicability
-is conditional. Use `--replaces <id>` for an explicit correction. Tell the
+is conditional. A `handoff` stops being recalled after 14 days; pass
+`--valid-until YYYY-MM-DD` for a different end, or to give any record one. Use
+`--replaces <id>` for an explicit correction. Tell the
 user about every record in the output's `superseded` list: it was retracted.
 
 Keep each statement one focused fact, well under ~500 tokens; recall injects at
@@ -113,7 +115,8 @@ the grouped table, and resolve accepted groups by `--batch`, never one by one.
 ## Sync and move memory
 
 - **Claude Code auto-memory → this store.** `adopt --source claude-memory`
-  (never part of a plain `adopt`) reads `projects/*/memory/*.md` under `~/.claude` and `$CLAUDE_CONFIG_DIR`;
+  (never part of a plain `adopt`) reads `projects/*/memory/*.md` under `~/.claude` and `$CLAUDE_CONFIG_DIR`,
+  or the folder an `autoMemoryDirectory` setting names;
   add `--claude-config-dir <dir>` per other profile. Re-running it is the sync:
   unchanged facts merge, new or edited ones queue for review. An edited file
   adds a record and leaves the old one; add `--replace` (preview with

@@ -6,7 +6,7 @@
 harness semantic event
   -> normalize and redact
   -> compressed short-term event journal
-  -> stop/session-end job
+  -> stop/session-end job (session-end's runs at the next stop)
   -> leased one-shot worker
   -> local extraction + optional provider
   -> evidence validation and reconciliation
@@ -22,16 +22,21 @@ current prompt
   -> relevance floor (see below)
   -> scope/state/trust/condition filter, minus records this session saw
      in the last 2 hours, minus records restating a rule the host already
-     loads (CLAUDE.md for Claude, AGENTS.md for Codex/OpenCode; home file —
-     under CLAUDE_CONFIG_DIR / CODEX_HOME when set — and every directory up
-     from cwd; for Claude also `@path` imports four hops deep and the
-     project's auto-memory MEMORY.md; instructions.py), and for Claude minus
-     records adopted from that project's auto-memory folder
+     loads at session start (instructions.py). Codex/OpenCode: AGENTS.md in
+     the home file (CODEX_HOME when set) and every directory up from cwd.
+     Claude: managed and user CLAUDE.md (CLAUDE_CONFIG_DIR when set), user
+     and project `.claude/rules/**/*.md` without `paths` frontmatter,
+     CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md in every directory up
+     from cwd but the root, AGENTS.md and .claude/AGENTS.md when none of those
+     three exists there (or the Project instructions setting says so),
+     `@path` imports four hops deep, HTML comments dropped, and the auto-memory
+     MEMORY.md up to 200 lines or 25 KB (`autoMemoryDirectory` honoured).
+     For Claude also minus records adopted from that auto-memory folder
   -> reciprocal-rank fusion and bounded boosts
   -> <=8 record / ~1200 token packet
 
 another agent's memory files            (sources.py)
-  -> discover CLAUDE.md / AGENTS.md / ~/.codex/memories / .remember
+  -> discover CLAUDE.md / AGENTS.md / Codex memories{,_v2} / .remember
   -> markdown blocks under their heading path
   -> durability line: rules kept, session narrative dropped
   -> scope routed per record (home / repo / applies_to cwd)

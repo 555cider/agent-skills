@@ -64,8 +64,15 @@ as permanent erasure or automatic scrubbing of backups.
   deleted by `gc` and the Stop/session-end cleanup);
 - procedure/caveat verification horizon: 90 days.
 
-Structured memory has no arbitrary TTL unless `valid_until` is set. `gc` marks
-past-valid records expired and deletes elapsed short-term data.
+Structured memory has no arbitrary TTL unless `valid_until` is set:
+`remember --valid-until YYYY-MM-DD` (00:00 UTC that day) or an ISO timestamp.
+A `handoff` without one gets fourteen days from when it is stored, whichever
+path stores it (`remember`, a "remember …" prompt, the worker, import);
+handoffs stored before that default get fourteen days from their creation on
+the next `gc`. Recall skips a record past its `valid_until`; `gc` marks it
+expired and deletes elapsed short-term data. Restating a record replaces its
+`valid_until` when the user restates it, and only lengthens it otherwise; the
+user restating a lapsed record revives it.
 
 ## Trust
 
@@ -142,8 +149,9 @@ records into that checkout, or someone else's project memory into a local one.
 ## Adoption
 
 `adopt` reads memory another agent already holds — CLAUDE.md, Claude Code auto-memory
-(`projects/*/memory/*.md` of each config dir), AGENTS.md,
-`~/.codex/memories`, `.remember/core-memories.md` — and hands it to `import`
+(`projects/*/memory/*.md` of each config dir, or the `autoMemoryDirectory`
+folder), AGENTS.md, Codex `memories/` and `memories_v2/` under `~/.codex` or
+`$CODEX_HOME`, `.remember/core-memories.md` — and hands it to `import`
 without `--trust`. It has no separate policy: adopted records enter `inferred`,
 activation caps them at `provisional`, tombstones still block them, and identity
 is still content. A file the user wrote themselves is treated exactly like a
@@ -168,10 +176,13 @@ scaffolding inside `MEMORY.md` stay out unless `--include-episodic` asks for
 them. `MEMORY.md`'s scaffolding is still read — it is where scope comes from —
 but it never becomes a statement.
 
-Home directories are rewritten to `~` before the record is built. `create_memory`
-refuses a statement containing one outright, and Codex writes absolute rollout
-paths into its reusable-knowledge entries, so without the rewrite the most useful
-records would be the ones that silently failed.
+Home directories are rewritten to `~` before the record is built, in every shell
+form (`C:\Users\<name>`, `C:/Users/<name>`, Git Bash `/c/Users/<name>`, WSL
+`/mnt/c/Users/<name>`, `/home/<name>`, `/Users/<name>`) and with the rest of a
+Windows path turned to `/`, so the same rule written from two shells merges.
+`create_memory` refuses a statement containing one outright, and Codex writes
+absolute rollout paths into its reusable-knowledge entries, so without the
+rewrite the most useful records would be the ones that silently failed.
 
 ## Resolving a review queue in bulk
 

@@ -17,6 +17,7 @@ import pytest
 
 from agent_memory.integration import INTEGRATION_MARKER, integrate, integration_status
 from agent_memory.models import Candidate
+from agent_memory.redaction import redact_text
 from agent_memory.retrieval import Retriever
 from agent_memory.service import MemoryService
 from agent_memory.util import repo_key, rough_tokens
@@ -401,3 +402,169 @@ def test_explicitly_unused_memory_needs_a_stronger_match(memory):
     assert retriever.recall(project=project, prompt="린트 돌려줘")["items"] == []
     strong = retriever.recall(project=project, prompt="린트 설정 biome.json 어디 있어?")
     assert noisy["id"] in {item["id"] for item in strong["items"]}
+
+
+# ------------------------------------------------------------------- redaction
+
+
+def _joined(*parts: str) -> str:
+    return "".join(parts)
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        _joined("xox", "b-", "123456789012-123456789012-", "abcdefghijABCDEFGHIJ1234"),
+        _joined("xox", "p-", "123456789012-123456789012-123456789012-", "abcdef0123456789abcdef01"),
+        _joined("AI", "za", "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"),
+        _joined("sk", "_live_", "51Hc3xYzAbCdEfGhIjKlMnOp"),
+        _joined("rk", "_live_", "51Hc3xYzAbCdEfGhIjKlMnOp"),
+        _joined("github", "_pat_", "11ABCDEFG0abcdefghijkl_", "mnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab"),
+        _joined("hf", "_", "aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567"),
+        _joined("glpat", "-", "aBcDeFgHiJkLmNoPqRsT"),
+        _joined("npm", "_", "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"),
+        _joined("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".",
+                "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"),
+    ],
+)
+def test_vendor_tokens_are_redacted(secret):
+    result = redact_text(f"use {secret} for the deploy")
+    assert secret not in result.value
+    assert result.findings
+    assert result.value.startswith("use [REDACTED")
+    assert result.value.endswith(" for the deploy")
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("token: abcdef123456", "token: "),
+        ("password=hunter2x", "password="),
+        ("DB_PASSWORD=hunter2x", "DB_PASSWORD="),
+        ("GITHUB_TOKEN=abcdef123456", "GITHUB_TOKEN="),
+        ('{"password": "correct horse battery"}', '{"password": '),
+        ("client_secret: 0a1b2c3d4e5f", "client_secret: "),
+        ("run --api-key=abcdef123456", "run --api-key="),
+    ],
+)
+def test_secret_assignments_keep_the_key_and_drop_the_value(text, kept):
+    result = redact_text(text)
+    assert kept + "[REDACTED]" in result.value
+    assert "secret-assignment" in result.findings
+    for fragment in ("abcdef123456", "hunter2x", "correct horse", "0a1b2c3d4e5f"):
+        assert fragment not in result.value
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("postgres://admin:pw@db.internal:5432/app", "postgres://admin:[REDACTED]@db.internal:5432/app"),
+        ("https://user:s3cret@example.com/path", "https://user:[REDACTED]@example.com/path"),
+        ("redis://:s3cret@cache:6379/0", "redis://:[REDACTED]@cache:6379/0"),
+    ],
+)
+def test_url_credentials_keep_the_user_and_host(text, expected):
+    result = redact_text(text)
+    assert result.value == expected
+    assert result.findings == ("url-credentials",)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "C:\\Users\\alice\\notes.txt",
+        "C:/Users/alice/notes.txt",
+        "/c/Users/alice/notes.txt",
+        "/mnt/c/Users/alice/notes.txt",
+        "/home/alice/notes.txt",
+        "/Users/alice/notes.txt",
+    ],
+)
+def test_home_paths_are_redacted_whole_in_every_shell_form(path):
+    result = redact_text(f"open {path} first")
+    assert result.value == "open [REDACTED_PATH] first"
+    assert result.findings == ("absolute-path",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Keep the token budget under 1200 and rotate the password policy yearly.",
+        "max_tokens=4096 and token_count: 123456",
+        "commit 9d1dd52a3c3e4f5a6b7c8d9e0f1a2b3c4d5e6f70",
+        "row 123e4567-e89b-12d3-a456-426614174000",
+        "run /c/opt/agent-skills/tests/run.sh then C:/opt/agent-skills/README.md",
+        "/mnt/data/models and /usr/local/bin/python",
+        "password=${DB_PASSWORD} from .env, token: <your-token>",
+        "hf_hub_download and sk-learn and the skeleton key",
+        "https://example.com/a:b@c is a path, not a login",
+        "already [REDACTED] and password=[REDACTED]",
+    ],
+)
+def test_ordinary_text_is_not_redacted(text):
+    result = redact_text(text)
+    assert result.value == text
+    assert result.findings == ()
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("password=$up3rS3cret!", "$up3rS3cret!"),
+        ("api_key: %Xy9kLmN0pQ", "%Xy9kLmN0pQ"),
+        ("secret=*Hx8k2Lp9q", "*Hx8k2Lp9q"),
+        ("password='$9xKq2LmP'", "$9xKq2LmP"),
+        ('password="%9xKq2LmP"', "%9xKq2LmP"),
+        ("password: <Pq8vLm2x>", "Pq8vLm2x"),
+        ("secret: [Hx8k2Lp9q]", "Hx8k2Lp9q"),
+        ("api_token: 9fK2xLq8Wm", "9fK2xLq8Wm"),
+        ("token: aBcDeFgHiJ", "aBcDeFgHiJ"),
+        ("token: abc.def/ghi+jkl=", "abc.def/ghi+jkl="),
+    ],
+)
+def test_a_secret_that_only_starts_like_a_placeholder_is_redacted(text, value):
+    result = redact_text(text)
+    assert value not in result.value
+    assert "secret-assignment" in result.findings
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password=${DB_PASSWORD}",
+        "password=$DB_PASSWORD",
+        "token=${{secrets.DEPLOY_TOKEN}}",
+        "api_key=$(pass_show_key)",
+        "token: <YOUR_TOKEN>",
+        'password: "<YOUR-PASSWORD>"',
+        "secret=%APPDATA%",
+        "password=********",
+        "password: '******'",
+        "secret: [REDACTED_TOKEN]",
+    ],
+)
+def test_a_whole_placeholder_value_is_kept(text):
+    result = redact_text(text)
+    assert result.value == text
+    assert result.findings == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Token: refreshed hourly by the auth middleware",
+        "Use the GitHub token: stored in the OS keychain",
+        "csrf_token: required on every POST form",
+        "page_token: opaque cursor",
+        "The refresh_token: rotated on every use",
+        "Field private_key: PEM-encoded string",
+        "user_password: hashed with argon2id",
+        "API token: rotate monthly",
+        "Each token: counted against the context budget",
+        "access_token: per-request-scoped value",
+    ],
+)
+def test_a_rule_that_describes_a_secret_field_is_not_redacted(text):
+    result = redact_text(text)
+    assert result.value == text
+    assert result.findings == ()

@@ -27,7 +27,7 @@ HOOK_EVENTS: dict[str, tuple[tuple[str, str, int], ...]] = {
         ("PostToolUse", "tool_completed", 5),
         ("PostToolUseFailure", "tool_completed", 5),
         ("Stop", "assistant_stop", 15),
-        ("SessionEnd", "session_end", 15),
+        ("SessionEnd", "session_end", 3),
     ),
     "codex": (
         ("UserPromptSubmit", "user_prompt", 15),

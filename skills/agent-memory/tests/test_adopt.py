@@ -23,7 +23,8 @@ import pytest
 
 from agent_memory.cli import main
 from agent_memory.models import Candidate
-from agent_memory.sources import build_payload, discover, refine_with_provider
+from agent_memory.redaction import redact_text
+from agent_memory.sources import build_payload, discover, normalize_home_paths, refine_with_provider
 from agent_memory.util import repo_key
 
 CLAUDE_MD = """\
@@ -256,6 +257,23 @@ def test_home_paths_are_rewritten_instead_of_refused(adopted, memory):
     # adopted and it vanishing as `unsafe`.
     report = service.import_records(adopted["payload"], project=None)
     assert not [item for item in report["skipped"] if item["reason"] == "unsafe"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "C:\\Users\\someone\\.codex\\config.toml",
+        "C:/Users/someone/.codex/config.toml",
+        "/c/Users/someone/.codex/config.toml",
+        "/mnt/c/Users/someone/.codex/config.toml",
+        "/home/someone/.codex/config.toml",
+        "/Users/someone/.codex/config.toml",
+    ],
+)
+def test_every_shell_form_of_the_home_directory_becomes_the_same_tilde(path):
+    statement = normalize_home_paths(f"Configuration lives under {path} on this machine.")
+    assert statement == "Configuration lives under ~/.codex/config.toml on this machine."
+    assert not redact_text(statement).findings
 
 
 def test_a_record_that_still_carries_personal_data_is_dropped_with_a_reason(tmp_path, home: Path, repo: Path):
@@ -491,3 +509,51 @@ def test_an_unattributable_restatement_is_dropped_and_the_parse_kept(ids):
     assert sorted(item["statement"] for item in refined) == sorted(
         item["statement"] for item in records
     )
+
+
+MEMORY_SUMMARY_V2 = """\
+v1
+## User Profile
+
+- The user maintains several Rust and TypeScript repositories on Windows.
+
+## User preferences
+
+- Keep commit titles as noun phrases in Korean.
+
+## General Tips
+
+- In this repo the integration tests need the local database running first.
+
+## What's in Memory
+
+- rollout summaries for the parser rewrite
+"""
+
+
+def test_codex_home_and_memories_v2_are_read(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    codex = tmp_path / "codex-home"
+    (codex / "memories_v2" / "rollout_summaries").mkdir(parents=True)
+    (codex / "memories_v2" / "memory_summary.md").write_text(MEMORY_SUMMARY_V2, encoding="utf-8")
+    (codex / "memories_v2" / "rollout_summaries" / "parser.md").write_text(
+        "thread_id: t1\ncwd: /work/parser\n\n- Rewrote the tokenizer twice before it held.\n", encoding="utf-8"
+    )
+    (codex / "AGENTS.md").write_text("- Codex home rule about release windows on Fridays.\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+
+    sources = discover()
+    by_path = {item.path.name: item for item in sources}
+    assert by_path["memory_summary.md"].source == "codex-memory" and not by_path["memory_summary.md"].episodic
+    assert by_path["parser.md"].episodic
+    assert by_path["AGENTS.md"].source == "codex-agents"
+
+    statements = {item["statement"]: item for item in build_payload(sources)["payload"]["memories"]}
+    assert statements["Keep commit titles as noun phrases in Korean."]["scope"] == "global"
+    assert any("Rust and TypeScript" in text for text in statements)
+    assert any("release windows" in text for text in statements)
+    assert not any("integration tests" in text or "tokenizer" in text for text in statements)
+
+    assert not any(item.path.is_relative_to(codex) for item in discover(home=home))

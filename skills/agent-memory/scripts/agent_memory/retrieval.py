@@ -216,7 +216,8 @@ class Retriever:
             return []
 
     def _fallback(self, project: str, prompt: str, maximum: int = 120) -> list[str]:
-        # This bounded path is for SQLite builds without FTS, not a full scan.
+        # Last resort when FTS, trigram and vector search all found nothing (or
+        # SQLite lacks FTS): word overlap over the 500 newest records.
         rows = self.db.conn.execute(
             "SELECT id,statement FROM memories WHERE (repo_key=? OR scope='global') "
             "AND state IN ('active','provisional','disputed') ORDER BY updated_at DESC LIMIT 500",
