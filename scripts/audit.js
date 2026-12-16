@@ -6102,7 +6102,7 @@
           if (node === control && !pseudo) out.selfMasked = true;
           return;
         }
-        if ((cs.backgroundImage && cs.backgroundImage !== 'none') || (pseudo && /^url\(/.test(cs.content))) out.images.push(pseudo ? cssPath(node) + pseudo : cssPath(node));
+        if (/url\(/.test(cs.backgroundImage || '') || (pseudo && /^url\(/.test(cs.content))) out.images.push(pseudo ? cssPath(node) + pseudo : cssPath(node));
         if (pseudo && /^"[^"]+"/.test(cs.content)) out.glyphs++;
         if ((node !== control || pseudo) && ['Top', 'Right', 'Bottom', 'Left'].some(function (side) {
           return (parseFloat(cs['border' + side + 'Width']) || 0) > 0 && !/^(none|hidden)$/.test(cs['border' + side + 'Style']);
