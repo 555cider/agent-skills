@@ -71,7 +71,7 @@ const probe = `(() => {
 })()`;
 
 let findings = 0;
-const chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run'], profilePrefix: 'html-doc-arch-' });
+const chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run'], profilePrefix: 'html-doc-arch-', timeoutMs: 45000 });
 try {
   const cdp = await CDP.connect(chrome.wsUrl);
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
