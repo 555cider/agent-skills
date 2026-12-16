@@ -41,7 +41,7 @@ meta:                                 # key-value box under the title
 | Write | Result |
 |---|---|
 | `**굵게**`, `*기울임*`, `` `code` `` | emphasis, inline code |
-| `[문구](https://…)`, `[문구](#id)` | link; `#id` must exist |
+| `[문구](https://…)`, `[문구](#id)` | link; `#id` must exist; `javascript:`, `vbscript:` and `data:` links are build errors |
 | `:ok[반영]` `:info[변경]` `:warn[일부]` `:bad[실패]` `:off[미반영]` | state tag with icon; tables with tags get state filter chips |
 | `:icon[clock]` | inline icon from `assets/icons.json` |
 | `:icon[plus\|ok\|등록]` | icon in a state colour (`ok info warn bad off`) with a tooltip; for dense tables, explain the icons once in a line above |
@@ -76,7 +76,9 @@ across lines; `%` and Korean counters (`7개`) are written attached.
 - Raw HTML block (a line starting with a block tag such as `<svg>`, `<div>`,
   `<table>`, `<figure>`, `<details>`, `<img>` or `<video>`, up to the next blank line)
   for inline SVG diagrams. A line starting with an inline tag (`<kbd>`, `<mark>`…) is
-  an ordinary paragraph. Remote `src`/`href`, `<script>` and `<link>` are build errors.
+  an ordinary paragraph. A remote resource (`src`, `srcset`, `poster`, SVG `href`, CSS
+  `url()` or `@import` with `http(s)://` or `//`), `<script>`, `on…` handlers and `<link>`
+  are build errors; `<a href="https://…">` is a link and allowed.
 
 ## Containers
 
@@ -210,7 +212,9 @@ Print keeps a group on one page: a subheading with what follows up to the next o
 `:::cols` or `:::notes` block, a paragraph, a list of up to 10 items, a table of up to 6 rows,
 a figure. A section breaks between its groups, never between its title and the first group;
 a longer table breaks between rows (at least 3 on a page, header repeated). The rule between
-sections ends the section above it, so no page starts with it.
+sections ends the section above it, so no page starts with it. A printed document numbers its
+pages at the foot (`3 / 12`); a deck's slides keep their own number. The PDF from `render.mjs
+--pdf` has a bookmark for each heading.
 
 `:meter[5/7]` in text or a table cell: a small bar with the value, green when full.
 
@@ -254,8 +258,9 @@ stroke 2) rather than using a text glyph.
 ## Build checks
 
 Errors stop the build: missing title, `#` heading, unknown directive, container or
-icon, missing or remote image, remote resource in raw HTML, duplicate id, link to a
-missing `#id`, unclosed fence or container.
+icon, missing or remote image, remote resource or script in raw HTML, `javascript:`,
+`vbscript:` or `data:` link, duplicate id, link to a missing `#id`, unclosed fence or
+container.
 
 Warnings: sentences joined with ` — `, invisible characters, two-digit years, author
 working paths (`%TEMP%`, `.worktrees`), a space between a Latin word and its Korean

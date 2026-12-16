@@ -192,7 +192,7 @@ if (document.body.classList.contains('review')) {
   if (got.length) {
     const note = document.createElement('div'); note.className = 'received';
     note.innerHTML = '<b></b><ul></ul>';
-    note.querySelector('b').textContent = (received.by ? received.by + '의 ' : '') + '메모 ' + got.length + '건' + (received.at ? ' · ' + received.at : '');
+    note.querySelector('b').textContent = '메모 ' + got.length + '건' + (received.at ? ' · ' + received.at : '');
     for (const m of got) {
       const li = document.createElement('li'), a = document.createElement('a');
       a.href = '#' + m.id; a.textContent = m.title; li.append(a); note.querySelector('ul').append(li);
@@ -312,6 +312,8 @@ if (document.body.classList.contains('slides')) {
   btn('overview').addEventListener('click', () => overview(!body.classList.contains('overview')));
   btn('notes').addEventListener('click', toggleNotes);
   btn('full').addEventListener('click', full);
+  addEventListener('beforeprint', () => slides.forEach(s => { s.inert = false; }));
+  addEventListener('afterprint', () => show(cur));
   btn('notes').setAttribute('aria-pressed', 'false'); btn('overview').setAttribute('aria-pressed', 'false');
   slides.forEach((s, i) => s.addEventListener('click', () => { if (body.classList.contains('overview')) { show(i, true); overview(false); } }));
   addEventListener('keydown', e => {
