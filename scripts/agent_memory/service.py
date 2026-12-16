@@ -463,6 +463,16 @@ class MemoryService:
                     "VALUES('integrate_session',?,?,?,'pending',?,?,?)",
                     (session_id, event_id, "{}", created_at, created_at, created_at),
                 )
+            # The host cancels a session-end hook within 1.5 s, and starting the
+            # worker is a process start of its own; the job waits for the next
+            # turn's Stop, which starts a worker whenever any job is runnable.
+            launch_worker = kind == "assistant_stop" and bool(
+                self.db.conn.execute(
+                    "SELECT 1 FROM jobs WHERE (state='pending' AND available_at<=?) "
+                    "OR (state='leased' AND leased_until<=?) LIMIT 1",
+                    (created_at, created_at),
+                ).fetchone()
+            )
 
         immediate: list[str] = []
         stored: list[dict[str, str]] = []
@@ -512,6 +522,7 @@ class MemoryService:
             "session_id": session_id,
             "repo_key": project,
             "queued": inserted and queued,
+            "launch_worker": launch_worker,
             "redactions": sorted(set(findings)),
             "immediate_memories": immediate,
             "stored": stored,
@@ -832,6 +843,8 @@ class MemoryService:
         candidate.statement = redacted.value
         candidate.conditions = [result.value for result in condition_results]
         candidate.path_globs = [result.value for result in path_results]
+        if candidate.kind == "handoff" and not candidate.valid_until:
+            candidate.valid_until = utc_after(days=HANDOFF_TTL_DAYS)
         target_project = project if candidate.scope == "project" else None
         tombstone = self._tombstone_digest(candidate.statement, candidate.scope, target_project)
         now = utc_now()
@@ -849,6 +862,18 @@ class MemoryService:
                 (content_hash,),
             ).fetchone()
             if existing:
+                # A restated record lives as long as its latest statement says;
+                # an inferred one never cuts short what the user set, and the
+                # user restating a lapsed one revives it.
+                if explicit_override and not candidate.valid_until and (existing["valid_until"] or "~") <= now:
+                    self.db.conn.execute("UPDATE memories SET valid_until=NULL WHERE id=?", (existing["id"],))
+                elif candidate.valid_until and (
+                    explicit_override
+                    or (existing["valid_until"] and candidate.valid_until > existing["valid_until"])
+                ):
+                    self.db.conn.execute(
+                        "UPDATE memories SET valid_until=? WHERE id=?", (candidate.valid_until, existing["id"])
+                    )
                 if explicit_override and existing["state"] != "active":
                     self.db.conn.execute(
                         "UPDATE memories SET last_verified_at=?,updated_at=? WHERE id=?",
@@ -1882,6 +1907,13 @@ class MemoryService:
             ).rowcount
             self.db.conn.execute("DELETE FROM session_exposures WHERE exposed_at<=?", (utc_after(days=-1),))
             queries = self._prune_query_log()
+            # Handoffs stored before they got a default expiry have none.
+            self.db.conn.execute(
+                "UPDATE memories SET valid_until=strftime('%Y-%m-%dT%H:%M:%fZ', "
+                "max(created_at, coalesce(last_verified_at, created_at)), ?) "
+                "WHERE kind='handoff' AND valid_until IS NULL",
+                (f"+{HANDOFF_TTL_DAYS} days",),
+            )
             expiring = self.db.conn.execute(
                 "SELECT id FROM memories WHERE valid_until IS NOT NULL AND valid_until<=? "
                 "AND state NOT IN ('expired','retracted')",

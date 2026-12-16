@@ -328,3 +328,34 @@ def test_replace_keeps_what_a_file_with_a_moved_checkout_gave(layout, capsys):
     assert report["retracted"] == []
     with Database(store) as db:
         assert db.conn.execute("SELECT state FROM memories WHERE id=?", (kept["id"],)).fetchone()[0] != "retracted"
+
+
+def test_auto_memory_directory_setting_is_adopted_with_the_scope_it_allows(layout):
+    home, repo = layout["home"], layout["repo"]
+    shared = home / "notes" / "claude-memory"
+    shared.mkdir(parents=True)
+    (shared / "user-role.md").write_text(USER.replace("short reports", "terse reports"), encoding="utf-8")
+    (shared / "deploy.md").write_text(
+        "---\nname: deploy\ntype: project\n---\n\nDeploys go through the blue cluster before green.\n", encoding="utf-8"
+    )
+    (home / ".claude" / "settings.json").write_text(
+        json.dumps({"autoMemoryDirectory": "~/notes/claude-memory"}), encoding="utf-8"
+    )
+    built = _built(layout)
+    assert _find(built, "terse reports")["scope"] == "global"
+    assert not any("blue cluster" in item["statement"] for item in built["payload"]["memories"])
+    assert any(item["reason"] == "unknown-project" and "deploy" in item["statement"] for item in built["skipped"])
+
+    project_folder = layout["tmp"] / "repo-memory"
+    project_folder.mkdir()
+    (project_folder / "release.md").write_text(
+        "---\nname: release\ntype: project\n---\n\nRelease builds are tagged only from the main branch.\n",
+        encoding="utf-8",
+    )
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.json").write_text(
+        json.dumps({"autoMemoryDirectory": str(project_folder)}), encoding="utf-8"
+    )
+    sources = discover(home=home, cwd=repo, claude_memory=True)
+    record = _find(build_payload([item for item in sources if item.source == "claude-memory"]), "Release builds")
+    assert record["scope"] == "project" and record["repo_key"] == repo_key(repo)

@@ -18,9 +18,11 @@ from .constants import (
     BUSY_TIMEOUT_MS,
     DEFAULT_LIMIT,
     DEFAULT_TOKEN_BUDGET,
+    HANDOFF_TTL_DAYS,
     HARNESSES,
     HOOK_BUSY_TIMEOUT_MS,
     HOOK_PROMPT_BUDGET_SECONDS,
+    SESSION_END_BUSY_TIMEOUT_MS,
     MEMORY_KINDS,
     MEMORY_STATES,
     SCOPES,
@@ -41,6 +43,7 @@ from .util import (
     git_root,
     key_for,
     memory_home,
+    parse_valid_until,
     repo_identity,
     repo_key,
     resolve_cwd,
@@ -159,6 +162,7 @@ def command_remember(args: argparse.Namespace) -> int:
             confidence=1.0,
             evidence=_evidence(args.evidence)
             or [{"kind": "user-statement", "summary": "Explicit CLI remember request"}],
+            valid_until=parse_valid_until(args.valid_until) if args.valid_until else None,
             user_approved=True,
         )
         record = service.create_memory(
@@ -846,7 +850,10 @@ def command_hook(args: argparse.Namespace) -> int:
         if deferred:
             db, service = _open(args)
         else:
-            db, service = _open(args, busy_timeout_ms=HOOK_BUSY_TIMEOUT_MS)
+            db, service = _open(
+                args,
+                busy_timeout_ms=SESSION_END_BUSY_TIMEOUT_MS if kind == "session_end" else HOOK_BUSY_TIMEOUT_MS,
+            )
         identity, root = repo_identity(cwd)
         project = key_for(root, identity)
         try:
@@ -929,7 +936,7 @@ def command_hook(args: argparse.Namespace) -> int:
                 unrecorded = None
         if unrecorded:
             _defer_exposures(args, unrecorded)
-        if capture.get("queued"):
+        if capture.get("launch_worker"):
             _launch_worker(args)
     except Exception:
         answer.write("{}")
@@ -1074,6 +1081,10 @@ def build_parser(*, hook_only: bool = False) -> argparse.ArgumentParser:
     remember.add_argument("--path-glob", action="append")
     remember.add_argument("--evidence", action="append", help="JSON object or kind:summary")
     remember.add_argument("--replaces", help="Explicitly supersede this memory id")
+    remember.add_argument(
+        "--valid-until",
+        help=f"Stop recalling it from this YYYY-MM-DD (UTC) or ISO time; a handoff defaults to {HANDOFF_TTL_DAYS} days",
+    )
     _format(remember)
     remember.set_defaults(func=command_remember)
 

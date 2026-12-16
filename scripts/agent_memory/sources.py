@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from .constants import ADOPT_SOURCES, EXPORT_SCHEMA, RECORD_SCHEMA
+from .instructions import claude_auto_memory_dir
 from .redaction import redact_text
 from .util import (
     MemoryError,
@@ -63,8 +64,10 @@ GLOB_RE = re.compile(r"`([^`\s]*[/\\][^`\s]*)`")
 # its reusable-knowledge entries. Without this the most useful Codex records are
 # the ones that never arrive.
 EXTENDED_PREFIX_RE = re.compile(r"\\\\\?\\")
-WINDOWS_HOME_RE = re.compile(r"(?i)\b[A-Za-z]:[\\/]Users[\\/][^\\/\s'\";,)\]}]+")
-POSIX_HOME_RE = re.compile(r"(?<![\w.])/(?:home|Users)/[^/\s'\";,)\]}]+")
+WINDOWS_HOME_RE = re.compile(
+    r"(?i)\b[A-Za-z]:[\\/]Users[\\/][^\\/\s'\";,)\]}]+((?:[\\/][^\\/\s'\";,)\]}]*)*)"
+)
+POSIX_HOME_RE = re.compile(r"(?i)(?<![\w.])/(?:(?:mnt/)?[a-z]/Users|home|Users)/[^/\s'\";,)\]}]+")
 
 CONSTRAINT_RE = re.compile(
     r"(?i)\b(?:never|must not|do not|don't|cannot|forbidden|refuse)\b"
@@ -144,13 +147,15 @@ def display_path(path: Path, home: Path) -> str:
 def normalize_home_paths(value: str) -> str:
     """Collapse this machine's home directory out of a statement.
 
-    `redaction.PATTERNS` treats `C:\\Users\\...`, `/home/...` and `/Users/...` as
-    personal data and `create_memory` refuses the whole record when it finds one.
+    `redaction.PATTERNS` treats `C:\\Users\\...`, `C:/Users/...`, `/c/Users/...`,
+    `/mnt/c/Users/...`, `/home/...` and `/Users/...` as personal data and
+    `create_memory` refuses the whole record when it finds one. Every form becomes
+    the same `~/...`, so one rule written from two shells merges.
     A rule that mentions `~/.codex/config.toml` is worth keeping; the account name
     in front of it is not.
     """
     value = EXTENDED_PREFIX_RE.sub("", value)
-    value = WINDOWS_HOME_RE.sub("~", value)
+    value = WINDOWS_HOME_RE.sub(lambda match: "~" + match.group(1).replace("\\", "/"), value)
     value = POSIX_HOME_RE.sub("~", value)
     return value
 
@@ -487,10 +492,25 @@ def claude_config_dirs(
     return out
 
 
+def _memory_folder_files(memory: Path, project: str | None, home: Path) -> list[SourceFile]:
+    """An auto-memory folder's facts; `MEMORY.md` is the index of pointers."""
+
+    return [
+        SourceFile("claude-memory", path, "mixed", project, False, display_path(path, home))
+        for path in sorted(memory.glob("*.md"))
+        if path.name != "MEMORY.md"
+    ]
+
+
 def _claude_memory_files(home: Path, config_dirs: Sequence[Path]) -> list[SourceFile]:
     found: list[SourceFile] = []
     resolved: dict[str, str | None] = {}
     for config in config_dirs:
+        # An `autoMemoryDirectory` in user settings holds every project's
+        # memory in one folder, so only `type: user` facts find a scope there.
+        custom = claude_auto_memory_dir(config, (), home)
+        if custom is not None and custom.is_dir():
+            found.extend(_memory_folder_files(custom, None, home))
         projects = config / "projects"
         if not projects.is_dir():
             continue
@@ -521,6 +541,46 @@ def _claude_memory_files(home: Path, config_dirs: Sequence[Path]) -> list[Source
     return found
 
 
+def codex_home_dirs(home: Path, *, use_env: bool = True) -> list[Path]:
+    """`~/.codex` and `$CODEX_HOME`, which Codex uses instead when it is set."""
+
+    candidates = [home / ".codex"]
+    env = os.environ.get("CODEX_HOME") if use_env else None
+    if env:
+        candidates.append(expand_user_path(env))
+    out: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = os.path.normcase(str(candidate.resolve()))
+        if key not in seen:
+            seen.add(key)
+            out.append(candidate)
+    return out
+
+
+def _codex_memory_files(codex: Path, home: Path) -> list[SourceFile]:
+    """Codex's consolidated memory, v1 (`memories/`) and v2 (`memories_v2/`).
+
+    v1 keeps `MEMORY.md` and `memory_summary.md`; v2 keeps only
+    `memory_summary.md`. Raw notes and rollout summaries are episodic.
+    """
+
+    found: list[SourceFile] = []
+    for folder in ("memories", "memories_v2"):
+        memories = codex / folder
+        if not memories.is_dir():
+            continue
+        for name, episodic in (("MEMORY.md", False), ("memory_summary.md", False), ("raw_memories.md", True)):
+            path = memories / name
+            if path.is_file():
+                found.append(SourceFile("codex-memory", path, "mixed", None, episodic, display_path(path, home)))
+        rollouts = memories / "rollout_summaries"
+        if rollouts.is_dir():
+            for path in sorted(rollouts.glob("*.md")):
+                found.append(SourceFile("codex-memory", path, "mixed", None, True, display_path(path, home)))
+    return found
+
+
 def discover(
     *,
     home: Path | None = None,
@@ -546,12 +606,12 @@ def discover(
         configs = claude_config_dirs(home, claude_configs, use_env=not explicit_home)
         found.extend(_claude_memory_files(home, configs))
 
-    for relative, source in (
-        (Path(".claude") / "CLAUDE.md", "claude-md"),
-        (Path(".codex") / "AGENTS.md", "codex-agents"),
-        (Path(".remember") / "core-memories.md", "remember"),
+    codex_homes = codex_home_dirs(home, use_env=not explicit_home)
+    for path, source in (
+        (home / ".claude" / "CLAUDE.md", "claude-md"),
+        *((codex / "AGENTS.md", "codex-agents") for codex in codex_homes),
+        (home / ".remember" / "core-memories.md", "remember"),
     ):
-        path = home / relative
         if path.is_file():
             found.append(SourceFile(source, path, "global", None, False, display_path(path, home)))
 
@@ -560,22 +620,8 @@ def discover(
         if path.is_file():
             found.append(SourceFile("remember", path, "global", None, True, display_path(path, home)))
 
-    memories = home / ".codex" / "memories"
-    for name in ("MEMORY.md", "memory_summary.md"):
-        path = memories / name
-        if path.is_file():
-            found.append(
-                SourceFile("codex-memory", path, "mixed", None, False, display_path(path, home))
-            )
-    raw = memories / "raw_memories.md"
-    if raw.is_file():
-        found.append(SourceFile("codex-memory", raw, "mixed", None, True, display_path(raw, home)))
-    rollouts = memories / "rollout_summaries"
-    if rollouts.is_dir():
-        for path in sorted(rollouts.glob("*.md")):
-            found.append(
-                SourceFile("codex-memory", path, "mixed", None, True, display_path(path, home))
-            )
+    for codex in codex_homes:
+        found.extend(_codex_memory_files(codex, home))
 
     # Two roots inside one repository -- a worktree and its main tree, a
     # subdirectory and its parent -- resolve to the same key and must be read
@@ -590,6 +636,10 @@ def discover(
             continue
         seen_projects.add(project)
         found.extend(_project_files(resolved, project))
+        if claude_memory:
+            custom = claude_auto_memory_dir(None, [resolved], home)
+            if custom is not None and custom.is_dir():
+                found.extend(_memory_folder_files(custom, project, home))
 
     return found
 
