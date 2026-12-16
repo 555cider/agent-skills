@@ -770,34 +770,10 @@ derive_slug() {
 SLUG="$(derive_slug)"
 [ -n "$SLUG" ] || SLUG="chat-plan"
 
-# --- atomic filename claim per profile (set -C noclobber, retry on collision) ---
-# Filename embeds the profile slug so multiple profiles (incl. ones backed by the
-# same CLI) don't collide and the file is self-describing.
-TODAY="$(date +%Y-%m-%d)"
 declare -A OUT_FILES=()
 declare -A TMP_OUTS=()
 declare -A TMP_ERRS=()
-for p in "${REVIEWERS_LIST[@]}"; do
-  pslug="$(profile_slug "$p")"
-  CLAIMED=""
-  for _ in 1 2 3 4 5; do
-    EXISTING="$(ls "$OUT_DIR" 2>/dev/null | grep -E -- "-${SLUG}-${pslug}-r[0-9]+\.md$" | sed -E "s/.*-r([0-9]+)\.md$/\1/" | sort -n | tail -1 || true)"
-    N=$(( ${EXISTING:-0} + 1 ))
-    CANDIDATE="$OUT_DIR/${TODAY}-${SLUG}-${pslug}-r${N}.md"
-    if ( set -C; : > "$CANDIDATE" ) 2>/dev/null; then
-      CLAIMED="$CANDIDATE"
-      break
-    fi
-  done
-  [ -n "$CLAIMED" ] || { echo "could not claim review filename for $p after 5 attempts" >&2; exit 4; }
-  OUT_FILES[$p]="$CLAIMED"
-  TMP_OUTS[$p]="$(mktemp "$OUT_DIR/.peer-review-out-${pslug}-XXXXXX")"
-  TMP_ERRS[$p]="$(mktemp "$OUT_DIR/.peer-review-err-${pslug}-XXXXXX")"
-done
-
-# Keep the XXXXXX at the end of every mktemp template: BSD/macOS mktemp only
-# randomizes trailing Xs, so a suffix like XXXXXX.md becomes a fixed name.
-PROMPT_FILE="$(mktemp "$OUT_DIR/.peer-review-prompt-XXXXXX")"
+PROMPT_FILE=""
 OPENCODE_AGENT_FILE=""
 OPENCODE_AGENT_NAME=""
 OPENCODE_AGENT_DIR_CREATED=0
@@ -900,6 +876,32 @@ cleanup() {
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM HUP
+
+# --- atomic filename claim per profile (set -C noclobber, retry on collision) ---
+# Filename embeds the profile slug so multiple profiles (incl. ones backed by the
+# same CLI) don't collide and the file is self-describing.
+TODAY="$(date +%Y-%m-%d)"
+for p in "${REVIEWERS_LIST[@]}"; do
+  pslug="$(profile_slug "$p")"
+  CLAIMED=""
+  for _ in 1 2 3 4 5; do
+    EXISTING="$(ls "$OUT_DIR" 2>/dev/null | grep -E -- "-${SLUG}-${pslug}-r[0-9]+\.md$" | sed -E "s/.*-r([0-9]+)\.md$/\1/" | sort -n | tail -1 || true)"
+    N=$(( ${EXISTING:-0} + 1 ))
+    CANDIDATE="$OUT_DIR/${TODAY}-${SLUG}-${pslug}-r${N}.md"
+    if ( set -C; : > "$CANDIDATE" ) 2>/dev/null; then
+      CLAIMED="$CANDIDATE"
+      break
+    fi
+  done
+  [ -n "$CLAIMED" ] || { echo "could not claim review filename for $p after 5 attempts" >&2; exit 4; }
+  OUT_FILES[$p]="$CLAIMED"
+  TMP_OUTS[$p]="$(mktemp "$OUT_DIR/.peer-review-out-${pslug}-XXXXXX")"
+  TMP_ERRS[$p]="$(mktemp "$OUT_DIR/.peer-review-err-${pslug}-XXXXXX")"
+done
+
+# Keep the XXXXXX at the end of every mktemp template: BSD/macOS mktemp only
+# randomizes trailing Xs, so a suffix like XXXXXX.md becomes a fixed name.
+PROMPT_FILE="$(mktemp "$OUT_DIR/.peer-review-prompt-XXXXXX")"
 
 # --- prompt with random nonce delimiter ---
 gen_nonce() { head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -1053,29 +1055,23 @@ run_with_timeout() {
 # Build failures (below) set BUILD_ERROR and return non-zero; they must not
 # exit, because build_cmd runs before any reviewer and a failed build only
 # drops that one reviewer.
-# ensure_opencode_readonly_agent [v1|v2]: v1 denies the opencode 1.x write,
-# shell, network and delegation tools by name. v2 (opencode 2.x) denies every
-# tool and allows only read/grep/glob/list: 2.x adds tools a name list misses
-# (`execute` code mode, `opencode_worktree_create`, `opencode_session_move`,
-# image generation). Its rules apply in order and the last match wins, so the
-# `"*": deny` comes first and .env files stay unreadable.
+# ensure_opencode_readonly_agent [v1|v2]: v1 writes an opencode 1.x agent to
+# .opencode/agent/ with a `permission:` map that denies the write, shell,
+# network and delegation tools by name. v2 writes an opencode 2.x agent to
+# .opencode/agents/ with an ordered `permissions:` list: the last matching rule
+# wins, so `*` is denied first and only read/grep/glob/list are allowed after
+# it, which also covers the tools a name list misses (`execute` code mode,
+# `opencode_worktree_create`, image generation), with .env files unreadable.
 ensure_opencode_readonly_agent() {
   [ -n "$OPENCODE_AGENT_FILE" ] && return 0
 
-  local style="${1:-v1}" base dir name file allow_rules="" wildcard_rule=""
-  if [ "$style" = "v2" ]; then
-    wildcard_rule='  "*": deny'
-    allow_rules='  read:
-    "*": allow
-    "*.env": deny
-    "*.env.*": deny
-    "*.env.example": allow
-  grep: allow
-  glob: allow
-  list: allow'
-  fi
+  local style="${1:-v1}" base dir name file
   base="${REPO_ROOT:-$PWD}"
-  dir="$base/.opencode/agent"
+  if [ "$style" = "v2" ]; then
+    dir="$base/.opencode/agents"
+  else
+    dir="$base/.opencode/agent"
+  fi
   [ -d "$(dirname "$dir")" ] || OPENCODE_CONFIG_DIR_CREATED=1
   [ -d "$dir" ] || OPENCODE_AGENT_DIR_CREATED=1
   mkdir -p "$dir" || {
@@ -1095,12 +1091,19 @@ ensure_opencode_readonly_agent() {
   {
     printf '%s\n' '---' \
       'description: Read-only peer reviewer for implementation plans, specs, and design choices.' \
-      'mode: primary' \
-      'permission:'
-    [ -z "$wildcard_rule" ] || printf '%s\n' "$wildcard_rule"
-    printf '%s\n' '  bash: deny' '  edit: deny' '  webfetch: deny' '  websearch: deny' \
-      '  task: deny' '  todowrite: deny' '  lsp: deny' '  skill: deny'
-    [ -z "$allow_rules" ] || printf '%s\n' "$allow_rules"
+      'mode: primary'
+    if [ "$style" = "v2" ]; then
+      local rule action resource effect
+      printf '%s\n' 'permissions:'
+      for rule in '* * deny' 'read * allow' 'read *.env deny' 'read *.env.* deny' \
+        'read *.env.example allow' 'grep * allow' 'glob * allow' 'list * allow'; do
+        read -r action resource effect <<<"$rule"
+        printf '  - action: "%s"\n    resource: "%s"\n    effect: %s\n' "$action" "$resource" "$effect"
+      done
+    else
+      printf '%s\n' 'permission:' '  bash: deny' '  edit: deny' '  webfetch: deny' '  websearch: deny' \
+        '  task: deny' '  todowrite: deny' '  lsp: deny' '  skill: deny'
+    fi
     printf '%s\n' '---' \
       'You are a read-only peer reviewer. Inspect repository files when useful, but do not modify files, run shell commands, delegate work, fetch web content, or use skills. Return only review findings.'
   } > "$file" || { rm -f "$file"; BUILD_ERROR="could not write opencode read-only agent file: $file"; return 2; }
@@ -1168,18 +1171,19 @@ windows_cmdline_length() {
 
 # Build the headless invocation for the named profile into CMD. Looks up the
 # backing CLI and any model/effort settings from the profile registry; appends
-# model/effort flags where the CLI exposes them (effort is silently ignored
-# where unsupported, mirroring the CLI's own behavior). On failure sets
-# BUILD_ERROR and returns 3 (CLI too old for the read-only flags) or 2.
+# model/effort flags where the CLI exposes them; an effort the CLI cannot take
+# sets BUILD_WARNING. On failure sets BUILD_ERROR and returns 3 (CLI too old
+# for the read-only flags) or 2.
 build_cmd() {
   local profile="$1"
-  local cli model effort
+  local cli model effort effort_used=0
   cli="$(profile_cli_for "$profile")"
   model="$(profile_effective_model_for "$profile")"
   effort="${PROFILE_EFFORT[$profile]:-}"
 
   CMD=()
   BUILD_ERROR=""
+  BUILD_WARNING=""
   load_cli_help "$cli"
   case "$cli" in
     codex)
@@ -1192,7 +1196,7 @@ build_cmd() {
         CMD+=(--skip-git-repo-check)
       fi
       [ -n "$model" ] && CMD+=(--model "$model")
-      [ -n "$effort" ] && CMD+=(-c "model_reasoning_effort=$effort")
+      [ -n "$effort" ] && CMD+=(-c "model_reasoning_effort=$effort") && effort_used=1
       ;;
     claude)
       require_flags claude "read-only reviewer" --permission-mode --tools --strict-mcp-config --mcp-config || return
@@ -1203,9 +1207,13 @@ build_cmd() {
       fi
       CMD=(claude -p --permission-mode plan --tools Read,Glob,Grep \
         --mcp-config "$CLAUDE_MCP_CONFIG" --strict-mcp-config)
+      # --restricted ignores user/project/local settings (their hooks and allow
+      # rules) and confines the file tools to the working directory. Not
+      # --safe-mode: it also drops the repo CLAUDE.md the review should see.
+      help_has claude --restricted && CMD+=(--restricted)
       help_has claude --no-session-persistence && CMD+=(--no-session-persistence)
       [ -n "$model" ] && CMD+=(--model "$model")
-      [ -n "$effort" ] && help_has claude --effort && CMD+=(--effort "$effort")
+      [ -n "$effort" ] && help_has claude --effort && CMD+=(--effort "$effort") && effort_used=1
       ;;
     opencode)
       if help_has opencode --pure; then
@@ -1213,7 +1221,7 @@ build_cmd() {
         ensure_opencode_readonly_agent v1 || return
         CMD=(opencode --pure run --agent "$OPENCODE_AGENT_NAME")
         [ -n "$model" ] && CMD+=(-m "$model")
-        [ -n "$effort" ] && CMD+=(--variant "$effort")
+        [ -n "$effort" ] && CMD+=(--variant "$effort") && effort_used=1
       else
         # opencode 2.x: no --pure. --standalone starts a private server in the
         # repo root, so it loads the generated agent; the shared background
@@ -1227,7 +1235,10 @@ build_cmd() {
         CMD=(opencode run --standalone --agent "$OPENCODE_AGENT_NAME")
         help_has opencode --archived && CMD+=(--archived)
         if [ -n "$model" ]; then
-          [ -n "$effort" ] && [[ "$model" != *"#"* ]] && model="$model#$effort"
+          if [ -n "$effort" ] && [[ "$model" != *"#"* ]]; then
+            model="$model#$effort"
+            effort_used=1
+          fi
           CMD+=(-m "$model")
         fi
       fi
@@ -1236,6 +1247,7 @@ build_cmd() {
       require_flags agy "read-only reviewer" --sandbox --mode || return
       CMD=(agy -p "$(cat "$PROMPT_FILE")" --sandbox --mode plan)
       [ -n "$model" ] && CMD+=(--model "$model")
+      [ -n "$effort" ] && help_has agy --effort && CMD+=(--effort "$effort") && effort_used=1
       if [ "$IS_WINDOWS_SHELL" -eq 1 ]; then
         local len
         len="$(windows_cmdline_length "${CMD[@]}")"
@@ -1247,6 +1259,8 @@ build_cmd() {
       fi
       ;;
   esac
+  [ -z "$effort" ] || [ "$effort_used" -eq 1 ] \
+    || BUILD_WARNING="effort_ignored reviewer=$profile cli=$cli effort=$effort"
   # Explicit success — `[ test ] && cmd` constructs would propagate the test's
   # non-zero exit when the test fails.
   return 0
@@ -1261,6 +1275,7 @@ declare -A STATUSES=()
 for p in "${REVIEWERS_LIST[@]}"; do
   if build_cmd "$p"; then
     CMD_LINES[$p]="$(printf '%q ' "${CMD[@]}")"
+    [ -z "$BUILD_WARNING" ] || echo "WARN=$BUILD_WARNING"
   else
     STATUSES[$p]=$?
     echo "ERROR=$p ${BUILD_ERROR:-could not build the reviewer command}" >&2

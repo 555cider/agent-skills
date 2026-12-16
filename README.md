@@ -75,16 +75,19 @@ profiles with the team, or keep it local / `.gitignore`d for personal prefs.
 - **Reviewer sandboxing / headless mode:**
   - codex: `codex exec --sandbox read-only` (read-only sandbox)
   - claude: `claude -p --permission-mode plan` with only `Read,Glob,Grep`
-    tools and an empty `--strict-mcp-config` (no edits, shell, or MCP servers)
+    tools and an empty `--strict-mcp-config` (no edits, shell, or MCP servers),
+    plus `--restricted` where the CLI has it (ambient settings and hooks
+    ignored, file tools kept in the repo)
   - opencode: creates a temporary repo-local `peer-review-readonly-*` agent
     that denies edit/shell/network/delegation tools, then runs
-    `opencode --pure run --agent <agent>` (1.x) or
+    `opencode --pure run --agent <agent>` (1.x, `.opencode/agent/`) or
     `opencode run --standalone --archived --agent <agent>` (2.x, which dropped
-    `--pure`; there the agent denies every tool and allows only
+    `--pure`; there the agent goes to `.opencode/agents/` with an ordered
+    `permissions:` list that denies every tool and allows only
     read/grep/glob/list); model names without a provider prefix are sent as
     `opencode/<model>`; ANSI color codes are stripped from saved output.
-  - agy: `agy -p "<prompt>" --sandbox --mode plan`; model is forwarded when
-    configured.
+  - agy: `agy -p "<prompt>" --sandbox --mode plan` (the sandbox restricts the
+    terminal only); model and effort are forwarded when configured.
   The wrapper feeds the prompt over stdin where the CLI supports it; `agy`
   receives the prompt through `-p` because that is its headless prompt
   interface. On Windows that argument must fit the 32,767-character command

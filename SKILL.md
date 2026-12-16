@@ -145,26 +145,11 @@ it verbatim. Self-review is a deliberate choice.
   profiles independent. Run every profile the user requested, but count an
   overlapping group as one signal when synthesizing agreement.
 
-The script writes machine-readable lines to stdout. Emission order is
-`WARN=` (if any, before reviewers run), then one `REVIEW=` per successful
-reviewer, then `EXCLUDE_NOTE=` last:
-
-```
-WARN=<optional machine-readable warning>
-WARN=reviewer_backend_overlap cli=<cli> reviewers=<profile-1,profile-2>
-REVIEW=<reviewer-name> <absolute-path-to-saved-review>
-REVIEW=<reviewer-name> <absolute-path-to-saved-review>
-EXCLUDE_NOTE=<optional one-line message about .git/info/exclude update>
-```
-
-Failures (per reviewer) go to stderr as `ERROR=<reviewer> <message>`; a
-reviewer whose command cannot be built (CLI too old, `agy` prompt too large
-for the Windows command line) is reported that way before any reviewer starts
-and does not stop the others.
-Timeouts are reported as `timed out after Ns`; surface that directly instead
-of waiting, retrying silently, or summarizing it as an ordinary reviewer error.
-The script exits 0 if **at least one** reviewer succeeded; non-zero only
-when all failed.
+The script prints `WARN=…` lines, one `REVIEW=<reviewer> <path>` per successful
+reviewer, then `EXCLUDE_NOTE=…`; per-reviewer failures go to stderr as
+`ERROR=<reviewer> <message>` (a timeout reads `timed out after Ns`: surface it
+as such). It exits 0 when at least one reviewer succeeded. Full contract:
+[references/report-format.md](references/report-format.md#script-output).
 
 ### 4. Report to the user
 

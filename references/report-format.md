@@ -68,3 +68,27 @@ cross-CLI model identity that the wrapper did not report, and never treat
 agreement by itself as proof.
 
 Used from: `SKILL.md` step 4 (Report to the user).
+
+## Script output
+
+The script writes machine-readable lines to stdout. Emission order is
+`WARN=` (if any, before reviewers run), then one `REVIEW=` per successful
+reviewer, then `EXCLUDE_NOTE=` last:
+
+```
+WARN=<optional machine-readable warning>
+WARN=reviewer_backend_overlap cli=<cli> reviewers=<profile-1,profile-2>
+WARN=effort_ignored reviewer=<profile> cli=<cli> effort=<effort>
+REVIEW=<reviewer-name> <absolute-path-to-saved-review>
+REVIEW=<reviewer-name> <absolute-path-to-saved-review>
+EXCLUDE_NOTE=<optional one-line message about .git/info/exclude update>
+```
+
+Failures (per reviewer) go to stderr as `ERROR=<reviewer> <message>`; a
+reviewer whose command cannot be built (CLI too old, `agy` prompt too large
+for the Windows command line) is reported that way before any reviewer starts
+and does not stop the others.
+Timeouts are reported as `timed out after Ns`; surface that directly instead
+of waiting, retrying silently, or summarizing it as an ordinary reviewer error.
+The script exits 0 if **at least one** reviewer succeeded; non-zero only
+when all failed.
