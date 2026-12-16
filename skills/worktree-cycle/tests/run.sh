@@ -139,6 +139,11 @@ if [ "${1:-}" = "worktree" ] && [ "${2:-}" = "remove" ]; then
       ;;
   esac
 fi
+if [ "${WTC_STUB_MODE:-}" = "merge-tree-old" ]; then
+  for arg in "$@"; do
+    [ "$arg" = "--write-tree" ] && { echo "error: unknown option \`write-tree'" >&2; exit 129; }
+  done
+fi
 if [ "${1:-}" = "check-attr" ] && [ "${WTC_STUB_MODE:-}" = "attr-no-source" ]; then
   case "${2:-}" in --source=*) echo "error: unknown option \`source'" >&2; exit 129 ;; esac
 fi
@@ -296,6 +301,89 @@ assert_stderr_not_contains "an allocator refusal does not blame a missing Python
 run_in "$repo" "$START" feat3 --port-base 3000
 assert_exit_nonzero "start rejects a --port-base outside the reserved range"
 
+git -C "$repo" config worktree-cycle.setup "echo ran > \"$WORK/setup-after-port-failure\""
+run_in "$repo" "$START" feat4 --port-base "$taken"
+assert_exit_nonzero "an explicit port failure still fails with a setup command configured"
+assert_no_file "the setup command does not run without the requested ports" "$WORK/setup-after-port-failure"
+assert_stderr_contains "the port failure prints the setup retry" "sh -c \"\$(git config --get worktree-cycle.setup)\""
+
+echo "== start-worktree: .worktreeinclude =="
+
+# make_dir_link <link> <target> — a directory link: a junction on Windows (what node_modules
+# links are there), a symlink elsewhere.
+make_dir_link() {
+  if command -v cygpath >/dev/null 2>&1; then
+    MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$1")" "$(cygpath -w "$2")" >/dev/null
+  else
+    ln -s "$2" "$1"
+  fi
+  [ -L "$1" ] || fail "make_dir_link $1" "the link was not created"
+}
+
+repo="$(new_repo include)"
+printf 'committed\n' > "$repo/tracked.env"
+printf 'from base\n' > "$repo/kept.local"
+git -C "$repo" add tracked.env kept.local
+git -C "$repo" commit -qm "tracked files"
+printf '.env\n*.local\ncache/\nlinkdir\nnode_modules/\nvendor/\n' >> "$repo/.git/info/exclude"
+printf '*.env\n*.local\ncache/\nlinkdir\nnot-ignored.txt\nvendor/**/config.json\n' > "$repo/.worktreeinclude"
+mkdir -p "$repo/node_modules/pkg" "$repo/vendor/a/b"
+printf 'package\n' > "$repo/node_modules/pkg/.env"
+printf 'vendored\n' > "$repo/vendor/a/b/config.json"
+printf 'other\n' > "$repo/vendor/a/other.json"
+printf 'secret\n' > "$repo/.env"
+mkdir -p "$repo/sub" "$repo/cache/deep" "$WORK/include-ext"
+printf 'nested\n' > "$repo/sub/.env"
+printf 'bin\n' > "$repo/cache/deep/a.bin"
+printf '한글\n' > "$repo/설정.local"
+printf 'untracked, not ignored\n' > "$repo/not-ignored.txt"
+printf 'dirty\n' > "$repo/tracked.env"
+git -C "$repo" rm -q --cached kept.local
+printf 'from main\n' > "$repo/kept.local"
+printf 'outside\n' > "$WORK/include-ext/x"
+make_dir_link "$repo/linkdir" "$WORK/include-ext"
+run_in "$repo" "$START" feat1
+wt="$repo/.worktrees/feat1"
+assert_exit "start copies .worktreeinclude files" 0
+assert_eq "an ignored file named by .worktreeinclude is copied" "secret" "$(cat "$wt/.env" 2>/dev/null)"
+assert_eq "a pattern without a slash matches at any depth" "nested" "$(cat "$wt/sub/.env" 2>/dev/null)"
+assert_eq "a directory pattern copies the files under it" "bin" "$(cat "$wt/cache/deep/a.bin" 2>/dev/null)"
+assert_eq "a non-ASCII name is copied" "한글" "$(cat "$wt/설정.local" 2>/dev/null)"
+assert_no_file "an untracked file git does not ignore is not copied" "$wt/not-ignored.txt"
+assert_no_file "a pattern without a slash does not reach into a wholly ignored directory" "$wt/node_modules/pkg/.env"
+assert_eq "a pattern naming an ignored directory reaches into it" "vendored" "$(cat "$wt/vendor/a/b/config.json" 2>/dev/null)"
+assert_no_file "only the named files of that directory are copied" "$wt/vendor/a/other.json"
+assert_eq "a tracked file keeps its committed content" "committed" "$(cat "$wt/tracked.env" 2>/dev/null)"
+assert_eq "a file already in the new worktree is kept" "from base" "$(cat "$wt/kept.local" 2>/dev/null)"
+if [ -e "$wt/linkdir" ] || [ -L "$wt/linkdir" ]; then fail "a directory link is not copied" "linkdir exists"; else
+  pass "a directory link is not copied"; fi
+assert_stdout_contains "start prints the copy counts" \
+  ".worktreeinclude: copied 5 file(s), kept 1 already present, skipped 1 link(s)"
+assert_eq "copied files leave the worktree status clean" "" "$(git -C "$wt" status --porcelain)"
+
+echo "== start-worktree: setup command =="
+
+repo="$(new_repo setup)"
+git -C "$repo" config worktree-cycle.setup \
+  "printf '%s|%s|%s\n' \"\$(git rev-parse --show-toplevel)\" \"\$WORKTREE_BASE\" \"\$WORKTREE_PORT_BASE\" > \"$WORK/setup-out\"; [ \"\$WORKTREE_PATH\" -ef . ]"
+run_in "$repo" "$START" feat1
+wt="$repo/.worktrees/feat1"
+assert_exit "start runs worktree-cycle.setup" 0
+assert_eq "setup runs inside the new worktree with its base and port block" \
+  "$(git -C "$wt" rev-parse --show-toplevel)|dev|$(port_base_of "$wt")" "$(cat "$WORK/setup-out" 2>/dev/null)"
+
+git -C "$repo" config worktree-cycle.setup "exit 3"
+run_in "$repo" "$START" feat2
+wt="$repo/.worktrees/feat2"
+assert_exit_nonzero "a failing setup fails start"
+assert_dir "a failing setup keeps the worktree" "$wt"
+assert_stderr_contains "a failing setup names its exit code" "exit 3"
+retry="$(grep -F 'sh -c' "$ERR" | sed 's/^ *//')"
+git -C "$repo" config worktree-cycle.setup "git rev-parse --show-toplevel > \"$WORK/setup-retry\""
+( bash -c "$retry" ) >/dev/null 2>&1
+assert_eq "the printed retry reruns the setup in the worktree" \
+  "$(git -C "$wt" rev-parse --show-toplevel)" "$(cat "$WORK/setup-retry" 2>/dev/null)"
+
 echo "== finish-worktree: happy path =="
 
 repo="$(new_repo finish-happy)"
@@ -311,6 +399,7 @@ assert_exit "finish --dry-run exits 0" 0
 assert_eq "--dry-run does not commit" "$head_before" "$(head_of "$repo" dev)"
 assert_dir "--dry-run keeps the worktree" "$wt"
 # Repeated -m are paragraphs, as with git commit: the first stays the subject.
+tip="$(head_of "$repo" worktree-feat1)"
 run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): title" -m "body line"
 assert_exit "finish squash-merges and cleans up" 0
 assert_eq "finish adds exactly one commit to dev" "$((before + 1))" "$(count_commits "$repo" dev)"
@@ -325,9 +414,22 @@ else
 fi
 assert_no_file "finish removes the port reservation along with the worktree" \
   "$repo/.git/worktrees/feat1/worktree-ports"
+assert_eq "a squash keeps the branch tip under refs/worktree-cycle/backup" \
+  "$tip" "$(git -C "$repo" rev-parse -q --verify refs/worktree-cycle/backup/worktree-feat1)"
+assert_stdout_contains "finish prints the restore command" \
+  "branch worktree-feat1 refs/worktree-cycle/backup/worktree-feat1"
+assert_stdout_contains "finish prints the command that drops the backup" \
+  "update-ref -d refs/worktree-cycle/backup/worktree-feat1"
 run_in "$repo" "$START" feat1
 assert_eq "recreating the same worktree name restores the same block" \
   "$first" "$(port_base_of "$repo/.worktrees/feat1")"
+commit_in "$repo/.worktrees/feat1" work.txt "three" "wip 3"
+tip="$(head_of "$repo" worktree-feat1)"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): again"
+assert_eq "finishing a reused name overwrites its backup" \
+  "$tip" "$(git -C "$repo" rev-parse -q --verify refs/worktree-cycle/backup/worktree-feat1)"
+git -C "$repo" branch worktree-feat1 refs/worktree-cycle/backup/worktree-feat1
+assert_eq "the restore command brings the branch back" "$tip" "$(head_of "$repo" worktree-feat1)"
 
 echo "== finish-worktree: strategies =="
 
@@ -345,6 +447,8 @@ assert_eq "merge keeps both branch commits plus a merge commit" "$((before + 3))
 assert_eq "the merge commit has two parents" "2" \
   "$(git -C "$repo" rev-list --parents -n 1 dev | awk '{print NF - 1}')"
 assert_no_dir "merge removes the worktree" "$wt"
+assert_eq "merge keeps no backup: the branch is in base" "" \
+  "$(git -C "$repo" for-each-ref refs/worktree-cycle/backup)"
 
 # ff moves base onto the branch tip: no new commit, and no -m needed.
 repo="$(new_repo finish-ff)"
@@ -356,6 +460,9 @@ run_in "$repo" "$FINISH" -b worktree-feat1 --strategy ff
 assert_exit "finish --strategy ff runs without -m" 0
 assert_eq "ff moves base to the branch tip" "$tip" "$(head_of "$repo" dev)"
 assert_no_dir "ff removes the worktree" "$wt"
+assert_eq "ff keeps no backup: the branch is in base" "" \
+  "$(git -C "$repo" for-each-ref refs/worktree-cycle/backup)"
+assert_stderr_not_contains "ff prints no restore command" "refs/worktree-cycle/backup"
 
 # ff refuses when base moved on, and changes nothing.
 run_in "$repo" "$START" feat2
@@ -416,6 +523,9 @@ if branch_exists "$repo" worktree-feat1; then fail "pr deletes the branch" "bran
   pass "pr deletes the branch"; fi
 assert_eq "pr does not move local base" "$dev_before" "$(head_of "$repo" dev)"
 assert_eq "pr leaves the main worktree's edits alone" "local edit" "$(cat "$repo/file.txt")"
+git -C "$repo" rev-parse -q --verify refs/worktree-cycle/backup/worktree-feat1 >/dev/null \
+  && pass "a squash-merged pr keeps the branch tip as a backup" \
+  || fail "a squash-merged pr keeps the branch tip as a backup" "no backup ref"
 
 # Partial landing: the server squashed only the first of two commits. pr must refuse — deleting
 # here would lose the second commit.
@@ -545,16 +655,37 @@ assert_exit_nonzero "finish refuses a branch with no common ancestor"
 assert_stderr_contains "the refusal names the missing ancestor" "no common ancestor"
 assert_eq "the unrelated-history guard changes nothing" "$head_before" "$(head_of "$repo" dev)"
 
-echo "== finish-worktree: conflict recovery =="
+echo "== finish-worktree: conflict pre-check =="
 
+repo="$(new_repo finish-precheck)"
+run_in "$repo" "$START" feat1
+commit_in "$repo/.worktrees/feat1" file.txt "from worktree" "worktree edit"
+commit_in "$repo" file.txt "from dev" "dev edit"
+head_before="$(head_of "$repo" dev)"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting" --dry-run
+assert_exit_nonzero "dry-run already refuses a merge that would conflict"
+assert_stderr_contains "the refusal names the conflicting file" "file.txt"
+for strategy in squash merge; do
+  run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting" --strategy "$strategy"
+  assert_exit_nonzero "$strategy: finish refuses a merge that would conflict"
+  assert_stderr_contains "$strategy: the refusal says nothing was changed" "would conflict — nothing was changed"
+  assert_eq "$strategy: the refused merge leaves dev alone" "$head_before" "$(head_of "$repo" dev)"
+  assert_eq "$strategy: the refused merge never touches the main worktree" "" "$(git -C "$repo" status --porcelain)"
+done
+assert_no_file "the refused squash leaves no SQUASH_MSG" "$repo/.git/SQUASH_MSG"
+
+echo "== finish-worktree: conflict recovery (git without merge-tree --write-tree) =="
+
+make_git_stub
 repo="$(new_repo finish-conflict)"
 run_in "$repo" "$START" feat1
 wt="$repo/.worktrees/feat1"
 commit_in "$wt"   file.txt "from worktree" "worktree edit"
 commit_in "$repo" file.txt "from dev"      "dev edit"
 head_before="$(head_of "$repo" dev)"
-run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting"
+with_git_stub merge-tree-old "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting"
 assert_exit_nonzero "finish stops on a squash-merge conflict"
+assert_stdout_contains "the pre-check says it was skipped" "conflict pre-check skipped"
 assert_eq "conflict recovery leaves dev at its previous commit" "$head_before" "$(head_of "$repo" dev)"
 assert_eq "conflict recovery leaves a clean main worktree" "" "$(git -C "$repo" status --porcelain)"
 assert_no_file "conflict recovery clears SQUASH_MSG" "$repo/.git/SQUASH_MSG"
@@ -563,7 +694,7 @@ if branch_exists "$repo" worktree-feat1; then pass "conflict recovery keeps the 
   fail "conflict recovery keeps the branch" "branch was deleted"; fi
 
 # A merge conflict is recovered the same way as a squash conflict.
-run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting" --strategy merge
+with_git_stub merge-tree-old "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting" --strategy merge
 assert_exit_nonzero "finish stops on a merge conflict"
 assert_eq "merge conflict recovery leaves dev at its previous commit" "$head_before" "$(head_of "$repo" dev)"
 assert_eq "merge conflict recovery leaves a clean main worktree" "" "$(git -C "$repo" status --porcelain)"
@@ -572,7 +703,7 @@ assert_no_file "merge conflict recovery clears MERGE_HEAD" "$repo/.git/MERGE_HEA
 # A run that changes nothing must really leave nothing changed — including the stash.
 commit_in "$wt" new.txt "from branch" "add new.txt"
 printf 'my draft\n' > "$repo/new.txt"
-run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting with autostash"
+with_git_stub merge-tree-old "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): conflicting with autostash"
 assert_exit_nonzero "a conflict after autostashing still fails"
 assert_eq "conflict recovery restores the stashed draft" "my draft" "$(cat "$repo/new.txt" 2>/dev/null)"
 assert_eq "conflict recovery leaves no stash behind" "0" "$(stash_count "$repo")"
@@ -643,15 +774,13 @@ printf 'user work\n' > "$repo/file.txt"
 git -C "$repo" stash push -q -m "user's own"
 user_stash="$(head_of "$repo" refs/stash)"
 printf 'my draft\n' > "$repo/한글.txt"
-run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): non-ASCII conflict"
+with_git_stub merge-tree-old "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): non-ASCII conflict"
 assert_exit_nonzero "a conflict with a non-ASCII collision still fails"
 assert_eq "recovery restores the non-ASCII draft" "my draft" "$(cat "$repo/한글.txt" 2>/dev/null)"
 assert_eq "recovery leaves only the user's stash" "1" "$(stash_count "$repo")"
 assert_eq "the user's stash is untouched" "$user_stash" "$(head_of "$repo" 'stash@{0}' 2>/dev/null)"
 
 echo "== finish-worktree: cleanup failures =="
-
-make_git_stub
 
 # A status that fails says nothing about cleanliness; removing the worktree on it loses work.
 repo="$(new_repo status-fails)"
@@ -844,6 +973,7 @@ commit_in "$repo/.worktrees/second" shared.txt "second edit" "second edits share
 run_in "$repo" "$FINISH" -b worktree-second -m "feat(x): shared"
 assert_exit "finish lands despite a shared file (warning only)" 0
 assert_stderr_contains "the warning lists the shared path" "shared.txt"
+assert_stderr_contains "the warning says the two branches would conflict" "would conflict: shared.txt"
 assert_dir "the other worktree is untouched" "$repo/.worktrees/first"
 
 # A worktree whose branch has no recorded base still compares against worktree-cycle.base.
@@ -852,6 +982,27 @@ git -C "$repo" worktree add -q -b manual "$repo/.worktrees/manual" dev
 commit_in "$repo/.worktrees/manual" alone.txt "manual edit" "manual edits alone"
 run_in "$repo" "$START" third
 assert_stdout_line "a branch without a recorded base is compared with worktree-cycle.base" 1 alone.txt
+
+repo="$(new_repo overlap-merge)"
+printf 'one\ntwo\nthree\nfour\nfive\n' > "$repo/lines.txt"
+printf 'note\n' > "$repo/notes.txt"
+git -C "$repo" add lines.txt notes.txt
+git -C "$repo" commit -qm "seed lines"
+run_in "$repo" "$START" top
+commit_in "$repo/.worktrees/top" lines.txt "$(printf 'ONE\ntwo\nthree\nfour\nfive')" "top edits line 1"
+run_in "$repo" "$START" draft
+printf 'one\ntwo\nTHREE\nfour\nfive\n' > "$repo/.worktrees/draft/lines.txt"
+run_in "$repo" "$START" mixed
+commit_in "$repo/.worktrees/mixed" lines.txt "$(printf 'one\nTWO\nthree\nfour\nfive')" "mixed edits line 2"
+printf 'mixed note\n' > "$repo/.worktrees/mixed/notes.txt"
+run_in "$repo" "$START" bottom
+commit_in "$repo/.worktrees/bottom" lines.txt "$(printf 'one\ntwo\nthree\nfour\nFIVE')" "bottom edits line 5"
+commit_in "$repo/.worktrees/bottom" notes.txt "bottom note" "bottom edits notes"
+run_in "$repo" "$FINISH" -b worktree-bottom -m "feat(x): bottom"
+assert_exit "finish lands next to overlapping worktrees" 0
+assert_stderr_contains "edits to different lines merge cleanly" "the two branches merge cleanly"
+assert_stderr_contains "an uncommitted overlap is not merged in memory" "uncommitted there, so the merge was not tried"
+assert_stderr_contains "a partly committed overlap says what was compared" "other shared files are still uncommitted there"
 
 echo
 printf 'passed %d, failed %d\n' "$PASS" "$FAIL"

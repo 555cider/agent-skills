@@ -1,7 +1,24 @@
 # worktree-cycle — finish in detail
 
-How `scripts/finish-worktree.sh` behaves once its guards have passed, and why. The script is
-the source of truth; SKILL.md carries the summary.
+How `scripts/finish-worktree.sh` behaves, and why. The script is the source of truth;
+SKILL.md carries the summary.
+
+## Guards
+
+Any violation stops the run before anything is modified:
+
+- The caller is not standing inside the worktree being removed (Windows locks a process's
+  current directory; on POSIX the caller's shell would be left in a deleted directory).
+- The main worktree is on the base branch with a clean **tracked** tree. Untracked scratch
+  files are allowed; `pr` merges nothing locally and skips this. The merge then cannot swallow
+  unrelated staged work, and conflict recovery cannot destroy it. `--autostash-tracked` trades
+  this stop for parking those changes and putting them back after the merge; a pop conflict
+  leaves them in the stash and fails the run.
+- The target branch exists, has commits beyond base, and shares a common ancestor with it.
+- The merge would not conflict (squash and merge; see below).
+- The target worktree is clean, so nothing uncommitted is lost; a `git status` that fails there
+  counts as not clean. A branch whose worktree is already gone (even a directory deleted by
+  hand, whose stale registration is dropped) still merges and gets deleted.
 
 ## One finish at a time
 
@@ -61,6 +78,14 @@ files, committed or not. It never stops the run:
   the shared files. The warning exists so the report says which branches those are.
 - `--strategy pr` skips it: the merge already happened on the server.
 - A worktree git cannot read is reported as an incomplete check, not as an overlap.
+- A worktree's changes: its branch's commits since the merge base with its base (the base
+  start recorded, else `worktree-cycle.base`, else the main worktree's branch), plus staged,
+  unstaged and untracked files. Git calls: one `worktree list`, one `config`, then one
+  `status` and at most one `diff` per worktree, run concurrently. Without Python, start omits
+  the list and finish prints that the check was skipped.
+- Each overlap says whether the two branches merge cleanly or would conflict (and on which
+  files), from an in-memory `git merge-tree --write-tree` of the two HEADs. Only committed
+  work is compared: when the shared files are uncommitted over there, the line says so.
 
 ## When the base trails its remote
 
@@ -70,6 +95,29 @@ Nothing fetches; only refs already on disk are read. `@{upstream}` alone is not 
 that counterpart: a branch commonly has no upstream configured while `refs/remotes/origin/<base>`
 exists and has moved ahead, so the check falls back to `origin/<base>` and stays silent when
 neither exists.
+
+## Branch backup
+
+`git branch -D` after a squash drops the only name for the branch's own commits. Before
+deleting, finish keeps the tip under `refs/worktree-cycle/backup/<branch>` when it is not an
+ancestor of the landed result, and prints two lines at the end:
+
+```text
+   restore the branch: git -C "<main>" branch <branch> refs/worktree-cycle/backup/<branch>
+   drop the backup:    git -C "<main>" update-ref -d refs/worktree-cycle/backup/<branch>
+```
+
+| Strategy | Backup |
+| --- | --- |
+| `squash` | kept |
+| `merge`, `ff` | none: the branch commits are in base |
+| `pr` | kept for a squash or rebase PR, none for a merge-commit or fast-forward PR |
+
+- A later finish of the same branch name overwrites the backup.
+- The ref is outside `refs/heads`, so branch lists stay clean and `git gc` keeps the commits.
+  List them with `git for-each-ref refs/worktree-cycle/backup`.
+- A backup that cannot be written (a `refs/worktree-cycle/backup/a` already blocking `a/b`) is a
+  warning with the tip SHA; the branch is still deleted, its content is on base.
 
 ## When cleanup fails
 
@@ -99,7 +147,10 @@ would refuse to delete a branch checked out there, so finish drops that one regi
 
 Behavior once the merge starts:
 
-- A merge conflict restores the main worktree and stops (`reset --hard`, safe because of the
+- A merge that would conflict is refused before anything changes: squash and merge run
+  `git merge-tree --write-tree` of base and branch in memory (also under `--dry-run`) and
+  list the conflicting files. git older than 2.38 skips this with a notice.
+- A conflict the pre-check did not foresee restores the main worktree and stops (`reset --hard`, safe because of the
   clean guard; `git merge --abort` does not apply to a squash, which records no `MERGE_HEAD`,
   and `reset --hard` clears `MERGE_HEAD` for `--strategy merge` too).
 - `--strategy merge` runs `git merge --no-ff --no-commit` and commits with `-F`, so a merge

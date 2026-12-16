@@ -64,15 +64,12 @@ result, not a success.
   back into the same branch without `--base`. A branch with no recorded base (started before
   this, or by a plain `git worktree add`) needs `--base` or `worktree-cycle.base` at finish.
 - Default path: under an existing `.worktrees/` or `.claude/worktrees/`; warns when that
-  directory is not gitignored.
-- An **empty** directory already sitting at the target path is reclaimed, because that is the
-  residue a locked finish leaves behind (see Traps) and refusing it would retire the name for
-  good. Anything with content in it still stops the run — `rmdir` refuses a non-empty directory,
-  so this can never delete real work.
-- After creation the new worktree HEAD is compared against the integration branch HEAD, and a
-  mismatch fails the run.
-- If the local base trails its remote counterpart, that is **reported and the run continues**
-  (see [references/finish.md](references/finish.md)).
+  directory is not gitignored. An **empty** directory there (the residue of a locked finish) is
+  reclaimed; anything with content stops the run.
+- The new worktree HEAD must equal the base HEAD. A base that trails its remote is reported,
+  and the run continues.
+- Ignored files named by `.worktreeinclude` are copied, then `git config
+  worktree-cycle.setup` runs in the new worktree ([references/setup.md](references/setup.md)).
 - A **block of 10 ports** is reserved for the worktree and printed with the result.
 - The **other active worktrees** are listed last, one line each with the area they change
   (committed since their base plus uncommitted); the main worktree appears only while it is
@@ -81,35 +78,11 @@ result, not a success.
 
 ### The reserved port block
 
-```bash
-cat "$(git rev-parse --absolute-git-dir)/worktree-ports"   # run inside the worktree
-# WORKTREE_PORT_BASE=21400
-# WORKTREE_PORT_COUNT=10
-```
-
-- **Range 20000–29999, ten ports per worktree.** The allocator probes IPv4 and
-  IPv6 bind availability and imports legacy sibling reservations.
-- **Cross-repository coordination.** Python's OS file lock serializes the per-user
-  registry at `~/.cache/worktree-cycle/ports.json`. Tests can override its path
-  with `WORKTREE_CYCLE_PORT_REGISTRY`. Dead allocator processes release the OS
-  lock automatically; stale worktree entries are dropped when their git-dir
-  reservation disappears. A corrupt registry fails closed instead of being erased.
-- **Deterministic preference, not ownership.** Repository path and branch select a
-  preferred block. A conflicting reservation or listener makes automatic allocation
-  try another block. Unregistered older allocations in other repositories and other
-  OS users are outside this registry; their running listeners are still checked.
-- **Explicit ports use the same checks.** `--port-base <n>` must be aligned and free.
-  Failure exits non-zero after worktree creation and reports that partial state;
-  it never silently substitutes another block.
-- **Reservation lifetime follows git-dir.** `worktree-ports` lives outside tracked
-  content and is removed with the worktree. A missing Python or failed automatic
-  allocation leaves a usable worktree with an explicit no-reservation warning.
-- **On any allocation failure, start prints the retry command** (`reserve-ports.py
-  --repo … --branch … --git-dir …`, plus `--port-base` when given). Run that, not
-  `start` again. It blames Python only when no Python 3.10+ was found.
-- Probing releases its sockets; another process can bind afterwards. Always use
-  strict server binding, check listeners before launch, and probe the resulting
-  endpoint. A reservation file is not evidence that the intended code is serving.
+`cat "$(git rev-parse --absolute-git-dir)/worktree-ports"` inside the worktree prints
+`WORKTREE_PORT_BASE` and `WORKTREE_PORT_COUNT=10` (range 20000–29999, coordinated across
+repositories). When allocation fails, start prints a `reserve-ports.py …` retry command: run
+that, not `start` again. Registry, `--port-base` and failure handling:
+[references/ports.md](references/ports.md).
 
 ### Dev servers across worktrees
 
@@ -126,13 +99,11 @@ yours:
 - **Pin the port.** Use the strict flag (`vite --strictPort`, and the equivalent elsewhere).
   Without it a taken port silently rolls to the next one, and which frontend talks to which
   backend stops being knowable.
-- **Check before binding** when something looks wrong: `Get-NetTCPConnection -LocalPort <p>`
-  on Windows, `lsof -i :<p>` or `ss -ltnp` on POSIX. "It built" is not "my code is answering".
 
 > Claude Code can enter the session directly with the native `EnterWorktree`. If you use it,
 > confirm that `settings.local.json` sets `worktree.baseRef=head`, since the harness default
-> branches from the remote default and reintroduces the stale base. The start script is the
-> deterministic alternative that needs neither that setting nor the harness.
+> branches from the remote default and reintroduces the stale base. An isolated session is
+> blocked from running commands in the main checkout, so leave with `ExitWorktree` before finish.
 
 ## Finish
 
@@ -147,19 +118,11 @@ yours:
 # park the main worktree's tracked changes across the merge: --autostash-tracked
 ```
 
-Guards — any violation stops the run **before anything is modified**:
-
-- The caller is not standing inside the worktree being removed.
-- The main worktree is on the base branch with a clean **tracked** tree (untracked scratch
-  files are allowed; `pr` merges nothing locally and skips this), so the merge cannot swallow unrelated staged work and conflict recovery
-  cannot destroy it. `--autostash-tracked` trades this stop for parking those changes and
-  putting them back after the merge; a pop conflict leaves them in the stash and fails
-  the run.
-- The target branch exists and has commits beyond base, and shares a common ancestor with it.
-- The target worktree is clean, so nothing uncommitted is lost; a `git status` that fails there
-  counts as not clean. A branch whose worktree is
-  already gone (even a directory deleted by hand, whose stale registration is dropped) still
-  merges and gets deleted.
+Guards stop the run **before anything is modified**: the caller stands inside the worktree;
+the main worktree is off base or has tracked changes (`--autostash-tracked` parks them
+instead; `pr` skips this); the branch has nothing beyond base or no common ancestor; the
+worktree has uncommitted changes (a failing `git status` counts). A branch whose worktree is
+already gone still merges and gets deleted. Each guard's reason: [references/finish.md](references/finish.md#guards).
 
 Once the merge starts:
 
@@ -168,13 +131,15 @@ Once the merge starts:
 - **Untracked files the merge would overwrite are stashed**, never deleted: kept after a
   successful merge, popped after a failed one. Only the stashes finish made are popped (by
   SHA), never the user's own. `--no-autostash` makes them a hard stop.
-- **A merge conflict restores the main worktree** and stops; a refusal before git touched
+- **A merge that would conflict is refused in memory** first; one that still conflicts restores the main worktree and stops; a refusal before git touched
   anything leaves the tree exactly as found (no blind `reset --hard`).
 - **A failed commit** stops with the merged changes staged and the recovery command printed.
 - **A cleanup failure** means the merge already landed: the run exits non-zero and must not be
   re-run — finish by hand as printed. An empty, deregistered directory left by a Windows lock
   is the exception: reported, exit zero.
 - A base that trails its remote is reported, never blocked. Nothing fetches or pushes.
+- **A squashed branch's tip is kept** under `refs/worktree-cycle/backup/<branch>`; the restore
+  command is printed.
 - **Files another active worktree also changes** are listed as a warning before the
   summary (skipped for `pr`). The run continues: landing first is legitimate. Put the
   branches and files in the report so the other worktree rebases and re-checks them.
@@ -191,16 +156,10 @@ python3 <skill-dir>/scripts/worktree_overlap.py list  [--exclude <this worktree>
 python3 <skill-dir>/scripts/worktree_overlap.py check --branch <branch> [--base <base>] [--json]
 ```
 
-- A worktree's changes: its branch's commits since the merge base with its base (the base
-  start recorded, else `worktree-cycle.base`, else the main worktree's branch), plus staged,
-  unstaged and untracked files. Git calls: one `worktree list`, one `config`, then one
-  `status` and at most one `diff` per worktree, run concurrently.
-- Overlap means the same file path. Both commands always exit 0. Without Python, start omits
-  the list (it already warns that Python is missing) and finish prints that the check was
-  skipped.
-- plan-graph's `overlap` command runs a byte-identical copy of this file and adds the other
-  worktrees' plan documents (including ignored `.plans/`). It is optional: nothing here
-  needs plan-graph.
+A worktree's changes are its branch's commits since its base plus everything uncommitted.
+Overlap means the same file path; `check` adds whether the two branches would merge cleanly or
+conflict. Both always exit 0. plan-graph's `overlap` runs a byte-identical copy and adds the
+other worktrees' plans. Details: [references/finish.md](references/finish.md).
 
 ## Traps
 

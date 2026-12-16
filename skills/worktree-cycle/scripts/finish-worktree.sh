@@ -22,6 +22,8 @@
 #     given, in which case they are parked and put back after the merge.
 #   - A base that trails its remote counterpart is reported, never blocked: this skill works
 #     off the LOCAL branch by design. Nothing here touches the network.
+#   - A branch whose tip is not in the landed result (squash, squash/rebase PR) is kept under
+#     refs/worktree-cycle/backup/<branch> before `branch -D`; the restore command is printed.
 #   - Files the branch changes that another active worktree also changes are a warning,
 #     never a stop (worktree_overlap.py check; skipped for pr and without Python 3.10+).
 #
@@ -324,6 +326,22 @@ else
     die "fast-forward impossible — nothing was changed. '$BASE' has commits that '$BRANCH' does not.
     Rebase the branch onto '$BASE' inside its worktree (git -C \"${WT:-<worktree>}\" rebase $BASE),
     verify again, then re-run."
+  fi
+  # A merge that would conflict is refused here, in memory, before the main worktree is touched.
+  # git older than 2.38 has no --write-tree; the conflict recovery after the merge still applies.
+  if [ "$STRATEGY" != "ff" ]; then
+    rc=0
+    mt="$(git -c core.quotepath=false merge-tree --write-tree --name-only --no-messages "$BASE" "$BRANCH" 2>/dev/null)" || rc=$?
+    if [ "$rc" = 1 ]; then
+      die "merging '$BRANCH' into '$BASE' would conflict — nothing was changed. Conflicting files:
+$(printf '%s\n' "$mt" | sed '1d' | awk 'NF' | sed 's/^/      /')
+    Rebase the branch onto '$BASE' inside its worktree (git -C \"${WT:-<worktree>}\" rebase $BASE),
+    resolve and verify again, then re-run."
+    elif [ "$rc" = 129 ]; then
+      info "conflict pre-check skipped: git merge-tree --write-tree needs git 2.38+"
+    elif [ "$rc" != 0 ]; then
+      info "conflict pre-check skipped: git merge-tree exited $rc"
+    fi
   fi
 fi
 
@@ -658,11 +676,29 @@ fi
 if [ "$WT_GONE" = "1" ]; then
   git worktree remove --force "$WT" >/dev/null 2>&1 && info "dropped the registration of the missing worktree: $WT"
 fi
+BACKUP_REF=""
+branch_tip="$(git rev-parse "refs/heads/$BRANCH")"
+landed_tip="$(git rev-parse "${LANDED_REF:-HEAD}")"
+if ! git merge-base --is-ancestor "$branch_tip" "$landed_tip"; then
+  if git update-ref -m "worktree-cycle: $BRANCH before branch -D" \
+       "refs/worktree-cycle/backup/$BRANCH" "$branch_tip"; then
+    BACKUP_REF="refs/worktree-cycle/backup/$BRANCH"
+  else
+    echo "⚠️  could not keep the branch tip under refs/worktree-cycle/backup/$BRANCH; it was $branch_tip" >&2
+  fi
+fi
+print_backup() {
+  [ -n "$BACKUP_REF" ] || return 0
+  echo "   restore the branch: git -C \"$MAIN\" branch $BRANCH $BACKUP_REF"
+  echo "   drop the backup:    git -C \"$MAIN\" update-ref -d $BACKUP_REF"
+}
 if git branch -D "$BRANCH"; then
   info "branch deleted: $BRANCH"
 else
   cleanup_failed=1; BRANCH_LEFTOVER=1
   echo "⚠️  could not delete the branch: $BRANCH" >&2
+  [ -z "$BACKUP_REF" ] || git update-ref -d "$BACKUP_REF" || true
+  BACKUP_REF=""
 fi
 
 if [ -n "$WT_RESIDUE" ]; then
@@ -705,6 +741,7 @@ if [ "$cleanup_failed" -ne 0 ]; then
   fi
   [ "$BRANCH_LEFTOVER" = "1" ] && echo "      - git -C \"$MAIN\" branch -D $BRANCH" >&2
   [ "$tracked_restore_failed" = "1" ] && echo "      - your tracked changes are still stashed: git -C \"$MAIN\" stash pop $(stash_hint "$TSTASH_SHA")" >&2
+  print_backup >&2
   exit 1
 fi
 
@@ -730,3 +767,4 @@ if [ "$STRATEGY" = "pr" ]; then
 else
   echo "   to publish: git -C \"$MAIN\" push <remote> $BASE"
 fi
+print_backup

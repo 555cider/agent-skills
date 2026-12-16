@@ -28,6 +28,14 @@
 # repositories, and current listeners are checked before assignment.
 # The sockets are then released, so strict server binding remains mandatory.
 #
+# .worktreeinclude in the main worktree (gitignore syntax, the file Claude Code, Codex and
+# worktrunk read): untracked files that match it AND that git ignores are copied into the new
+# worktree. Links are skipped and files already there are kept.
+#
+# Setup: `git config worktree-cycle.setup "<cmd>"` runs <cmd> with sh inside the new worktree,
+# with WORKTREE_PATH, WORKTREE_BASE (base branch) and WORKTREE_PORT_BASE set. A failed copy or
+# setup keeps the worktree, prints how to finish by hand, and exits non-zero.
+#
 # The other active worktrees are listed at the end with the area each one changes
 # (worktree_overlap.py list), so parallel work on the same files is visible before it starts.
 #
@@ -188,6 +196,121 @@ NEW_SHA="$(git -C "$WTPATH" rev-parse HEAD)"
 git config "branch.$BR.worktreeCycleBase" "$BASE" \
   || warn "could not record the base on '$BR'; pass --base $BASE to finish-worktree.sh"
 
+# Claude Code's rule: a wholly ignored directory is entered only when it matches itself or an
+# anchored pattern names it. Matching is check-ignore in an empty repository.
+include_matches() {
+  local rc=0
+  git -C "$inc_dir/m" -c core.excludesFile="$MAIN/.worktreeinclude" check-ignore -z --stdin || rc=$?
+  [ "$rc" -le 1 ]
+}
+include_reaches() {
+  local l first lit
+  for l in "${INC_ANCHORED[@]}"; do
+    case "$l" in
+      '**/'*) first="${l#\*\*/}"; first="${first%%/*}"
+              case "/$1" in */"$first"/*) return 0 ;; esac ;;
+      *)      lit="${l%%[\*\?\[]*}"
+              case "$1" in "$lit"*) return 0 ;; esac
+              case "$lit" in "$1"*) return 0 ;; esac ;;
+    esac
+  done
+  return 1
+}
+list_included() {
+  local e pending="" d i=0 n_probed=0 n_whole=0 n_reach=0 probed=() whole=() reach=()
+  git ls-files -z --others --ignored --exclude-standard --directory > "$inc_dir/all" 2>"$inc_dir/err" || return 1
+  {
+    while IFS= read -r -d '' e; do
+      if [ -n "$pending" ]; then
+        case "$e" in "$pending"*) ;; *) printf '%s\0' "$pending" >&4 ;; esac
+        pending=""
+      fi
+      case "$e" in */) pending="$e" ;; *) printf '%s\0' "$e" >&3 ;; esac
+    done < "$inc_dir/all"
+    [ -z "$pending" ] || printf '%s\0' "$pending" >&4
+  } 3> "$inc_dir/files" 4> "$inc_dir/dirs"
+  git init -q "$inc_dir/m" || return 1
+  include_matches < "$inc_dir/files" > "$inc_dir/ignored" || return 1
+  while IFS= read -r -d '' d; do printf '%swtc-dir-probe\0' "$d"; done < "$inc_dir/dirs" > "$inc_dir/probes"
+  include_matches < "$inc_dir/probes" > "$inc_dir/probed" || return 1
+  INC_ANCHORED=(); INC_ANCHORED_N=0
+  while IFS= read -r e || [ -n "$e" ]; do
+    e="${e%$'\r'}"
+    case "$e" in ''|'#'*|'!'*) continue ;; esac
+    e="${e#/}"
+    case "${e%/}" in */*) INC_ANCHORED+=("$e"); INC_ANCHORED_N=$((INC_ANCHORED_N + 1)) ;; esac
+  done < "$MAIN/.worktreeinclude"
+  while IFS= read -r -d '' e; do probed+=("$e"); n_probed=$((n_probed + 1)); done < "$inc_dir/probed"
+  while IFS= read -r -d '' d; do
+    if [ "$i" -lt "$n_probed" ] && [ "${probed[$i]}" = "${d}wtc-dir-probe" ]; then
+      whole+=("$d"); n_whole=$((n_whole + 1)); i=$((i + 1))
+    elif [ "$INC_ANCHORED_N" -gt 0 ] && include_reaches "$d"; then
+      reach+=("$d"); n_reach=$((n_reach + 1))
+    fi
+  done < "$inc_dir/dirs"
+  if [ "$n_whole" -gt 0 ]; then
+    git --literal-pathspecs ls-files -z --others --ignored --exclude-standard -- "${whole[@]}" \
+      >> "$inc_dir/ignored" 2>>"$inc_dir/err" || return 1
+  fi
+  if [ "$n_reach" -gt 0 ]; then
+    git --literal-pathspecs ls-files -z --others --ignored --exclude-from=.worktreeinclude -- "${reach[@]}" \
+      >> "$inc_dir/ignored" 2>>"$inc_dir/err" || return 1
+  fi
+}
+
+# Git for Windows lists files through junctions, so every ancestor directory is checked for a link.
+INCLUDE_FAILED=0
+if [ -f "$MAIN/.worktreeinclude" ]; then
+  inc_dir="$(mktemp -d)"
+  inc_n=0; inc_kept=0; inc_links=0; inc_rc=0
+  list_included || inc_rc=1
+  if [ "$inc_rc" != 0 ]; then
+    cat "$inc_dir/err" >&2 2>/dev/null || true
+    INCLUDE_FAILED=1
+    warn "could not list the files .worktreeinclude names; nothing was copied."
+  else
+    prev_dir="/"; dir_linked=0
+    while IFS= read -r -d '' rel; do
+      case "$rel" in */) continue ;; esac
+      dir=""; case "$rel" in */*) dir="${rel%/*}" ;; esac
+      if [ "$dir" != "$prev_dir" ]; then
+        prev_dir="$dir"; dir_linked=0; d="$dir"
+        while [ -n "$d" ]; do
+          if [ -L "$d" ]; then dir_linked=1; break; fi
+          case "$d" in */*) d="${d%/*}" ;; *) d="" ;; esac
+        done
+      fi
+      if [ "$dir_linked" = 1 ] || [ -L "$rel" ] || [ ! -f "$rel" ]; then
+        inc_links=$((inc_links + 1)); continue
+      fi
+      if [ -e "$WTPATH/$rel" ] || [ -L "$WTPATH/$rel" ]; then
+        inc_kept=$((inc_kept + 1)); continue
+      fi
+      printf './%s\0' "$rel"
+      inc_n=$((inc_n + 1))
+    done < "$inc_dir/ignored" > "$inc_dir/copy"
+    inc_copied=0
+    if [ "$inc_n" -gt 0 ]; then
+      tar -cf - --null -T "$inc_dir/copy" | tar -C "$WTPATH" -xf - || INCLUDE_FAILED=1
+      while IFS= read -r -d '' rel; do
+        if [ -f "$WTPATH/$rel" ]; then inc_copied=$((inc_copied + 1)); else
+          INCLUDE_FAILED=1; warn "not copied: ${rel#./}"; fi
+      done < "$inc_dir/copy"
+    fi
+    extra=""
+    [ "$inc_kept" = 0 ] || extra="$extra, kept $inc_kept already present"
+    [ "$inc_links" = 0 ] || extra="$extra, skipped $inc_links link(s) or special file(s)"
+    echo "· .worktreeinclude: copied $inc_copied file(s)$extra"
+  fi
+  rm -rf "$inc_dir"
+fi
+
+SETUP_CMD="$(git config --get worktree-cycle.setup 2>/dev/null)" || SETUP_CMD=""
+setup_retry() {
+  printf 'cd %q && WORKTREE_PATH=%q WORKTREE_BASE=%q WORKTREE_PORT_BASE=%q sh -c "$(git config --get worktree-cycle.setup)"\n' \
+    "$WTPATH" "$WTPATH" "$BASE" "$PORT_BASE"
+}
+
 # Reserve a port block for this worktree. The record goes in the worktree's git directory, NOT
 # in the worktree itself: finish-worktree.sh requires `git status --porcelain` to be completely
 # empty there (untracked included), so a file in the tree would block every finish for the life
@@ -219,9 +342,34 @@ else
   retry="$(printf '%q ' "${PYTHON:-python3}" "$SCRIPT_DIR/reserve-ports.py" "${PORT_ARGS[@]}")"
   echo "    Do not rerun start. Reserve ports for this worktree with:" >&2
   echo "      ${retry% }" >&2
-  [ -z "$PORT_BASE" ] || exit 1
+  if [ -n "$PORT_BASE" ]; then
+    if [ -n "$SETUP_CMD" ]; then
+      echo "    The setup command (worktree-cycle.setup) was not run. After reserving the ports, run:" >&2
+      echo "      $(setup_retry)" >&2
+    fi
+    exit 1
+  fi
   PORT_BASE=""
 fi
+
+SETUP_FAILED=0
+if [ -n "$SETUP_CMD" ]; then
+  echo "· setup (worktree-cycle.setup): $SETUP_CMD"
+  setup_rc=0
+  ( cd "$WTPATH" && WORKTREE_PATH="$WTPATH" WORKTREE_BASE="$BASE" WORKTREE_PORT_BASE="$PORT_BASE" \
+      sh -c "$SETUP_CMD" ) || setup_rc=$?
+  if [ "$setup_rc" != 0 ]; then
+    SETUP_FAILED=1
+    echo "⚠️  worktree created at $WTPATH, but the setup command failed (exit $setup_rc)." >&2
+    echo "    Do not rerun start. Fix the cause, then rerun the setup with:" >&2
+    echo "      $(setup_retry)" >&2
+  fi
+fi
+if [ "$INCLUDE_FAILED" = 1 ]; then
+  echo "⚠️  worktree created at $WTPATH, but some files .worktreeinclude names were not copied (listed above)." >&2
+  echo "    Do not rerun start. Copy them from $MAIN by hand." >&2
+fi
+[ "$SETUP_FAILED" = 0 ] && [ "$INCLUDE_FAILED" = 0 ] || exit 1
 
 echo
 echo "✅ worktree created: $WTPATH"
