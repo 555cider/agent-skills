@@ -179,6 +179,19 @@ export function countsTowardSettle(resourceType) {
 }
 
 /**
+ * `.gitignore` text that names `entry`, or null when `existing` already does. The user's
+ * lines and line endings stay as they are; the entry is added at the end.
+ */
+export function gitignoreWith(existing, entry) {
+  if (existing == null) return entry + '\n';
+  const lines = existing.split(/\r?\n/).map(line => line.trim());
+  if (lines.includes(entry) || lines.includes('/' + entry)) return null;
+  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
+  const head = existing === '' || /\n$/.test(existing) ? existing : existing + eol;
+  return head + entry + eol;
+}
+
+/**
  * The storage-seed script for a page, or null when there is nothing to seed. Values go
  * in with `setItem`, so the app sees exactly what a previous session would have left.
  * Never put a credential here — a seed suppresses first-run UI, and `auth.steps` is the
