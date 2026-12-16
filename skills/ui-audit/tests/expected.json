@@ -110,7 +110,7 @@
       "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
       "theme": "light",
       "mustHit": [],
-      "mustNotHit": ["multiRowTabs", "placeholderAsOnlyLabel", "singleRadioInGroup", "toggleInsideSubmitForm", "orphanedFieldError", "stackedDialogs", "modalEscapeUnhandled", "skipLinkMissing", "imageMissingAlt", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "popupExceedsViewport", "navCurrentUnmarked", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
+      "mustNotHit": ["labelInName", "multiRowTabs", "placeholderAsOnlyLabel", "singleRadioInGroup", "toggleInsideSubmitForm", "orphanedFieldError", "stackedDialogs", "modalEscapeUnhandled", "skipLinkMissing", "imageMissingAlt", "selectAutoSubmit", "missingIndeterminateState", "modalActionsOutOfView", "popupExceedsViewport", "navCurrentUnmarked", "hoverStateContrast", "reducedMotionIgnored", "scriptError"],
       "mustNotAdvise": ["desktopHiddenNav", "disabledTab", "nestedTabs", "flagAsLanguageIndicator", "accordionPanelScroll", "emptyDataCell", "numericColumnAlignment", "unlinkedContactInfo", "decorativeShadow", "motionAtRest", "transitionScope", "tintedChrome", "darkThemeNativeControls", "hoverLayoutShift", "iconButtonNoTooltip", "hoverStateContrast", "scriptError"],
       "note": "Precision gate: the same widgets built to contract must produce no widget-contract signal at all. A <main> landmark is the bypass mechanism skipLinkMissing looks for."
     },
@@ -466,6 +466,73 @@
       ]
     },
     {
+      "file": "high-contrast.html",
+      "viewport": { "width": 800, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "forced-colors",
+      "mustHit": [
+        { "rule": "focusIndicatorMissing", "matches": "shadow-ring", "severity": "Fail", "note": "a box-shadow ring is dropped by forced colors and a borderless button keeps nothing" },
+        { "rule": "focusIndicatorMissing", "matches": "shadow-link", "severity": "Fail", "note": "the link's outline colour flips to Highlight but outline-style stays none" },
+        { "rule": "nonTextContrast", "matches": "mask-icon", "severity": "Fail", "note": "mask icon painted by background-color, forced to Canvas" },
+        { "rule": "nonTextContrast", "matches": "gradient-icon", "severity": "Fail", "note": "gradient-drawn icon is removed" }
+      ],
+      "mustAdvise": [
+        { "rule": "nonTextContrast", "matches": "image-icon", "review": "required", "note": "a url() background image keeps its own dark colours on the forced Canvas" }
+      ],
+      "mustNotHit": [
+        { "rule": "focusIndicatorMissing", "matches": "first-stop" },
+        { "rule": "effectiveContrast", "matches": "contrast-variant", "note": "forced colors repaint the broken prefers-contrast override" }
+      ]
+    },
+    {
+      "file": "high-contrast.html",
+      "viewport": { "width": 800, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "more-contrast",
+      "mustHit": [
+        { "rule": "effectiveContrast", "matches": "contrast-variant", "severity": "Fail", "note": "a prefers-contrast: more override that lowers contrast" }
+      ],
+      "mustNotHit": ["focusIndicatorMissing", "nonTextContrast"]
+    },
+    {
+      "file": "high-contrast.html",
+      "viewport": { "width": 800, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustNotHit": ["focusIndicatorMissing", "focusIndicatorContrast", "nonTextContrast", "effectiveContrast"],
+      "mustNotAdvise": ["focusIndicatorReview", "nonTextContrast"]
+    },
+    {
+      "file": "high-contrast-clean.html",
+      "viewport": { "width": 800, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "forced-colors",
+      "expectZeroFindings": true,
+      "expectZeroAdvisories": true,
+      "note": "outline ring, transparent outline beside a shadow ring, currentColor SVG, mask icon set to ButtonText"
+    },
+    {
+      "file": "high-contrast-clean.html",
+      "viewport": { "width": 800, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "more-contrast",
+      "expectZeroFindings": true,
+      "expectZeroAdvisories": true
+    },
+    {
+      "file": "text-spacing.html",
+      "viewport": { "width": 1024, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "adaptations": ["text-spacing"],
+      "mustHit": [
+        { "rule": "textClip", "matches": "fixed-card", "severity": "Fail", "note": "fixed-height box clips the third line under WCAG 1.4.12 spacing" },
+        { "rule": "textClip", "matches": "fixed-badge", "severity": "Fail", "note": "fixed-width nowrap label clips under letter spacing" }
+      ]
+    },
+    {
+      "file": "text-spacing-clean.html",
+      "viewport": { "width": 1024, "height": 700, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "adaptations": ["text-spacing"],
+      "expectZeroFindings": true,
+      "note": "min-height and min-width boxes grow with the spacing override"
+    },
+    {
       "file": "state-mock.html",
       "viewport": { "width": 390, "height": 844, "isMobile": true, "dpr": 1 },
       "theme": "light",
@@ -521,7 +588,8 @@
       "mustHit": [
         { "rule": "skipLinkMissing", "severity": "Risk", "confidence": "auto-measured", "note": "repeated nav, no skip link, no main landmark" },
         { "rule": "navCurrentUnmarked", "matches": "민원 신청", "severity": "Risk", "note": "current screen present in nav with no aria-current" },
-        { "rule": "popupExceedsViewport", "severity": "Risk", "note": "fixed dropdown taller than the viewport with no internal scroll" }
+        { "rule": "popupExceedsViewport", "severity": "Risk", "note": "fixed dropdown taller than the viewport with no internal scroll" },
+        { "rule": "labelInName", "matches": "lang-switch", "severity": "Fail", "note": "the language button shows 한국어 but is named 언어 선택" }
       ],
       "mustAdvise": [
         { "rule": "disabledTab", "matches": "외국인", "severity": "Polish", "review": "optional", "note": "a disabled tab is a supported state in mainstream systems, so it stays advisory" },
@@ -856,6 +924,49 @@
       "theme": "light",
       "mustNotAdvise": ["buttonVariantSprawl", "duplicateActionInGroup", "selectionWeightShift"],
       "note": "Precision: three labelled looks and one icon look, 저장 in two cards drawn alike, per-row 열기/삭제, colour-marked tabs, flex-equal bold tabs, and ::after-reserved bold tabs stay quiet."
+    },
+    {
+      "file": "label-in-name.html",
+      "viewport": { "width": 1280, "height": 900, "isMobile": false, "dpr": 1 },
+      "theme": "light",
+      "mustHit": [
+        { "rule": "labelInName", "matches": "#ko-save-en", "severity": "Fail", "confidence": "auto-measured", "note": "「저장」 named save" },
+        { "rule": "labelInName", "matches": "\"nameComputation\": \"browser\"", "note": "the runner hands Chrome's computed name to the rule" },
+        { "rule": "labelInName", "matches": "#hidden-labelledby", "note": "aria-labelledby to a hidden 보내기 over a visible 저장" },
+        { "rule": "labelInName", "matches": "#link-mismatch", "note": "link named Open settings shows Preferences" },
+        { "rule": "labelInName", "matches": "#tab-mismatch", "note": "role=tab" },
+        { "rule": "labelInName", "matches": "#submit-mismatch", "note": "input value is the visible label" },
+        { "rule": "labelInName", "matches": "#labelledby-aria", "note": "Chrome names it by the referenced element's aria-label 보내기; the simplified computation reads its text 저장 and passes" },
+        { "rule": "labelInName", "matches": "#card-link", "severity": "Risk", "note": "a whole-card link shows more than six words; which of them is the label needs a look" },
+        { "rule": "unlabeledInput", "matches": "#empty-ref-input", "note": "aria-labelledby that resolves to nothing names nothing" },
+        { "rule": "placeholderAsOnlyLabel", "matches": "#sr-label-input", "note": "an sr-only label names the field but is not visible" }
+      ],
+      "mustNotHit": [
+        { "rule": "labelInName", "matches": "#ko-suffix", "note": "저장하기 contains 저장 (Hangul word takes a suffix)" },
+        { "rule": "labelInName", "matches": "#ko-prefix-word", "note": "문서 저장" },
+        { "rule": "labelInName", "matches": "#ko-multi-suffix", "note": "파일 저장 inside 파일을 저장하기" },
+        { "rule": "labelInName", "matches": "#case-punct", "note": "case and the arrow are folded away" },
+        { "rule": "labelInName", "matches": "#fullwidth", "note": "full-width letters are NFKC-folded" },
+        { "rule": "labelInName", "matches": "#parens", "note": "parenthesised text is dropped" },
+        { "rule": "labelInName", "matches": "#sr-only-tail", "note": "sr-only text is not visible" },
+        { "rule": "labelInName", "matches": "#icon-font", "note": "icon-font ligature text is not a label" },
+        { "rule": "labelInName", "matches": "#labelledby-pair", "note": "aria-labelledby with itself" },
+        { "rule": "labelInName", "matches": "#no-aria" },
+        { "rule": "labelInName", "matches": "#switch-state", "note": "a switch labelled by visible text outside it shows its state (끔) inside" },
+        { "rule": "labelInName", "matches": "#input-switch", "note": "a checkbox input's value (on) is not visible text" },
+        { "rule": "labelInName", "matches": "#badge-count", "note": "a count badge is not part of the label" },
+        { "rule": "labelInName", "matches": "#badge-plus", "note": "+99 is a count" },
+        { "rule": "labelInName", "matches": "#tab-count", "note": "a tab's item count" },
+        { "rule": "labelInName", "matches": "#kbd-search", "note": "kbd shortcut text" },
+        { "rule": "labelInName", "matches": "#switch-aria-ko", "note": "켬 inside an aria-labelled switch is its state" },
+        { "rule": "labelInName", "matches": "#switch-aria-en", "note": "Off inside an aria-labelled switch is its state" },
+        { "rule": "labelInName", "matches": "#icon-only", "note": "no visible text" },
+        { "rule": "labelInName", "matches": "#glyph-only", "note": "a symbol is not human-interpretable text" },
+        { "rule": "labelInName", "matches": "#single-letter", "note": "one letter is not human-interpretable text" },
+        { "rule": "labelInName", "matches": "#disabled-mismatch" },
+        { "rule": "unlabeledInput", "matches": "#labelled-input" },
+        { "rule": "unlabeledInput", "matches": "#sr-label-input" }
+      ]
     }
   ]
 }

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Label in name</title>
+<style>
+  body { font: 16px/1.5 system-ui, "Malgun Gothic", sans-serif; color: #111; background: #fff; margin: 0; }
+  main { padding: 24px; display: grid; gap: 24px; }
+  section { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  h2 { width: 100%; margin: 0; font-size: 18px; }
+  button, a.btn, input[type=submit], [role=tab] { min-height: 40px; padding: 8px 16px; border: 1px solid #555; border-radius: 6px; background: #fff; color: #111; font: inherit; }
+  a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .icon-font { font-family: "Material Icons", sans-serif; margin-right: 4px; }
+  label { display: block; }
+  input[type=text] { min-height: 40px; padding: 8px; border: 1px solid #555; border-radius: 6px; font: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <section aria-labelledby="h-fail">
+    <h2 id="h-fail">Mismatch</h2>
+    <button type="button" id="ko-save-en" aria-label="save">저장</button>
+    <span id="hidden-send" hidden>보내기</span>
+    <button type="button" id="hidden-labelledby" aria-labelledby="hidden-send">저장</button>
+    <a class="btn" href="#prefs" id="link-mismatch" aria-label="Open settings">Preferences</a>
+    <div role="tablist" aria-label="결제">
+      <div role="tab" id="tab-mismatch" aria-selected="true" tabindex="0" aria-label="Billing">요금</div>
+    </div>
+    <input type="submit" id="submit-mismatch" value="보내기" aria-label="Send">
+    <a class="btn" href="#product-a" id="card-link" aria-label="상품 A 상세"><strong>상품 A</strong>&nbsp;<span>신선한 제철 사과 한 상자</span>&nbsp;<span>12,000원</span>&nbsp;<span>무료 배송</span></a>
+    <span id="ref-named" aria-label="보내기">저장</span>
+    <button type="button" id="labelledby-aria" aria-labelledby="ref-named">저장</button>
+  </section>
+
+  <section aria-labelledby="h-pass">
+    <h2 id="h-pass">Visible label inside the name</h2>
+    <button type="button" id="ko-suffix" aria-label="저장하기">저장</button>
+    <button type="button" id="ko-prefix-word" aria-label="문서 저장">저장</button>
+    <button type="button" id="ko-multi-suffix" aria-label="파일을 저장하기">파일 저장</button>
+    <button type="button" id="case-punct" aria-label="Next page">NEXT PAGE →</button>
+    <button type="button" id="fullwidth" aria-label="SAVE file">ＳＡＶＥ</button>
+    <button type="button" id="parens" aria-label="Export">Export (CSV)</button>
+    <button type="button" id="sr-only-tail" aria-label="장바구니 담기">담기<span class="sr-only"> 상품 A</span></button>
+    <button type="button" id="icon-font" aria-label="환경 설정"><span class="icon-font" aria-hidden="true">tune</span>설정</button>
+    <span id="ref-file">파일</span>
+    <button type="button" id="labelledby-pair" aria-labelledby="ref-file labelledby-pair">삭제</button>
+    <button type="button" id="no-aria">저장</button>
+    <span id="switch-label">알림</span>
+    <button type="button" role="switch" aria-checked="false" aria-labelledby="switch-label" id="switch-state">끔</button>
+    <label><input type="checkbox" role="switch" id="input-switch" aria-label="Dark mode"> 어두운 화면</label>
+    <button type="button" id="badge-count" aria-label="알림"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#111"/></svg><span>3</span></button>
+    <button type="button" id="badge-plus" aria-label="메시지">메시지 <span>+99</span></button>
+    <div role="tablist" aria-label="편지함">
+      <div role="tab" id="tab-count" aria-selected="true" tabindex="0" aria-label="받은 편지함">받은 편지함 <span>12</span></div>
+    </div>
+    <button type="button" id="kbd-search" aria-label="Search">Search <kbd>Ctrl</kbd> <kbd>K</kbd></button>
+    <button type="button" role="switch" aria-checked="true" aria-label="자동 저장" id="switch-aria-ko">켬</button>
+    <button type="button" role="switch" aria-checked="false" aria-label="Autosave" id="switch-aria-en">Off</button>
+  </section>
+
+  <section aria-labelledby="h-skip">
+    <h2 id="h-skip">Nothing to compare</h2>
+    <button type="button" id="icon-only" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="#111" stroke-width="2"/></svg></button>
+    <button type="button" id="glyph-only" aria-label="Close">×</button>
+    <button type="button" id="single-letter" aria-label="Bold">B</button>
+    <button type="button" id="disabled-mismatch" aria-label="save" disabled>저장</button>
+  </section>
+
+  <section aria-labelledby="h-fields">
+    <h2 id="h-fields">Field names</h2>
+    <span id="empty-ref"></span>
+    <input type="text" id="empty-ref-input" aria-labelledby="empty-ref">
+    <label class="sr-only" for="sr-label-input">이름</label>
+    <input type="text" id="sr-label-input" placeholder="이름">
+    <label for="labelled-input">이메일</label>
+    <input type="text" id="labelled-input">
+  </section>
+</main>
+</body>
+</html>

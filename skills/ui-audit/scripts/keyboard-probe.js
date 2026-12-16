@@ -395,7 +395,8 @@
     var style = getComputedStyle(el);
     // Only the sides that changed and still paint: a focus underline is one bottom border.
     var changedSides = ['Top', 'Right', 'Bottom', 'Left'].filter(function (side) {
-      return changed(current, baseline, ['border' + side + 'Width', 'border' + side + 'Color']);
+      return changed(current, baseline, ['border' + side + 'Width', 'border' + side + 'Color']) &&
+        ((Number.parseFloat(current['border' + side + 'Width']) || 0) > 0 || (Number.parseFloat(baseline['border' + side + 'Width']) || 0) > 0);
     });
     var borderSides = changedSides.filter(function (side) {
       return (Number.parseFloat(current['border' + side + 'Width']) || 0) > 0 &&

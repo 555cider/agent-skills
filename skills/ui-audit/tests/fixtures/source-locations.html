@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>source locations</title>
+<link rel="stylesheet" href="source-locations.css">
+<style>
+  .embedded { color: #bdbdbd; }
+</style>
+</head>
+<body>
+  <p class="muted" id="external">Muted text from an external stylesheet</p>
+  <p class="tokened" id="token">Text coloured through a custom property</p>
+  <p id="inline" style="color: #c4c4c4">Text coloured by a style attribute</p>
+  <p class="embedded" id="embedded">Text coloured by a style element</p>
+  <div class="panel"><span class="dim" id="dim">Dark text on a dark panel</span></div>
+  <p class="loud" id="loud">Light text that no important rule rescues</p>
+</body>
+</html>

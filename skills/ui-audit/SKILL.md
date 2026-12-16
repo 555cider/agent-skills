@@ -59,23 +59,25 @@ and evidence gates. Do not remove a failed cell merely to make the report green.
    - `findings.json`: high-confidence measured defects.
    - `advisories.json`: `required` or `optional` review signals.
    - `coverage.json`: exact matrix, state proof, probe counts, rule coverage, suppression, and timings.
-4. Resolve Fail findings and required advisories. Apply `baseline` only to an intentionally accepted `rule + selector`; do not use it to hide unverified coverage.
+4. Resolve Fail findings and required advisories. A finding's `source` lists the winning CSS declaration (file, line, column) for each property its rule measures: a candidate to confirm in the code before editing, not proof of the fix (`references/findings-schema.md`, "`source` candidates"). Apply `baseline` only to an intentionally accepted `rule + selector`; do not use it to hide unverified coverage.
 5. Apply the sections of `references/scrutiny-checklist.md` that match the surface (its index maps surfaces to sections). Judge composition on the `*_full.png` screenshot of the finished page, not a crop around the changed element: moving one block can strand a counter, collapse a grid, or make two cards touch elsewhere on the page.
 6. Report the verified matrix, findings, advisories, and any unverified cells.
 
 ## Matrix and state proof
 
-Copy `scripts/audit-config.default.json` and narrow it to the surface under review. The bundled full configuration includes two workers plus desktop `zoom-200` and `reflow-320` adaptations. Force data states with `stateMocks` (CDP Fetch interception; a mock counts only when it actually intercepts) and interaction states with `stateSetups` (structured `click`, `fill`, `press`, `hover`, `check`, `selectOption`, `upload` actions plus a visible `expect`). Configuration, authenticated routes, file-picker uploads, `timeoutMs`, and nested scroll containers are specified in `references/findings-schema.md` under "State setup and proof".
+Copy `scripts/audit-config.default.json` and narrow it to the surface under review. The bundled full configuration includes two workers, desktop `zoom-200` and `reflow-320` adaptations, and `text-spacing` on every viewport; add the `forced-colors` and `more-contrast` themes when the surface must hold up under Windows contrast themes or the system's increased-contrast setting. Force data states with `stateMocks` (CDP Fetch interception; a mock counts only when it actually intercepts) and interaction states with `stateSetups` (structured `click`, `fill`, `press`, `hover`, `check`, `selectOption`, `upload` actions plus a visible `expect`). Configuration, authenticated routes, file-picker uploads, `timeoutMs`, and nested scroll containers are specified in `references/findings-schema.md` under "State setup and proof".
 
 A populated fixture proves only that data reached the DOM. Content density, a decision state inside a nested scroller, and pending mutation feedback each need their own proof, as specified in the same section. Leave a cell unverified when no deterministic action can reach its state.
 
 ## Adaptations, exemptions, and rule cautions
 
-`zoom-200` and `reflow-320` rerun layout, target, and keyboard checks at 200% zoom and a 320 CSS-px viewport. Exemption attributes (`data-ui-audit-*-exempt`), colour parsing, contrast scope, desktop-only widget rules, copy conventions, and the cautions for reading individual rules live in `references/audit-rules.md` under "Cross-rule notes"; read it before suppressing or disputing a finding.
+`zoom-200` and `reflow-320` rerun layout, target, and keyboard checks at 200% zoom and a 320 CSS-px viewport; `text-spacing` reruns them under the WCAG 1.4.12 spacing override on every viewport. The `forced-colors` theme emulates a dark Windows contrast theme, where box-shadow focus rings and background-drawn icons disappear. Exemption attributes (`data-ui-audit-*-exempt`), colour parsing, contrast scope, desktop-only widget rules, copy conventions, and the cautions for reading individual rules live in `references/audit-rules.md` under "Cross-rule notes"; read it before suppressing or disputing a finding.
+
+Rules that read a control's accessible name (`unlabeledInput`, `emptyInteractiveTarget`, `placeholderAsOnlyLabel`, `labelInName`, button craft) use the name Chrome computed, which the runner collects through CDP. `audit.js` injected another way (MCP, Playwright `evaluate`) falls back to a simplified computation; each such signal says which in `measured.nameComputation`. Rerun a disputed `simplified` name finding through the runner before acting on it.
 
 ## Output and completion gate
 
-Each signal retains `rule`, `severity`, `confidence`, `category`, selector, measurement, threshold, rect, fix, cell evidence, and instance count. Findings may be `Fail` or `Risk`; advisories add `review: required | optional`.
+Each signal retains `rule`, `severity`, `confidence`, `category`, selector, measurement, threshold, rect, fix, cell evidence, and instance count; findings from this runner add `source` candidates for rules mapped to CSS properties, up to `sourceProbe.maxPerRule` per rule and cell (other runners have no `source`). Findings may be `Fail` or `Risk`; advisories add `review: required | optional`.
 
 The runner exits non-zero when:
 
@@ -113,6 +115,7 @@ Not verified: <cells/rules, or none>
 - `scripts/chrome-cdp.mjs`: Chrome launch, process-tree cleanup, and CDP client, shared verbatim with dom-picker and screen-map.
 - `scripts/audit.js`: DOM/CSSOM/geometry detector and finding/advisory classifier.
 - `scripts/rule-coverage.mjs`: per-report rule-manifest completeness validator.
+- `scripts/source-locations.mjs`: rule-to-CSS-property table and the CDP lookup behind `source`.
 - `scripts/keyboard-probe.js`, `pointer-probe.js`: trusted-input planning and evidence helpers.
 - `scripts/audit-config.default.json`: full default matrix to copy and narrow.
 - `references/audit-rules.md`: exact rules, thresholds, false-positive guards, exemptions, and per-rule cautions.

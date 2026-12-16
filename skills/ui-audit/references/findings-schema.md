@@ -8,9 +8,9 @@
 {
   "routes": ["/"],
   "viewports": [{ "name": "desktop", "width": 1280, "height": 900, "isMobile": false, "dpr": 1 }],
-  "themes": ["light", "dark"],
+  "themes": ["light", "dark", "forced-colors"],
   "states": ["default", "empty", "error", "loading"],
-  "adaptations": ["zoom-200", "reflow-320"],
+  "adaptations": ["zoom-200", "reflow-320", "text-spacing"],
   "workers": 2,
   "scrollPositions": ["top", "bottom"],
   "settleMs": 400,
@@ -33,6 +33,7 @@
   },
   "keyboardProbe": { "maxSteps": 120, "settleMs": 0 },
   "hoverProbe": { "maxTargets": 80, "settleMs": 0, "maxWaitMs": 250, "denseGapPx": 12 },
+  "sourceProbe": { "maxPerRule": 10, "root": "." },
   "baseline": [{ "rule": "effectiveContrast", "selector": "#known" }],
   "auditConfig": {
     "contrast": { "normal": 4.5, "large": 3.0, "nonText": 3.0, "colorCue": 3.0 },
@@ -45,11 +46,22 @@
 }
 ```
 
-`routes`, `viewports`, `themes`, `states`, and `scrollPositions` are required non-empty arrays after defaults and CLI overrides are merged. Routes, themes, and states contain non-empty strings; viewport dimensions and DPR are positive; `isMobile` is boolean; scroll positions are `top`, `mid`, or `bottom`. Built-in `light`/`dark` themes use media emulation. Every custom theme requires a non-empty `themeInitScripts.<theme>` script. Configuration errors — including every `stateSetups` entry, `keyboardProbe`, `hoverProbe`, and `initScripts` — exit 2 before Chrome launches.
+`routes`, `viewports`, `themes`, `states`, and `scrollPositions` are required non-empty arrays after defaults and CLI overrides are merged. Routes, themes, and states contain non-empty strings; viewport dimensions and DPR are positive; `isMobile` is boolean; scroll positions are `top`, `mid`, or `bottom`. Built-in themes use media emulation:
+
+| Theme | Emulated media |
+|---|---|
+| `light` | `prefers-color-scheme: light` |
+| `dark` | `prefers-color-scheme: dark` |
+| `forced-colors` | `forced-colors: active`, `prefers-contrast: more`, `prefers-color-scheme: dark` (the dark system palette of Windows contrast themes) |
+| `more-contrast` | `prefers-contrast: more`, `prefers-color-scheme: light` |
+
+All features of a theme go in one `Emulation.setEmulatedMedia` call; a second call replaces the whole set, so the reduced-motion probe re-sends the theme's features with `prefers-reduced-motion: reduce` and restores them afterwards. A `forced-colors` or `more-contrast` cell records the features in `themeMedia` and is an error when `matchMedia` does not report them after load. Every custom theme requires a non-empty `themeInitScripts.<theme>` script.
+
+`adaptations` takes `zoom-200`, `reflow-320`, and `text-spacing`. `text-spacing` injects the WCAG 1.4.12 override before the app's own code: `line-height: 1.5`, `letter-spacing: 0.12em`, `word-spacing: 0.16em` on every element and pseudo-element, and `margin-bottom: 2em` on paragraphs, all `!important`. After load the runner reads the first `p` (else `body`) and records `textSpacing: { status: "applied", … , measuredOn }`. An author `!important` declaration with a more specific selector (`.mb-0`, `.lh-1`) still beats the injected one; the values it changed on that element (more than 0.01em off) go to `textSpacing.overridden` and the cell stays checked. The cell is an error only when the injected style is missing after load or is gone before measurement. Polish signals are not emitted in `text-spacing` cells, where the injected spacing itself moves rhythm and alignment; they are counted in `suppressed.adaptation` and `byRule`. Configuration errors — including every `stateSetups` entry, `keyboardProbe`, `hoverProbe`, `sourceProbe`, and `initScripts` — exit 2 before Chrome launches.
 
 A route is a path, query, or fragment joined to the base URL (`/settings`, `?demo`, `#/list`); a bare `settings` is joined as `/settings`, and a route with a scheme is refused. Git Bash rewrites a `/`-prefixed `--routes` argument into a path under its install root (`C:/Program Files/Git/settings`); the runner strips that root back off and refuses any other drive-letter shape with a `MSYS_NO_PATHCONV=1` hint.
 
-`isMobile: true` cells are touch-emulated, so the page answers `(hover: none)` and `(pointer: coarse)` with touch points as a phone does; device metrics stay `mobile: false` so `innerHeight` is the configured height. Mobile cells skip the `zoom-200`/`reflow-320` adaptations and the hover probe.
+`isMobile: true` cells are touch-emulated, so the page answers `(hover: none)` and `(pointer: coarse)` with touch points as a phone does; device metrics stay `mobile: false` so `innerHeight` is the configured height. Mobile cells skip the `zoom-200`/`reflow-320` adaptations and the hover probe; `text-spacing` runs on every viewport.
 
 `initScripts` (a string or an array of strings) run on every new document before the app's own code, in every cell. Use them to suppress a gate unrelated to the screen under review — an onboarding tour, a cookie banner, a "what's new" modal — whose backdrop would otherwise catch every `stateSetups` click.
 
@@ -181,6 +193,49 @@ The first scroll position runs all rules. Later positions run only `phase: viewp
 }
 ```
 
+### `source` candidates
+
+A finding from `audit-chrome.mjs` whose rule names a CSS property to fix carries `source`: for each mapped property, the declaration that won the cascade on the measured element, read with CDP `CSS.getMatchedStylesForNode` after the probes, before Escape.
+
+```jsonc
+"source": [
+  { "property": "color", "value": "var(--faint)", "ruleSelector": ".hint", "origin": "stylesheet",
+    "url": "http://localhost:5173/src/styles/form.css", "path": "src/styles/form.css", "line": 41, "column": 3,
+    "token": { "property": "--faint", "value": "#c8c8c8", "ruleSelector": ":root", "origin": "stylesheet",
+      "url": "http://localhost:5173/src/styles/tokens.css", "path": "src/styles/tokens.css", "line": 2, "column": 3 } },
+  { "property": "background", "value": "#fff", "ruleSelector": "body", "origin": "stylesheet",
+    "url": "http://localhost:5173/src/styles/base.css", "path": "src/styles/base.css", "line": 8, "column": 3, "element": "ancestor" }
+]
+```
+
+A candidate is where to start looking, not proof of the fix: confirm the declaration in the code before editing it. A shared rule, a utility class, a preprocessor or a CSS-in-JS source can make the right edit sit elsewhere.
+
+- `property`/`value`: the declaration as written (a shorthand such as `background` or `outline` counts for its longhand); `important: true` when it won as `!important`.
+- `origin`: `stylesheet` (a `<link>` or `@import` file; `line`/`column` are 1-based in that file), `style-element` (a `<style>`: in the HTML document when the parser created it, in the file named by Vite's `data-vite-dev-id` when Vite injected it, without a line otherwise), `inline-style` (a `style` attribute; `url` is the document, no line), or `constructed` (a constructed stylesheet from CSS-in-JS; no url or line).
+- `path`: the repository file the URL maps to, by dom-picker's rule (`/@fs/`, `webpack://`, query and hash stripped; an absolute path inside the root exactly, else the one listed file whose path meets the URL path's end on a `/` boundary, else a unique basename; two candidates leave no `path`) over `git ls-files` in `sourceProbe.root` (default: the working directory). Absent when nothing matches. `sourceMapURL` is copied when the stylesheet has one: the line is then in generated CSS.
+- `element: "ancestor"`: the declaration sits on an ancestor (an inherited `color`, or the element that paints the background behind text). `node`: the selector looked up when it is not the finding's own (the widest `horizontalOverflow` offender, the `ancestorCollapse` break point).
+- `token`: when the value uses `var(--x)`, the declaration of `--x` that reaches the element (one level).
+
+No author declaration (a user-agent default or an initial value) leaves the property out, so `source: []` means looked up and nothing found. No `source` field means not looked up: the rule has no mapped property, the rule passed `sourceProbe.maxPerRule` in that cell, or the report came from another runner. Reports from `audit.js` injected through chrome-devtools MCP or Playwright `page.evaluate` never have `source`; there, chrome-devtools-mcp `get_css_styles` or dom-picker's `collectMatchedStyles` give the same lead for one element.
+
+Mapped rules (the table lives in `scripts/source-locations.mjs`):
+
+| Rule | Properties |
+|---|---|
+| `effectiveContrast`, `hoverStateContrast` | `color`, background of the painting element (`hoverStateContrast` under a real pointer hover on its control) |
+| `placeholderContrast` | `::placeholder` `color`, background |
+| `nonTextContrast` | `border-color`, `background-color`, `color` |
+| `inlineLinkAffordance` | `color`, `text-decoration-line` |
+| `horizontalOverflow` | `width`, `min-width`, `white-space` of the widest offender |
+| `ancestorCollapse` | `height`, `max-height`, `flex`, `overflow` of the break point |
+| `textClip` | `width`, `max-width`, `height`, `max-height`, `overflow`, `white-space` |
+| `targetSizeMinimum` | `width`, `height`, `min-width`, `min-height`, `padding` |
+| `brokenOrDistortedMedia` | `width`, `height`, `object-fit`, `aspect-ratio` |
+| `focusIndicatorMissing`, `focusIndicatorContrast` | `outline`, `outline-color`, `border-color`, `box-shadow` under forced `:focus`/`:focus-visible` |
+| `reducedMotionIgnored` | `animation` |
+
+Only the findings channel (Fail and measured Risk) is looked up, the first `sourceProbe.maxPerRule` distinct selectors per rule in each cell (default 10, `0` turns lookups off); repeats of a selector share one lookup, and nodes and matched styles are cached per cell. Cascade layers and user-agent `!important` are not modelled.
+
 Advisories use the same evidence shape and add `review`:
 
 - `required`: uncertain Risk that must be visually resolved or baselined.
@@ -246,6 +301,8 @@ Unless `--no-screenshots` is passed, each cell writes `screens/<route>_<viewport
     "reducedMotionProbe": { "status": "checked", "running": 2, "reported": 1 },
     "escapeProbe": { "status": "checked", "dialogs": 1, "modalSelector": "#confirm", "probed": 1, "closed": 1 },
     "scriptErrors": { "status": "checked", "uncaught": 0, "reported": 0 },
+    "accessibleNames": { "status": "checked", "driver": "cdp-accessibility", "elements": 42, "named": 40, "unnamed": 1, "ignored": 1, "ms": 12 },
+    "sourceProbe": { "status": "checked", "looked": 3, "located": 3, "overCap": 0, "maxPerRule": 10, "calls": 24, "pathRoot": "/work/app" },
     "rulesExpected": ["effectiveContrast", "stickyOverlapContent"],
     "rulesRun": ["effectiveContrast", "stickyOverlapContent"],
     "ruleCoverage": [{
@@ -259,10 +316,10 @@ Unless `--no-screenshots` is passed, each cell writes `screens/<route>_<viewport
       "rulesRun": ["stickyOverlapContent"],
       "rulesMissing": [], "rulesSkipped": []
     }],
-    "suppressed": { "whitelist": 0, "baseline": 0, "perRuleCap": 0, "advisoryCap": 0, "byRule": {} },
+    "suppressed": { "whitelist": 0, "baseline": 0, "perRuleCap": 0, "advisoryCap": 0, "adaptation": 0, "byRule": {} },
     "counts": { "Fail": 0, "Risk": 0, "Polish": 0 },
     "advisoryTotals": { "required": 0, "optional": 0 },
-    "timings": { "navigationMs": 800, "stateSetupMs": 0, "detectMs": 80, "keyboardMs": 300, "pointerMs": 0, "motionMs": 90, "escapeMs": 10, "screenshotMs": 20, "totalMs": 1250 },
+    "timings": { "navigationMs": 800, "stateSetupMs": 0, "detectMs": 80, "keyboardMs": 300, "pointerMs": 0, "motionMs": 90, "escapeMs": 10, "screenshotMs": 20, "totalMs": 1250, "sourceMs": 30 },
     "status": "checked"
   }],
   "totals": { "Fail": 0, "Risk": 0, "Polish": 0 },
@@ -278,7 +335,9 @@ Cells are sorted by configuration index even when workers run concurrently. Fres
 
 `escapeProbe` records the trusted-Escape contract for the topmost modal in the cell: `checked` with `closed: 1` when the dialog dismissed, `checked` with `closed: 0` alongside a `modalEscapeUnhandled` Fail when it did not, and `not-applicable` when no modal was open or the dialog carried a non-empty `data-ui-audit-escape-exempt` reason. The probe is destructive — it closes dialogs — so the runner fires it last in the cell and reads no further evidence from the DOM afterwards. Any other status makes the cell an error.
 
-`hoverProbe` covers `missingHoverFeedback` and the hover-state rules (`hoverLayoutShift`, `hoverStateContrast`, `iconButtonNoTooltip`, `tooltipVerbose`); it adds `tooltipWait` when the per-target tooltip wait was shortened after three icon buttons showed none, and `covered`/`coveredTargets` (first five, with the covering element) for controls skipped because another layer covered every reachable point; half or more covered makes it `incomplete`. `tooltipUnchecked` counts icon buttons left unchecked after the cell's 15s tooltip budget, which also makes it `incomplete`. `reducedMotionProbe` counts long or endless animations still running under emulated `prefers-reduced-motion: reduce` (`running`) and how many elements were reported (`reported`); it runs in every `adaptation: none` cell, after screenshots and before Escape, waits up to 1s after restoring the preference for entry animations it restarted, and an error status makes the cell an error. `scriptErrors` counts uncaught exceptions and promise rejections from load to the end of the cell (`uncaught`) and the distinct messages reported as `scriptError` (`reported`). These runner rules are not part of `rulesExpected`/`rulesRun`; their probe objects are the coverage proof.
+`hoverProbe` covers `missingHoverFeedback` and the hover-state rules (`hoverLayoutShift`, `hoverStateContrast`, `iconButtonNoTooltip`, `tooltipVerbose`); it adds `tooltipWait` when the per-target tooltip wait was shortened after three icon buttons showed none, and `covered`/`coveredTargets` (first five, with the covering element) for controls skipped because another layer covered every reachable point; half or more covered makes it `incomplete`. `tooltipUnchecked` counts icon buttons left unchecked after the cell's 15s tooltip budget, which also makes it `incomplete`. `reducedMotionProbe` counts long or endless animations still running under emulated `prefers-reduced-motion: reduce` (`running`) and how many elements were reported (`reported`); it runs in every `adaptation: none` cell, after screenshots and before Escape, waits up to 1s after restoring the preference for entry animations it restarted, and an error status makes the cell an error. `scriptErrors` counts uncaught exceptions and promise rejections from load to the end of the cell (`uncaught`) and the distinct messages reported as `scriptError` (`reported`). These runner rules are not part of `rulesExpected`/`rulesRun`; their probe objects are the coverage proof. `sourceProbe` records the `source` lookups: findings looked up (`looked`), those with at least one candidate (`located`), distinct selectors past the cap (`overCap`), CDP calls, and `pathRoot` (null when `git ls-files` failed there, so no `path`); `errors`/`firstError` count lookups that failed. It is evidence only: `not-applicable` (nothing mapped, or the cap is 0) or `error` never changes the cell status.
+
+`accessibleNames` records the Chrome-computed names collected before the first rule pass (see "Accessible names" in `audit-rules.md`): `elements` listed, `named` with a non-empty name, `unnamed` with an empty one, `ignored` outside the accessibility tree (they fall back to the simplified name). `status: "error"` with `driver: "simplified"` and a `reason` means every name in the cell came from the simplified computation; the cell is still measured, so it does not change the cell status. Signals that depend on a name carry `measured.nameComputation` (`browser` or `simplified`) and `measured.nameFrom` (or `accessibleNameSource` on `placeholderAsOnlyLabel`).
 
 `interceptions` remains the schema-v2 aggregate match count for existing consumers. New consumers should use `stateMock.rules[]` to prove each declared rule. Each rule object retains `pattern`, normalized `method`, `minMatches`, observed `matches`, held-request count, and `checked | not-forced` status.
 

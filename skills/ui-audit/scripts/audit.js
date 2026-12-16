@@ -154,6 +154,7 @@
     ruleDef('bodyTextLineHeight', ruleBodyTextLineHeight, 'document', 'typography'),
     ruleDef('textWrapFill', ruleTextWrapFill, 'document', 'typography'),
     ruleDef('emptyInteractiveTarget', ruleEmptyInteractiveTarget, 'document', 'accessibility', 'WCAG 4.1.2'),
+    ruleDef('labelInName', ruleLabelInName, 'document', 'accessibility', 'WCAG 2.5.3'),
     ruleDef('misalignedRowItems', ruleMisalignedRowItems, 'document', 'heuristic'),
     ruleDef('accidentalFlexWrap', ruleAccidentalFlexWrap, 'document', 'heuristic'),
     ruleDef('nonScrollableOverflow', ruleNonScrollableOverflow, 'document', 'layout'),
@@ -517,15 +518,20 @@
       ctx.findings.push(finding);
     });
 
+    var forced = matchMedia('(forced-colors: active)').matches;
     qsa('button,a[href],[role=button],[role=link]').forEach(function (control) {
       if (!isVisible(control) || isExempt(control)) return;
       if (/[\p{L}\p{N}]/u.test((control.innerText || '').trim())) return;
       var hasSvg = qsa('svg', control).some(isVisible);
       var symbolText = (control.innerText || '').trim();
-      if (!hasSvg && !symbolText) return;
+      var drawn = cssIconGraphics(control);
+      if (!hasSvg && !symbolText && !drawn.masks.length) {
+        if (forced) forcedIconSignal(ctx, control, drawn);
+        return;
+      }
 
-      var surface = effectiveBg(control);
-      var paints = iconContrastPaints(control, surface.rgb);
+      var surface = effectiveBg(drawn.selfMasked ? control.parentElement || document.body : control);
+      var paints = iconContrastPaints(control, surface.rgb, drawn.masks);
       if (!paints.length) return;
       var low = paints.filter(function (paint) { return paint.ratio < min; });
       if (!low.length && !surface.indeterminate) return;
@@ -824,6 +830,7 @@
 
   function rulePrimaryAffordance(ctx) {
     // primary submit that is NOT disabled but reads as disabled (pale, low fill contrast)
+    if (matchMedia('(forced-colors: active)').matches) return;
     var forms = qsa('form');
     var scopes = forms.length ? forms : [document.body];
     scopes.forEach(function (scope) {
@@ -1308,16 +1315,12 @@
       return true;
     });
     inputs.forEach(function (el) {
-      if (el.closest('label')) return;
-      if (el.id) {
-        var lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-        if (lbl) return;
-      }
-      if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) return;
-
+      var n = accessibleName(el);
+      if (n.name && n.from !== 'placeholder') return;
       ctx.findings.push(mk('unlabeledInput', 'Risk', 'auto-measured', cssPath(el),
-        'Form control lacks an associated label or accessible name (aria-label, aria-labelledby, title, or <label>).',
-        { type: el.type, id: el.id || null }, {}, rectOf(el),
+        'Form control lacks an associated label or accessible name (aria-label, aria-labelledby, title, or <label>)' +
+          (n.name ? '; only its placeholder names it, and that text disappears at the first keystroke.' : '.'),
+        { type: el.type, id: el.id || null, accessibleName: n.name, nameFrom: n.from, nameComputation: n.computation }, {}, rectOf(el),
         'Provide an accessible label using a <label> element or aria-label/title attribute.'));
     });
   }
@@ -1565,12 +1568,101 @@
       if (txt.length > 0) return;
       var media = qsa('img, svg', el).filter(isVisible);
       if (media.length > 0) return;
-      if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) return;
-
+      var n = accessibleName(el);
+      if (n.name) return;
       ctx.findings.push(mk('emptyInteractiveTarget', 'Fail', 'auto-measured', cssPath(el),
         'Interactive element has no text content, visible icon, or accessible name.',
-        {}, {}, rectOf(el),
+        { accessibleName: '', nameComputation: n.computation }, {}, rectOf(el),
         'Add text content, an icon image/svg, or an aria-label attribute.'));
+    });
+  }
+
+  var LABEL_IN_NAME_ROLES = { button: 1, link: 1, checkbox: 1, radio: 1, 'switch': 1, tab: 1, menuitem: 1,
+    menuitemcheckbox: 1, menuitemradio: 1, option: 1, treeitem: 1 };
+  var LABEL_IN_NAME_STATE_ROLES = { checkbox: 1, radio: 1, 'switch': 1, menuitemcheckbox: 1, menuitemradio: 1 };
+  var LABEL_IN_NAME_STATE_WORDS = /^(on|off|yes|no|checked|unchecked|enabled|disabled|켬|끔|켜짐|꺼짐|켜기|끄기|사용|미사용|예|아니요|선택|해제|선택됨|해제됨)$/;
+  var LABEL_IN_NAME_RISK_WORDS = 6;
+  function labelledFromOutside(el) {
+    return (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).some(function (id) {
+      var t = document.getElementById(id);
+      return !!t && !el.contains(t) && isVisible(t) && !isExempt(t) && !!collapsedText(t.textContent);
+    });
+  }
+  var NAME_WORDS = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
+  function nameFromContentRole(el) {
+    var role = (el.getAttribute('role') || '').trim().split(/\s+/)[0].toLowerCase();
+    if (role) return LABEL_IN_NAME_ROLES[role] ? role : null;
+    if (el.tagName === 'BUTTON') return 'button';
+    if (el.tagName === 'A' && el.hasAttribute('href')) return 'link';
+    if (el.tagName === 'INPUT' && /^(button|submit|reset)$/i.test(el.type)) return 'button';
+    return null;
+  }
+  function labelVisibleText(el) {
+    if (el.tagName === 'INPUT') return /^(button|submit|reset)$/i.test(el.type) ? collapsedText(el.value) : '';
+    var out = '', prev = null;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var p = n.parentElement;
+      if (!p || !n.nodeValue.trim() || p.closest('svg,script,style,template,noscript,kbd') || !isVisible(p)) continue;
+      if (ICON_FONT_FAMILY.test(getComputedStyle(p).fontFamily || '')) continue;
+      var hidden = false;
+      for (var a = p; a && a !== el.parentElement; a = a.parentElement) if (opticsSrOnly(a)) { hidden = true; break; }
+      if (hidden) continue;
+      if (prev && prev !== p && !(/^inline/.test(getComputedStyle(p).display) && /^inline/.test(getComputedStyle(prev).display))) out += ' ';
+      out += n.nodeValue;
+      prev = p;
+    }
+    return collapsedText(out);
+  }
+  function nameWords(text) {
+    var s = String(text || '').normalize('NFKC').toLowerCase();
+    for (var before = null; before !== s;) { before = s; s = s.replace(/\([^()]*\)/g, ' '); }
+    s = s.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+    if (!s) return [];
+    if (!NAME_WORDS) return s.split(' ');
+    return Array.from(NAME_WORDS.segment(s)).filter(function (x) { return x.isWordLike; }).map(function (x) { return x.segment; });
+  }
+  function interpretableWords(words) {
+    var joined = words.join('');
+    return joined.length > 1 || /^\p{N}$/u.test(joined);
+  }
+  function nameWordMatches(label, name) {
+    return label === name || (/[가-힣]$/.test(label) && name.indexOf(label) === 0);
+  }
+  function wordsInName(label, name) {
+    for (var i = 0; i + label.length <= name.length; i++) {
+      var j = 0;
+      while (j < label.length && nameWordMatches(label[j], name[i + j])) j++;
+      if (j === label.length) return true;
+    }
+    return false;
+  }
+  function ruleLabelInName(ctx) {
+    qsa('button,a[href],input[type=button],input[type=submit],input[type=reset],[role]').forEach(function (el) {
+      if (!isVisible(el) || isExempt(el)) return;
+      if (!collapsedText(el.getAttribute('aria-label')) && !collapsedText(el.getAttribute('aria-labelledby'))) return;
+      var role = nameFromContentRole(el);
+      if (!role) return;
+      if (LABEL_IN_NAME_STATE_ROLES[role] && labelledFromOutside(el)) return;
+      var visible = labelVisibleText(el);
+      var stateRole = !!LABEL_IN_NAME_STATE_ROLES[role];
+      var labelWords = nameWords(visible).filter(function (w) {
+        return !/^\p{N}+$/u.test(w) && !(stateRole && LABEL_IN_NAME_STATE_WORDS.test(w));
+      });
+      if (!interpretableWords(labelWords)) return;
+      var n = accessibleName(el);
+      var words = nameWords(n.name);
+      if (words.length && !interpretableWords(words)) return;
+      if (wordsInName(labelWords, words)) return;
+      var long = labelWords.length > LABEL_IN_NAME_RISK_WORDS;
+      ctx.findings.push(mk('labelInName', long ? 'Risk' : 'Fail', 'auto-measured', cssPath(el),
+        'Visible label "' + visible.slice(0, 40) + '" is not part of the accessible name "' + n.name.slice(0, 60) +
+          '". Speech-input users say what they see, and the control does not answer to it.' +
+          (long ? ' The control shows ' + labelWords.length + ' words (a card or row link); check which of them is its label.' : ''),
+        { role: role, visibleText: visible.slice(0, 80), accessibleName: n.name.slice(0, 120), nameFrom: n.from,
+          nameComputation: n.computation, labelWords: labelWords.slice(0, 12), nameWords: words.slice(0, 20) },
+        { rule: 'visible words appear in order inside the name', failMaxWords: LABEL_IN_NAME_RISK_WORDS }, rectOf(el),
+        'Start the accessible name with the visible text (aria-label="' + visible.slice(0, 20) + ' …"), or drop aria-label so the visible text names the control.'));
     });
   }
 
@@ -1862,11 +1954,12 @@
       // No visible label at all. `unlabeledInput` already owns the case where nothing
       // names the control; this rule owns the one that is programmatically named but
       // visually labelled by placeholder text only.
-      if (!el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby') && !el.getAttribute('title')) return;
+      var n = accessibleName(el);
+      if (!n.name || n.from === 'placeholder') return;
       ctx.findings.push(mk('placeholderAsOnlyLabel', 'Risk', 'auto-measured', cssPath(el),
         'Field has no persistent visible label. The placeholder is the only visible naming text and it disappears as soon as the user types, so the field is unlabeled exactly while it is being filled in and reviewed.',
         { placeholder: (el.getAttribute('placeholder') || '').trim().slice(0, 60),
-          accessibleNameSource: el.getAttribute('aria-labelledby') ? 'aria-labelledby' : (el.getAttribute('aria-label') ? 'aria-label' : 'title') },
+          accessibleName: n.name.slice(0, 80), accessibleNameSource: n.from, nameComputation: n.computation },
         {}, rectOf(el),
         'Add a persistent visible <label> outside the field. Keep the placeholder for format examples only.'));
     });
@@ -2784,19 +2877,9 @@
     }
     return out.replace(/\s+/g, ' ').trim();
   }
-  // Accessible name, simplified: aria-label, aria-labelledby, content, value, title.
   // Whitespace collapsed and case folded so 「저장」 and 「 저장 」, Save and SAVE meet.
   function craftName(el) {
-    var name = (el.getAttribute('aria-label') || '').trim();
-    if (!name) {
-      name = (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(function (id) {
-        var t = document.getElementById(id);
-        return t ? (t.textContent || '') : '';
-      }).join(' ').trim();
-    }
-    if (!name) name = el.tagName === 'INPUT' ? (el.value || '') : (el.innerText || el.textContent || '');
-    if (!name.trim()) name = el.getAttribute('title') || '';
-    return name.replace(/\s+/g, ' ').trim().toLowerCase();
+    return accessibleName(el).name.replace(/\s+/g, ' ').trim().toLowerCase();
   }
   // Every visible, enabled button-shaped control. Other widget roles (tab, menu item,
   // option, switch) are named and styled by their own widget, so they are not buttons here.
@@ -2941,7 +3024,7 @@
       var odd = looks[0].els[0];
       ctx.findings.push(mk('buttonVariantSprawl', 'Risk', 'visual-judgment', cssPath(odd),
         'Buttons named "' + g.name.slice(0, 24) + '" take ' + looks.length + ' different looks. The same action should look the same everywhere, or users read them as different actions.',
-        { name: g.name, looks: looks.map(function (l) {
+        { name: g.name, nameComputation: accessibleName(odd).computation, looks: looks.map(function (l) {
           return { look: l.look, count: l.els.length, selectors: l.els.slice(0, 4).map(cssPath) };
         }) }, { looksPerName: 1 }, rectOf(odd),
         'Give every button for this action the same variant (size may follow its context), or rename the one that really does something else.'));
@@ -3019,7 +3102,8 @@
         var how = key.indexOf('icon|') === 0 ? 'the same icon and title' : 'the same name';
         ctx.findings.push(mk('duplicateActionInGroup', 'Polish', 'auto-measured', cssPath(dup),
           entry.els.length + ' buttons with ' + how + ' "' + entry.label.slice(0, 24) + '" sit in one group. Two controls for one action make the user wonder how they differ.',
-          { name: entry.label, count: entry.els.length, group: cssPath(g), selectors: entry.els.slice(0, 4).map(cssPath) },
+          { name: entry.label, nameComputation: key.indexOf('name|') === 0 ? accessibleName(dup).computation : null,
+            count: entry.els.length, group: cssPath(g), selectors: entry.els.slice(0, 4).map(cssPath) },
           { maxPerGroup: 1 }, rectOf(dup),
           'Keep one button for the action in this group; if the two really differ, name each by its outcome.'));
       });
@@ -5865,6 +5949,89 @@
     if ((el.getAttribute('aria-label') || '').trim()) return true;
     return referencedVisibleText(el, 'aria-labelledby');
   }
+  var NAME_TARGET_SEL = 'button,a,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],' +
+    '[role=radio],[role=switch],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],' +
+    '[role=option],[role=treeitem],[role=combobox],[role=textbox],[role=searchbox],[role=slider],[role=spinbutton]';
+  function nameTargets() {
+    return qsa(NAME_TARGET_SEL).filter(function (el) { return el.getClientRects().length > 0; });
+  }
+  function receiveNames(els, names) {
+    var map = new WeakMap();
+    for (var i = 0; i < els.length; i++) {
+      var got = names && names[i];
+      if (got && typeof got.name === 'string') map.set(els[i], { name: got.name, from: got.from || null });
+    }
+    root.__uiAuditAxNames = map;
+    return map;
+  }
+  function accessibleName(el) {
+    var map = root.__uiAuditAxNames;
+    var got = map && map.get(el);
+    if (got) return { name: got.name, from: got.from, computation: 'browser' };
+    var s = simplifiedName(el);
+    return { name: s.name, from: s.from, computation: 'simplified' };
+  }
+  function collapsedText(text) { return String(text || '').replace(/\s+/g, ' ').trim(); }
+  function renderedForName(el) {
+    if (typeof el.checkVisibility === 'function') return el.checkVisibility({ visibilityProperty: true });
+    var cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getClientRects().length > 0;
+  }
+  function contentName(el) {
+    var out = '';
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 1) {
+        if (n.closest('[aria-hidden=true]')) continue;
+        if (n.tagName === 'IMG') out += ' ' + (n.getAttribute('alt') || '') + ' ';
+        else if (n.tagName.toLowerCase() === 'svg') {
+          var t = n.querySelector('title');
+          if (t) out += ' ' + (t.textContent || '') + ' ';
+        }
+        continue;
+      }
+      var p = n.parentElement;
+      if (!p || p.closest('[aria-hidden=true],svg,script,style,template,noscript') || !renderedForName(p)) continue;
+      out += n.nodeValue;
+    }
+    return collapsedText(out);
+  }
+  function simplifiedName(el) {
+    var by = (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(function (id) {
+      var t = document.getElementById(id);
+      return t ? t.textContent : '';
+    }).join(' ');
+    if (collapsedText(by)) return { name: collapsedText(by), from: 'aria-labelledby' };
+    var aria = collapsedText(el.getAttribute('aria-label'));
+    if (aria) return { name: aria, from: 'aria-label' };
+    var tag = el.tagName;
+    var type = (el.getAttribute('type') || '').toLowerCase();
+    var field = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+    if (tag === 'INPUT' && /^(button|submit|reset)$/.test(type)) {
+      var value = collapsedText(el.value);
+      if (value) return { name: value, from: 'value' };
+      if (type !== 'button') return { name: type === 'submit' ? 'Submit' : 'Reset', from: 'contents' };
+    }
+    if (tag === 'INPUT' && type === 'image') {
+      var alt = collapsedText(el.getAttribute('alt'));
+      if (alt) return { name: alt, from: 'alt' };
+    }
+    if (el.labels && el.labels.length) {
+      var labelled = collapsedText(Array.prototype.map.call(el.labels, function (l) { return l.textContent; }).join(' '));
+      if (labelled) return { name: labelled, from: 'label' };
+    }
+    if (!field) {
+      var content = contentName(el);
+      if (content) return { name: content, from: 'contents' };
+    }
+    var title = collapsedText(el.getAttribute('title'));
+    if (title) return { name: title, from: 'title' };
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      var placeholder = collapsedText(el.getAttribute('placeholder'));
+      if (placeholder) return { name: placeholder, from: 'placeholder' };
+    }
+    return { name: '', from: null };
+  }
   function topmostModal() {
     var open = qsa('[aria-modal=true],dialog[open]').filter(function (d) {
       if (!isVisible(d) || isExempt(d)) return false;
@@ -5922,15 +6089,56 @@
     }
     return cues;
   }
-  function iconContrastPaints(control, surface) {
+  function cssIconGraphics(control) {
+    var out = { masks: [], images: [], glyphs: 0, strokes: 0, media: qsa('img,picture,canvas,video,input[type=image]', control).some(isVisible), selfMasked: false };
+    [control].concat(qsa('*', control)).forEach(function (node) {
+      if (node.closest('svg') || !isVisible(node)) return;
+      [null, '::before', '::after'].forEach(function (pseudo) {
+        var cs = getComputedStyle(node, pseudo);
+        if (pseudo && (cs.content === 'none' || cs.content === 'normal' || cs.display === 'none')) return;
+        var mask = cs.maskImage || cs.webkitMaskImage;
+        if (mask && mask !== 'none') {
+          out.masks.push(cs.backgroundColor);
+          if (node === control && !pseudo) out.selfMasked = true;
+          return;
+        }
+        if ((cs.backgroundImage && cs.backgroundImage !== 'none') || (pseudo && /^url\(/.test(cs.content))) out.images.push(pseudo ? cssPath(node) + pseudo : cssPath(node));
+        if (pseudo && /^"[^"]+"/.test(cs.content)) out.glyphs++;
+        if ((node !== control || pseudo) && ['Top', 'Right', 'Bottom', 'Left'].some(function (side) {
+          return (parseFloat(cs['border' + side + 'Width']) || 0) > 0 && !/^(none|hidden)$/.test(cs['border' + side + 'Style']);
+        })) out.strokes++;
+      });
+    });
+    return out;
+  }
+  function forcedIconSignal(ctx, control, drawn) {
+    if (drawn.media || drawn.glyphs || drawn.strokes) return;
+    if (!control.getAttribute('aria-label') && !control.getAttribute('aria-labelledby') && !control.getAttribute('title')) return;
+    var rect = control.getBoundingClientRect();
+    if (Math.max(rect.width, rect.height) > 96) return;
+    if (drawn.images.length) {
+      ctx.findings.push(mk('nonTextContrast', 'Risk', 'needs-visual', cssPath(control),
+        'Under forced colors this icon-only control shows only a background image, which keeps its own colours while the surface turns to the system Canvas colour.',
+        { forcedColors: true, images: drawn.images.slice(0, 4) }, { min: cfgNumber(ctx.cfg.contrast.nonText, 3) }, rectOf(control),
+        'Draw the icon as inline SVG with fill="currentColor", or under @media (forced-colors: active) give it a system colour (ButtonText); pixel-check the image against Canvas.'));
+      return;
+    }
+    ctx.findings.push(mk('nonTextContrast', 'Fail', 'auto-measured', cssPath(control),
+      'Icon-only control paints no icon under forced colors: no SVG, glyph, image, mask, or bordered shape is left once gradients, background fills, and shadows are removed.',
+      { forcedColors: true, iconPaint: 'none' }, { min: cfgNumber(ctx.cfg.contrast.nonText, 3) }, rectOf(control),
+      'Draw the icon as inline SVG with fill="currentColor" (or a mask whose background-color is ButtonText under @media (forced-colors: active)), so the system palette paints it.'));
+  }
+  function iconContrastPaints(control, surface, masks) {
     var paints = {};
     var symbol = (control.innerText || '').trim();
     if (symbol && !/[\p{L}\p{N}]/u.test(symbol)) add(getComputedStyle(control).color, 1, 'symbol');
-    qsa('svg,svg *', control).forEach(function (node) {
+    (masks || []).forEach(function (color) { add(color, 1, 'mask'); });
+    qsa('svg path,svg circle,svg rect,svg ellipse,svg line,svg polyline,svg polygon,svg text,svg use', control).forEach(function (node) {
       if (!isVisible(node)) return;
       var cs = getComputedStyle(node);
-      add(cs.fill, finiteOr(parseFloat(cs.fillOpacity), 1), 'fill');
-      if ((parseFloat(cs.strokeWidth) || 0) > 0) add(cs.stroke, finiteOr(parseFloat(cs.strokeOpacity), 1), 'stroke');
+      var stroked = (parseFloat(cs.strokeWidth) || 0) > 0 && cs.stroke && cs.stroke !== 'none';
+      if (!stroked || hasFillArea(node)) add(cs.fill, finiteOr(parseFloat(cs.fillOpacity), 1), 'fill');
+      if (stroked) add(cs.stroke, finiteOr(parseFloat(cs.strokeOpacity), 1), 'stroke');
     });
     return Object.keys(paints).map(function (key) { return paints[key]; });
 
@@ -5944,6 +6152,19 @@
       var key = rgb.map(function (channel) { return Math.round(channel); }).join(',');
       if (!paints[key]) paints[key] = { kind: kind, color: rgbStr(rgb), ratio: contrast(rgb, surface) };
     }
+  }
+  function hasFillArea(node) {
+    if (typeof node.isPointInFill !== 'function' || typeof node.getBBox !== 'function') return true;
+    try {
+      var box = node.getBBox();
+      var hits = 0;
+      for (var i = 0; i < 7; i++) {
+        for (var j = 0; j < 7; j++) {
+          if (node.isPointInFill(new DOMPoint(box.x + box.width * (i + 0.5) / 7, box.y + box.height * (j + 0.31) / 7)) && ++hits > 1) return true;
+        }
+      }
+      return false;
+    } catch (e) { return true; }
   }
   function contrastEvidence(items, max) {
     return items.slice(0, max).map(function (item) {
@@ -6358,4 +6579,6 @@
 
   root.__uiAudit = audit;
   root.__uiAuditBaselineAliases = baselineWithAliases;
+  root.__uiAuditNameTargets = nameTargets;
+  root.__uiAuditReceiveNames = function (els, names) { receiveNames(els, names); return { received: els.length }; };
 })(typeof window !== 'undefined' ? window : this);
