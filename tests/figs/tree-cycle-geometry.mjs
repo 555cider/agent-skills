@@ -81,7 +81,7 @@ function measure() {
   return out;
 }
 
-const chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-extensions'], profilePrefix: 'html-doc-geometry-' });
+const chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-extensions'], profilePrefix: 'html-doc-geometry-', timeoutMs: 45000 });
 const report = [];
 let failed = 0;
 try {
