@@ -289,10 +289,11 @@ fi
 
 # The documented difference: with the consent strip stuck up, a click by role and name
 # would land on the backdrop, and a DOM click by selector still reaches the button. The
-# same app carries a .gitignore the user wrote, which the crawl must leave alone.
+# same app carries a .gitignore the user wrote without the session in it: the crawl keeps
+# the user's lines and adds the one that keeps the cookies out of a commit.
 reset_fixture
 auth_app "$WORK/auth3" "/login?stuck=1" '{ "kind": "click", "selector": "#submit" }' ''
-printf 'custom\n' > "$WORK/auth3/.screen-map/.gitignore"
+printf 'custom' > "$WORK/auth3/.screen-map/.gitignore"
 if node "$CLI" crawl --config "$WORK/auth3/.screen-map/config.json" > "$WORK/auth3.json" 2> "$WORK/auth3.err" \
   && [ "$(routes_of "$WORK/auth3/.screen-map/map.json")" = "/dashboard,/leaf" ]; then
   pass "a click by selector reaches a control under an overlay"
@@ -300,10 +301,12 @@ else
   fail "a click by selector reaches a control under an overlay" \
     "$(cat "$WORK/auth3.json" "$WORK/auth3.err" 2>/dev/null | tr '\n' ' ' | head -c 300)"
 fi
-if [ "$(cat "$WORK/auth3/.screen-map/.gitignore")" = custom ]; then
-  pass "an existing .gitignore is left as the user wrote it"
+if [ "$(cat "$WORK/auth3/.screen-map/.gitignore")" = "$(printf 'custom\nstorage-state.json')" ] \
+  && [ -z "$(git -C "$WORK/auth3" status --porcelain -- .screen-map/storage-state.json)" ]; then
+  pass "an existing .gitignore keeps its lines and gains storage-state.json"
 else
-  fail "an existing .gitignore is left as the user wrote it" "$(cat "$WORK/auth3/.screen-map/.gitignore")"
+  fail "an existing .gitignore keeps its lines and gains storage-state.json" \
+    "$(cat "$WORK/auth3/.screen-map/.gitignore"; git -C "$WORK/auth3" status --porcelain)"
 fi
 
 echo

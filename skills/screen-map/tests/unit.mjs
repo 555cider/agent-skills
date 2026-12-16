@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import {
   SCHEMA_VERSION, VERIFIED_OR_OBSERVED,
   authTarget, canonicalRoute, carryRecorded, classifyAction, countsTowardSettle, createRegistry, entrypointProblem,
-  fingerprintSignature, globalNavigationKeys, migrateMap,
+  fingerprintSignature, gitignoreWith, globalNavigationKeys, migrateMap,
   normalizePath, observeTarget, pathFromEntrypoints,
   playwrightExpr, reachability, renderMarkdown, renderMermaid, replaysMutating,
   routeTemplate, routeToMcpSteps, routeToSteps, shortestSafePath,
@@ -25,6 +25,19 @@ function eq(name, actual, expected) {
   check(name, JSON.stringify(actual) === JSON.stringify(expected),
     `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
+
+// ---------- session .gitignore ----------
+
+eq('a missing .gitignore is created naming the session file',
+  gitignoreWith(null, 'storage-state.json'), 'storage-state.json\n');
+eq('a user .gitignore without the session line keeps its lines and gains it',
+  [gitignoreWith('custom\n', 'storage-state.json'), gitignoreWith('custom', 'storage-state.json'), gitignoreWith('', 'storage-state.json')],
+  ['custom\nstorage-state.json\n', 'custom\nstorage-state.json\n', 'storage-state.json\n']);
+eq('a CRLF .gitignore gains the line with CRLF',
+  gitignoreWith('a\r\nb\r\n', 'storage-state.json'), 'a\r\nb\r\nstorage-state.json\r\n');
+eq('a .gitignore that already names the session file is left alone',
+  [gitignoreWith('x\nstorage-state.json\n', 'storage-state.json'), gitignoreWith('/storage-state.json\r\n', 'storage-state.json')],
+  [null, null]);
 
 // ---------- route templating ----------
 

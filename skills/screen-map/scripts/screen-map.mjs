@@ -23,7 +23,7 @@ import { connectBrowser, launchBrowser, Page, SandboxRefused, sleep } from './br
 import { newRecordStats, recordSession } from './record.mjs';
 import {
   SCHEMA_VERSION, VERIFIED_OR_OBSERVED, authTarget, canonicalRoute, carryRecorded, createRegistry, entrypointProblem,
-  fingerprintSignature, isNotExecuted, migrateMap, mutatingDetour, normalizePath, observeTarget, pathFromEntrypoints, playwrightExpr,
+  fingerprintSignature, gitignoreWith, isNotExecuted, migrateMap, mutatingDetour, normalizePath, observeTarget, pathFromEntrypoints, playwrightExpr,
   reachability, renderMarkdown, replayPathKey, routeTemplate, routeToMcpSteps, routeToSteps,
   shortestSafePath, stateById, stateKey, statesByRoute, statusCounts, transitionsFrom,
 } from './model.mjs';
@@ -1015,14 +1015,15 @@ async function commandRecord(options) {
 
 /**
  * storage-state.json holds live session cookies. It is written next to the map, which is
- * meant to be committed, so the directory gets a `.gitignore` naming it the first time —
- * an existing one is left alone, since it is the user's to edit.
+ * meant to be committed, so the directory's `.gitignore` has to name it: created when
+ * absent, and given the line when a user-written one lacks it.
  */
 function writeStorageState(dir, state) {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'storage-state.json'), JSON.stringify(state, null, 2));
   const ignore = join(dir, '.gitignore');
-  if (!existsSync(ignore)) writeFileSync(ignore, 'storage-state.json\n');
+  const ignoreText = gitignoreWith(existsSync(ignore) ? readFileSync(ignore, 'utf8') : null, 'storage-state.json');
+  if (ignoreText !== null) writeFileSync(ignore, ignoreText);
+  writeFileSync(join(dir, 'storage-state.json'), JSON.stringify(state, null, 2));
 }
 
 async function runAuth(page, config, baseOrigin) {

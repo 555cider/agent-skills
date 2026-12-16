@@ -81,8 +81,8 @@ as one screen.
 
 3. Commit `config.json` and the app state that will be crawled, and start the crawl from that
    clean commit: config is part of the snapshot. With `auth` steps the crawl writes the live session
-   to `storage-state.json` and, when the directory has none, a `.gitignore` naming it; commit that
-   `.gitignore`, never `storage-state.json`.
+   to `storage-state.json` and names it in the directory's `.gitignore` (created when absent, the
+   line added when an existing one lacks it); commit that `.gitignore`, never `storage-state.json`.
 
 4. Crawl:
 
