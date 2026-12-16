@@ -161,7 +161,9 @@ writes `parent` right after `status`.
   (`parent_cycle`).
 
 IDs are never reused. Creation checks current IDs, all `replaces` tombstones,
-and the file's Git history when available.
+the file's Git history when available, and `<id>.md` in the plan directories
+of every other live worktree, where a plan not yet committed would otherwise
+land as an add/add conflict.
 
 ## Relationship and readiness semantics
 
@@ -171,7 +173,11 @@ For `A requires B`, B is read and completed before A becomes ready.
   `ready`. `status` still lists it apart, under `unexpanded`, while it has no
   children and its Implementation is `TBD`: it is not written enough to start.
   It lists one under `implemented` while its Completion is no longer `TBD`: the
-  work has landed and only verification or `close` remains.
+  work has landed and only verification or `close` remains. A ready or
+  unexpanded plan whose file another worktree changed since its base is listed
+  under `in_progress_elsewhere` instead; one whose scope files alone changed
+  there stays where it is and names those worktrees. Both are recomputed on
+  every call.
 - An active plan with any active prerequisite is `waiting`; those active
   prerequisites are its blockers.
 - A done plan is retained only when it is in the transitive prerequisite
@@ -260,8 +266,8 @@ duplicate checks are skipped. Structural validation never depends on them.
 ## Other worktrees
 
 Parallel agents each work in their own git worktree, so before anything lands
-one worktree cannot see another's plans or edits. `overlap` and `context` read
-every worktree in `git worktree list --porcelain`:
+one worktree cannot see another's plans or edits. `overlap`, `context`, and
+`status` read every worktree in `git worktree list --porcelain`:
 
 - **Changes**: the files a worktree's branch changed since its merge base with
   its base (`git diff --no-renames base...HEAD`), plus everything uncommitted
@@ -291,7 +297,10 @@ every worktree in `git worktree list --porcelain`:
 The file-level judgement is shared with worktree-cycle's `start`/`finish`:
 `scripts/plan_graph/worktree_overlap.py` is a byte-identical copy of
 `skills/worktree-cycle/scripts/worktree_overlap.py`, and the repository's
-`tests/check-shared-copies.sh` fails when they drift. Overlap is advice: it never
+`tests/check-shared-copies.sh` fails when they drift. Its `check` (worktree-cycle's
+finish) also merges the two HEADs in memory to say "clean", "would conflict" or
+that only the committed part was compared;
+plan-graph's `overlap` reports paths only. Overlap is advice: it never
 fails a command, and a worktree git cannot read is listed under `warnings`.
 
 ## Closing and garbage collection

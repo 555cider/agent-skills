@@ -32,4 +32,7 @@ Coverage includes:
   store skipped with a warning;
 - other worktrees: committed and uncommitted overlap, ignored `.plans/` read
   from disk, inherited plans not reported, and the same judgement as
-  worktree-cycle's `worktree_overlap.py check` (`test_loose_and_worktrees.py`).
+  worktree-cycle's `worktree_overlap.py check` (`test_loose_and_worktrees.py`);
+  `create`/`rename` refusing an ID another worktree holds uncommitted, and
+  `status` moving plans another worktree changed (plan file or scope) from
+  Ready and Unexpanded to `in_progress_elsewhere`.

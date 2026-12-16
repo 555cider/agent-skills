@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -392,6 +393,117 @@ class OtherWorktreeTests(CliCase):
                 if item["shared_files"]
             },
         )
+
+
+class PlansAcrossWorktreesTests(CliCase):
+    """Plans committed on `main`, then worktrees `a` and `b`; plan IDs and Ready seen from each."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temp = tempfile.TemporaryDirectory(prefix="plan-graph-plans-across-")
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.base = Path(cls.temp.name).resolve()
+        cls.root = cls.base / "repo"
+        cls.root.mkdir()
+        cls.init_repo_at(cls.root)
+        for name in ("x", "y", "z"):
+            write(cls.root / "src" / f"{name}.py", f"{name} = 0\n")
+        plans = cls.root / ".agents" / "plans"
+        for name, expanded in (("x", True), ("y", False), ("z", True)):
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "create", f"{name}-work", "--title", f"{name} work",
+                 "--scope", f"src/{name}.py", "--root", str(cls.root)],
+                check=True, capture_output=True, timeout=60,
+            )
+            if expanded:
+                path = plans / f"{name}-work.md"
+                text = path.read_text(encoding="utf-8")
+                path.write_bytes(
+                    text.replace("## Implementation\n\nTBD", "## Implementation\n\nEdit it.").encode("utf-8")
+                )
+        cls.git(cls.root, "add", "-A")
+        cls.git(cls.root, "commit", "-qm", "seed")
+        cls.a = cls.base / "wt-a"
+        cls.b = cls.base / "wt-b"
+        cls.git(cls.root, "worktree", "add", "-q", "-b", "a", str(cls.a))
+        cls.git(cls.root, "worktree", "add", "-q", "-b", "b", str(cls.b))
+        cls.addClassCleanup(cls.remove_worktrees)
+        write(cls.a / "src" / "x.py", "x = 1\n")
+        cls.git(cls.a, "commit", "-qam", "a works on x")
+        plan_y = cls.a / ".agents" / "plans" / "y-work.md"
+        plan_y.write_bytes(re.sub(rb"(## Decisions\r?\n\r?\n)TBD", rb"\1One.", plan_y.read_bytes()))
+        write(cls.b / "src" / "z.py", "z = 2\n")
+
+    def setUp(self) -> None:
+        pass
+
+    @classmethod
+    def remove_worktrees(cls) -> None:
+        for path in (cls.a, cls.b):
+            subprocess.run(["git", "-C", str(cls.root), "worktree", "remove", "--force", str(path)],
+                           capture_output=True, check=False)
+
+    @staticmethod
+    def ids(items: list[dict[str, object]]) -> list[str]:
+        return [item["id"] for item in items]
+
+    def test_create_refuses_an_id_another_worktree_holds_uncommitted(self) -> None:
+        self.run_cli("create", "new-topic", "--title", "New topic", "--tag", "topic", cwd=self.a)
+        self.addCleanup((self.a / ".agents" / "plans" / "new-topic.md").unlink)
+        for args in (
+            ("create", "new-topic", "--title", "Same topic", "--tag", "topic"),
+            ("rename", "z-work", "new-topic"),
+        ):
+            with self.subTest(args=args):
+                refused = self.run_cli(*args, expect=1, cwd=self.b)
+                [error] = refused["diagnostics"]
+                self.assertEqual(error["code"], "id_reused")
+                self.assertIn(".agents/plans/new-topic.md on a at ", error["message"])
+                self.assertIn(str(self.a.resolve()).replace("\\", "/").lower(),
+                              error["message"].replace("\\", "/").lower())
+        self.assertFalse((self.b / ".agents" / "plans" / "new-topic.md").exists())
+        self.assertEqual(self.git(self.b, "status", "--porcelain"), " M src/z.py\n")
+
+    def test_status_holds_back_plans_another_worktree_is_on(self) -> None:
+        mine = self.run_cli("status", cwd=self.b)["data"]
+        self.assertEqual(self.ids(mine["ready"]), ["x-work", "z-work"])
+        self.assertEqual(mine["unexpanded"], [])
+        held = {item["id"]: item for item in mine["in_progress_elsewhere"]}
+        self.assertEqual(sorted(held), ["y-work"])
+        x_work = mine["ready"][0]
+        self.assertEqual(
+            [(other["branch"], other["matched"]) for other in x_work["scope_changed_elsewhere"]],
+            [("a", ["src/x.py"])],
+        )
+        self.assertNotIn("scope_changed_elsewhere", mine["ready"][1])
+        self.assertEqual(held["y-work"]["worktrees"][0]["matched"], [".agents/plans/y-work.md"])
+        self.assertTrue(held["y-work"]["unexpanded"])
+        self.assertEqual(Path(x_work["scope_changed_elsewhere"][0]["path"]).resolve(), self.a.resolve())
+
+        main = self.run_cli("status", cwd=self.root)["data"]
+        self.assertEqual(
+            {item["id"]: [other["branch"] for other in item["scope_changed_elsewhere"]]
+             for item in main["ready"]},
+            {"x-work": ["a"], "z-work": ["b"]},
+        )
+        self.assertEqual(
+            {item["id"]: [other["branch"] for other in item["worktrees"]]
+             for item in main["in_progress_elsewhere"]},
+            {"y-work": ["a"]},
+        )
+
+        skipped = self.run_cli("status", "--no-other-worktrees", cwd=self.b)["data"]
+        self.assertEqual(self.ids(skipped["ready"]), ["x-work", "z-work"])
+        self.assertEqual(self.ids(skipped["unexpanded"]), ["y-work"])
+        self.assertEqual(skipped["in_progress_elsewhere"], [])
+
+        text = subprocess.run(
+            [sys.executable, str(SCRIPT), "status"], cwd=self.b,
+            capture_output=True, text=True, encoding="utf-8", timeout=60, check=True,
+        ).stdout
+        self.assertIn("In progress elsewhere (", text)
+        self.assertIn("  - y-work: y work; unexpanded\n      a  ", text)
+        self.assertIn("  - x-work: x work\n      scope files changed in another worktree:\n      a  ", text)
 
 
 if __name__ == "__main__":

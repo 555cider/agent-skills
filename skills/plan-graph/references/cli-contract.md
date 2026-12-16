@@ -15,7 +15,7 @@ Without `--root`, the CLI uses `git rev-parse --show-toplevel`.
 |---|---|
 | `context [--plan ID] [--path PATH] [--query TEXT] [--worktree] [--no-other-worktrees]` | Select context and produce a decision pack, plus the other worktrees touching the routed paths. No selectors means this worktree's changes: uncommitted, and committed since its base. Explicit selectors include those changes only with `--worktree`. `--no-other-worktrees` skips reading other worktrees; the default selection then holds only uncommitted paths. A relative `--path` is read from the working directory when that is inside the root, else from the root; a directory (existing, or written with a trailing `/`) selects every scope that reaches into it. |
 | `overlap [--path PATH]` | Other worktrees of the repository that changed, or plan to change, the given paths (default: this worktree's changes since its base). Reads their ignored plan directories too. Never fails on another worktree's state. |
-| `status` | List ready, implemented (ready by dependencies, Completion written, not closed; not startable), unexpanded (ready by dependencies but no children and Implementation `TBD`; not startable), waiting, retained-done plans, `requires` edges, and the longest active chain. Text output shows a waiting parent's active child count (`active children=N`) and at most four blockers (`+N more`); JSON keeps the full lists. |
+| `status [--no-other-worktrees]` | List ready, in progress elsewhere (ready or unexpanded here, but another worktree changed the plan file or a file in its scope since its base; not startable here), implemented (ready by dependencies, Completion written, not closed; not startable), unexpanded (ready by dependencies but no children and Implementation `TBD`; not startable), waiting, retained-done plans, `requires` edges, and the longest active chain. Text output shows a waiting parent's active child count (`active children=N`), at most four blockers (`+N more`), and the branch, path, and matched files of each worktree holding a plan; JSON keeps the full lists. `--no-other-worktrees` skips reading other worktrees. |
 | `tree [ID]` | Plans as a parent/child tree from the roots (plans without `parent`), siblings in `requires` order, each with title, status or readiness, and `unexpanded` and `implemented` marks. `ID` shows only that subtree. Plans whose parent is missing or on a parent cycle follow under a `Detached` heading. |
 | `why ID` | Aggregate every signal about one plan: readiness, blockers, parent and ancestors, children, dependents, staleness, overlaps, lineage, prunability, unfilled sections. |
 | `doctor [--stale-after N] [--structural-only]` | Return all format, graph, safety, nested-store, legacy-store, and pruning diagnostics plus advisory warnings. `--stale-after` sets the stale commit threshold (default 5); `--structural-only` skips git/filesystem-backed advisory checks. |
@@ -115,9 +115,15 @@ These six top-level keys are stable across commands.
   "changed", "area"}`.
 - `doctor.data` contains `counts` (`plans`, `active`, `done`, `loose`) and
   `dirs`, the plan directories read.
-- `status.data` contains `ready` (expanded, not implemented), `implemented`
-  (ready by dependencies with Completion written), `unexpanded` (ready by
-  dependencies but unexpanded), `waiting`, `retained_done`, `critical_path`
+- `status.data` contains `ready` (expanded, not implemented, not in progress
+  elsewhere), `in_progress_elsewhere` (plans held back from `ready` or
+  `unexpanded` because another worktree changed the plan file, each with
+  `worktrees`: `{"path", "branch", "matched", "plan_changed"}`, at most three
+  matched files, the plan file first; empty with `--no-other-worktrees`; a plan
+  whose scope files alone changed there stays in its group with the same list
+  under `scope_changed_elsewhere`),
+  `implemented` (ready by dependencies with Completion written), `unexpanded`
+  (ready by dependencies but unexpanded), `waiting`, `retained_done`, `critical_path`
   (a parent counts its children as prerequisites), and `edges` (`{"from", "to",
   "kind": "requires"}`).
 - `why.data` contains `plan` (its summary includes `parent`), `readiness`,
@@ -153,7 +159,7 @@ keys and the exit codes are stable.
 | `invalid_plan_dir` | warning | A `plan-graph.dir` value is absolute or leaves the repository; it is ignored. |
 | `legacy_store` | warning | The v1 `.agents/plan/graph.yaml` exists at the root; it is ignored. |
 | `nested_legacy_store` | warning | A v1 graph exists below the root; it is ignored. |
-| `other_worktrees_incomplete` | warning | `context` could not read or compare another worktree (its base is missing or unknown, `git status` failed, its plans did not parse); its `other_worktrees` entry may be missing. |
+| `other_worktrees_incomplete` | warning | `context` or `status` could not read or compare another worktree (its base is missing or unknown, `git status` failed, its plans did not parse); its `other_worktrees` entry may be missing. |
 | `id_history_unchecked` | warning | `create`, `rename`, or `replace` could not finish the Git history ID check within 10 s; the command proceeded. |
 | `scope_overlap` | warning | Two unordered active plans, at least one of them a CLI plan, currently match the same concrete files. |
 | `possible_duplicate` | warning | Two active CLI plans share a tag and files or near-identical titles. |
@@ -213,7 +219,7 @@ error becomes the command's error).
 |---|---|
 | `unknown_plan` | A named, required, or parent plan ID does not exist. |
 | `loose_plan` | The target has no plan-graph frontmatter; edit it by hand under its directory's convention. |
-| `id_reused` | The new ID for `create`, `rename`, or `replace` is live, reserved by `replaces`, or in Git history. |
+| `id_reused` | The new ID for `create`, `rename`, or `replace` is live, reserved by `replaces`, in Git history, or a plan file in another live worktree's plan directory (committed or not; the message names its branch and path). |
 | `invalid_title` | `--title` is empty or spans lines. |
 | `no_changes` | The command would change nothing (`update` without effect, `reopen` on an active plan, `close` on a done plan). |
 | `active_dependents` | `drop`, `replace`, or `close --force` refused while active plans, or done plans kept as ancestors of active ones, rely on the target (for `replace --subtree`, on anything in the subtree). |

@@ -82,8 +82,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="repository path to check (default: this worktree's changes since its base)",
     )
 
-    subparsers.add_parser(
+    status = subparsers.add_parser(
         "status", parents=[common], help="show ready, unexpanded, waiting, and retained plans"
+    )
+    status.add_argument(
+        "--no-other-worktrees",
+        action="store_true",
+        help="skip reading the other worktrees (no plan is held back as in progress elsewhere)",
     )
 
     tree = subparsers.add_parser(
@@ -397,6 +402,12 @@ def _print_why(data: dict[str, object]) -> None:
 
 UNEXPANDED_HINT = "write Implementation or add children before starting"
 IMPLEMENTED_HINT = "Completion is written; verify what it leaves open, then close"
+ELSEWHERE_HINT = "another worktree changed the plan file since its base; continue there"
+STATUS_HINTS = {
+    "unexpanded": UNEXPANDED_HINT,
+    "implemented": IMPLEMENTED_HINT,
+    "in_progress_elsewhere": ELSEWHERE_HINT,
+}
 STATUS_LIST_LIMIT = 4
 
 
@@ -410,6 +421,7 @@ def _print_status(data: dict[str, object]) -> None:
     print("Plan Status")
     groups = (
         ("ready", "Ready"),
+        ("in_progress_elsewhere", "In progress elsewhere"),
         ("implemented", "Implemented"),
         ("unexpanded", "Unexpanded"),
         ("waiting", "Waiting"),
@@ -417,10 +429,10 @@ def _print_status(data: dict[str, object]) -> None:
     )
     for key, label in groups:
         items = data.get(key, [])
-        if key in ("unexpanded", "implemented"):
+        if key in ("unexpanded", "implemented", "in_progress_elsewhere"):
             if not items:
                 continue
-            label += f" ({UNEXPANDED_HINT if key == 'unexpanded' else IMPLEMENTED_HINT})"
+            label += f" ({STATUS_HINTS[key]})"
         print(f"\n{label}:")
         if not items:
             print("  none")
@@ -428,13 +440,20 @@ def _print_status(data: dict[str, object]) -> None:
             suffix = f"; blockers={_short_list(item['blockers'])}" if item.get("blockers") else ""
             if item.get("active_children"):
                 suffix += f"; active children={len(item['active_children'])}"
-            if key == "waiting" and item.get("unexpanded"):
+            if key in ("waiting", "in_progress_elsewhere") and item.get("unexpanded"):
                 suffix += "; unexpanded"
             if item.get("kind") == "loose":
                 line = str(item.get("status_line") or "")
                 line = line if len(line) <= 80 else line[:79] + "…"
                 suffix += f" (loose: {line})" if line else " (loose)"
             print(f"  - {item['id']}: {item['title']}{suffix}")
+            if item.get("scope_changed_elsewhere"):
+                print("      scope files changed in another worktree:")
+            for other in item.get("worktrees") or item.get("scope_changed_elsewhere") or []:
+                print(
+                    f"      {other.get('branch') or 'detached'}  {other['path']}"
+                    f" ({', '.join(other['matched'])})"
+                )
     path = data.get("critical_path", [])
     if path:
         print("\nCritical path: " + " -> ".join(path))
@@ -684,6 +703,42 @@ def _handle_context(args: argparse.Namespace, root: Path, store: Store) -> int:
     )
 
 
+def _handle_status(args: argparse.Namespace, root: Path, store: Store) -> int:
+    data = build_status(root, store.plans)
+    worktree_warnings: list[Diagnostic] = []
+    held: dict[str, list[dict[str, object]]] = {}
+    collected = None if args.no_other_worktrees else _collect_worktrees(root, worktree_warnings)
+    if collected:
+        candidates = [item["id"] for key in ("ready", "unexpanded") for item in data[key]]
+        try:
+            held = crossworktree.in_progress_elsewhere(root, store.plans, candidates, collected)
+        except Exception as exc:  # noqa: BLE001 - advisory read of other worktrees
+            worktree_warnings.append(_worktree_warning(f"other worktrees not compared ({exc})"))
+        if crossworktree.here_known(root, collected):
+            worktree_warnings.extend(_worktree_warning(str(item)) for item in collected[1])
+    elsewhere: list[dict[str, object]] = []
+    for key in ("ready", "unexpanded"):
+        kept = []
+        for item in data[key]:
+            others = held.get(item["id"], [])
+            if any(other["plan_changed"] for other in others):
+                elsewhere.append({**item, "role": "in_progress_elsewhere", "worktrees": others})
+            elif others:
+                kept.append({**item, "scope_changed_elsewhere": others})
+            else:
+                kept.append(item)
+        data[key] = kept
+    data["in_progress_elsewhere"] = elsewhere
+    return _emit(
+        ok=True,
+        command="status",
+        root=root,
+        data=data,
+        diagnostics=[*store.warnings, *worktree_warnings],
+        json_mode=args.json,
+    )
+
+
 def _worktree_warning(message: str) -> Diagnostic:
     return Diagnostic("warning", "other_worktrees_incomplete", message)
 
@@ -714,8 +769,27 @@ def _other_worktrees(
         return None
 
 
+def _assert_new_id(
+    root: Path, store: Store, plan_id: str, directories: tuple[PurePosixPath, ...]
+) -> list[Diagnostic]:
+    """`assert_new_id`, plus the plan files of other worktrees that Git history cannot see."""
+    warnings = assert_new_id(root, store.plans, plan_id, directories)
+    taken = crossworktree.id_taken_elsewhere(root, plan_id, directories)
+    if taken:
+        where = "; ".join(
+            f"{item['file']} on {item['branch'] or 'a detached HEAD'} at {item['path']}"
+            for item in taken
+        )
+        raise PlanGraphError(
+            f"plan ID is already used in another worktree: {plan_id} ({where});"
+            " continue that plan there or pick another ID",
+            code="id_reused",
+        )
+    return warnings
+
+
 def _handle_create(args: argparse.Namespace, root: Path, store: Store) -> int:
-    id_warnings = assert_new_id(root, store.plans, args.id, (store.dirs.write, *store.dirs.read))
+    id_warnings = _assert_new_id(root, store, args.id, (store.dirs.write, *store.dirs.read))
     if not store.dirs.configured and store.dirs.foreign():
         id_warnings.append(
             Diagnostic(
@@ -814,7 +888,7 @@ def _handle_update(args: argparse.Namespace, root: Path, store: Store) -> int:
 def _handle_rename(args: argparse.Namespace, root: Path, store: Store) -> int:
     original = _require_graph_plan(store, args.old)
     directory = PurePosixPath(original.path.parent.relative_to(root).as_posix())
-    id_warnings = assert_new_id(root, store.plans, args.new, (directory, *store.dirs.read))
+    id_warnings = _assert_new_id(root, store, args.new, (directory, *store.dirs.read))
     renamed = replace(original, id=args.new, path=plan_path(root, args.new, directory))
     if args.title is not None:
         renamed = replace_title(renamed, _validated_title(args.title))
@@ -876,7 +950,7 @@ def _handle_replace(args: argparse.Namespace, root: Path, store: Store) -> int:
             f"cannot replace {target}; active dependents require review: {', '.join(dependents)}",
             code="active_dependents",
         )
-    id_warnings = assert_new_id(root, store.plans, args.new, (directory, *store.dirs.read))
+    id_warnings = _assert_new_id(root, store, args.new, (directory, *store.dirs.read))
     unknown = sorted(set(args.require) - (set(store.plans) - removed))
     if unknown:
         raise PlanGraphError("unknown required plans: " + ", ".join(unknown), code="unknown_plan")
@@ -1149,14 +1223,7 @@ def run(args: argparse.Namespace) -> int:
             json_mode=args.json,
         )
     if args.command == "status":
-        return _emit(
-            ok=True,
-            command="status",
-            root=root,
-            data=build_status(root, store.plans),
-            diagnostics=store.warnings,
-            json_mode=args.json,
-        )
+        return _handle_status(args, root, store)
     handlers = {
         "create": _handle_create,
         "update": _handle_update,

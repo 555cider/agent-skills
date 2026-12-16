@@ -12,7 +12,8 @@ the base are already in this worktree's own store.
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Iterable
 
 from . import worktree_overlap
 from .loose import FileIndex
@@ -92,9 +93,76 @@ def _here(root: Path, worktrees: list[worktree_overlap.Worktree]) -> worktree_ov
     return next((item for item in worktrees if worktree_overlap.same_path(item.path, str(root))), None)
 
 
+def here_known(root: Path, collected: Collected) -> bool:
+    return _here(root, collected[0]) is not None
+
+
 def here_files(root: Path, collected: Collected) -> list[str]:
     here = _here(root, collected[0])
     return list(here.files) if here else []
+
+
+def id_taken_elsewhere(
+    root: Path, plan_id: str, directories: Iterable[PurePosixPath]
+) -> list[dict[str, str]]:
+    """Other live worktrees holding `<plan_id>.md` in a plan directory, committed or not.
+
+    A plan created there but not committed is invisible to `git log --all` and would
+    land as an add/add conflict. One `git worktree list`, then file checks.
+    """
+    code, raw = worktree_overlap._git(str(root), ["worktree", "list", "--porcelain"])
+    if code != 0:
+        return []
+    configured = configured_dirs(root)
+    found: list[dict[str, str]] = []
+    for item in worktree_overlap.parse_worktree_list(raw.decode("utf-8", errors="replace")):
+        if item.bare or item.prunable or worktree_overlap.same_path(item.path, str(root)):
+            continue
+        other = Path(item.path)
+        if not other.is_dir():
+            continue
+        candidates = list(directories)
+        try:
+            candidates.extend(plan_dirs(other, configured)[0].read)
+        except OSError:
+            pass
+        for directory in dict.fromkeys(candidates):
+            relative = (directory / f"{plan_id}.md").as_posix()
+            if (other / relative).is_file():
+                found.append({"path": item.path, "branch": item.branch, "file": relative})
+                break
+    return found
+
+
+def in_progress_elsewhere(
+    root: Path, plans: dict[str, Plan], plan_ids: Iterable[str], collected: Collected
+) -> dict[str, list[dict[str, object]]]:
+    """Plans another worktree is already on: since its base it changed the plan file or
+    a file in the plan's scope. Keyed by plan ID, worktrees in list order."""
+    worktrees, _ = collected
+    here = _here(root, worktrees)
+    if here is None:
+        return {}
+    found: dict[str, list[dict[str, object]]] = {}
+    for plan_id in plan_ids:
+        plan = plans[plan_id]
+        try:
+            plan_file = plan.path.relative_to(root).as_posix()
+        except ValueError:
+            plan_file = ""
+        for item in worktrees:
+            if item is here or not item.files:
+                continue
+            matched = [plan_file] if plan_file in item.files else []
+            matched += [path for path in _matches(plan, list(item.files)) if path != plan_file]
+            if matched:
+                found.setdefault(plan_id, []).append({
+                    "path": item.path,
+                    "branch": item.branch,
+                    "matched": matched[:PLAN_MATCH_SAMPLES],
+                    "plan_changed": bool(plan_file) and plan_file in item.files,
+                })
+    return found
 
 
 def report(
