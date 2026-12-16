@@ -16,6 +16,7 @@ on:
       - 'skills/**'
       - 'tests/**'
       - '.claude-plugin/**'
+      - '.codex-plugin/**'
       - 'hooks/**'
       - 'install.sh'
       - 'uninstall.sh'
@@ -26,6 +27,7 @@ on:
       - 'skills/**'
       - 'tests/**'
       - '.claude-plugin/**'
+      - '.codex-plugin/**'
       - 'hooks/**'
       - 'install.sh'
       - 'uninstall.sh'
@@ -47,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -64,8 +68,28 @@ jobs:
             agentskills validate "$(dirname "$manifest")"
           done
           python3 tests/validate-skill-evals.py
-      - name: Validate Claude Code plugin manifests
-        run: python3 tests/validate-plugin-manifests.py
+      - name: Validate Claude Code plugin manifests and version bumps
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          set -euo pipefail
+          base=""
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"
+          elif [ "$EVENT" = "push" ] && [ "$FORCED" != "true" ] && [ -n "${BEFORE//0/}" ] \
+               && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
+            base="$BEFORE"
+          fi
+          if [ -n "$base" ]; then
+            python3 tests/validate-plugin-manifests.py --base "$base"
+          else
+            echo "no range to check version bumps against; manifests only"
+            python3 tests/validate-plugin-manifests.py
+          fi
+          bash tests/validate-version-bumps.sh
       # The suites the portability matrix runs (and tests/install.sh) are left to it,
       # which covers Ubuntu as well.
       - name: Run the remaining deterministic regression suites

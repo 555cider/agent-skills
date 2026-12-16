@@ -13,9 +13,11 @@ makes the drift fail the build instead of shipping.
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 
@@ -302,15 +304,117 @@ def validate_codex_manifests(skills: list[str]) -> int:
     return count
 
 
+# A skill's tests, evals and maintainer README do not change what an install
+# runs, so editing only those needs no new version.
+UNSHIPPED_DIRS = {"tests", "evals"}
+UNSHIPPED_FILES = {"README.md"}
+
+
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8"
+    )
+
+
+def json_at(ref: str, path: Path) -> object | None:
+    shown = git("show", f"{ref}:{path.relative_to(ROOT).as_posix()}")
+    if shown.returncode != 0:
+        return None
+    try:
+        return json.loads(shown.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def semver(version: object) -> tuple[int, ...] | None:
+    if isinstance(version, str) and SEMVER.match(version):
+        return tuple(int(part) for part in version.split("."))
+    return None
+
+
+def changed_skills(base: str) -> list[str]:
+    diff = git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", base, "HEAD", "--", "skills/")
+    if diff.returncode != 0:
+        fail(f"git diff {base} HEAD failed: {diff.stderr.strip()}")
+    names: set[str] = set()
+    for line in diff.stdout.splitlines():
+        parts = line.split("/")
+        if len(parts) < 3:
+            continue
+        inner = parts[2:]
+        if inner[0] in UNSHIPPED_DIRS or (len(inner) == 1 and inner[0] in UNSHIPPED_FILES):
+            continue
+        names.add(parts[1])
+    return sorted(names)
+
+
+def validate_version_bumps(base: str) -> int:
+    """Shipped changes since `base` must raise the skill's and the bundle's version.
+
+    Installs and plugin updates compare versions, so a change shipped under
+    the old one never reaches anyone who already has it.
+    """
+    resolved = git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    if resolved.returncode != 0:
+        fail(f"--base {base!r} is not a commit in this repository")
+    changed = changed_skills(base)
+    if not changed:
+        return 0
+
+    head_market = {e["name"]: e for e in load_json(MARKETPLACE)["plugins"]}
+    old = json_at(base, MARKETPLACE)
+    base_market = (
+        {e.get("name"): e for e in old.get("plugins", []) if isinstance(e, dict)}
+        if isinstance(old, dict)
+        else {}
+    )
+    problems = []
+    for name in changed:
+        if name not in head_market:
+            continue
+        before = base_market.get(name, {}).get("version")
+        after = head_market[name].get("version")
+        if semver(before) is not None and not semver(after) > semver(before):
+            problems.append(
+                f"skills/{name} changed since {base} but its version stayed {before} -> {after} "
+                f"in {MARKETPLACE.relative_to(ROOT).as_posix()}"
+                + (
+                    f" and skills/{name}/.codex-plugin/plugin.json"
+                    if (SKILLS / name / ".codex-plugin" / "plugin.json").is_file()
+                    else ""
+                )
+            )
+    old_bundle = json_at(base, PLUGIN)
+    before = old_bundle.get("version") if isinstance(old_bundle, dict) else None
+    after = load_json(PLUGIN).get("version")
+    if semver(before) is not None and not semver(after) > semver(before):
+        problems.append(
+            f"{', '.join(changed)} changed since {base} but the bundle version stayed "
+            f"{before} -> {after} in .claude-plugin/plugin.json and .codex-plugin/plugin.json"
+        )
+    if problems:
+        for problem in problems:
+            print(f"ERROR={problem}", file=sys.stderr)
+        raise SystemExit(1)
+    return len(changed)
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--base",
+        help="also require version bumps for skills whose shipped files changed in BASE..HEAD",
+    )
+    args = parser.parse_args()
     skills = sorted(d.name for d in SKILLS.iterdir() if (d / "SKILL.md").is_file())
     validate_bundle_plugin(skills)
     count = validate_marketplace(skills)
     hook_files = validate_hooks(skills)
     codex = validate_codex_manifests(skills)
+    bumped = f", {validate_version_bumps(args.base)} skills changed since {args.base}" if args.base else ""
     print(
         f"OK plugin manifests ({count} marketplace entries, {len(skills)} skills, "
-        f"{hook_files} hooks files, {codex} Codex manifests)"
+        f"{hook_files} hooks files, {codex} Codex manifests{bumped})"
     )
     return 0
 

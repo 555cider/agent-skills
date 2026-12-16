@@ -27,9 +27,11 @@ skills/
 
 The directory name MUST match the `name:` field in `SKILL.md` frontmatter.
 
-`SKILL.md` must stay under 20,000 characters: Claude Code re-attaches a skill
-cut to that length after compaction, so the tail would silently disappear. CI
-fails at the limit and warns above 16,000; move long sections to `references/`.
+`SKILL.md` must stay under 13,500 characters: after compaction Claude Code
+re-attaches each invoked skill cut to its first 5,000 tokens, so the tail would
+silently disappear. The skills here measure 2.7 to 3.2 characters a token, and
+the limit uses the lowest. CI fails at the limit and warns above 10,800; move
+long sections to `references/`.
 
 A directory without `SKILL.md` is not a skill. `install.sh`, `uninstall.sh`,
 and CI all enumerate `skills/*/SKILL.md`, so a leftover from a rename or an
@@ -59,10 +61,12 @@ directories yourself.
   built on **measure-don't-eyeball**: a deterministic browser-injected audit
   (`scripts/audit.js`) MEASURES contrast, overflow, sticky-bar overlap, collapsed
   regions, text clipping, line wrapping (early breaks, Korean words split mid-word, narrowed text), tap targets, focus traps, fully obscured keyboard focus, desktop hover feedback, layout shift, broken media,
-  image alternative text, skip links, data-table conventions, standard-widget contracts,
+  image alternative text, accessible names (computed by Chrome through CDP) and visible label in
+  name (WCAG 2.5.3), skip links, data-table conventions, standard-widget contracts,
   button craft (variant sprawl, duplicate actions, glyph icons, label padding), hover state
   (layout shift, contrast, tooltips), decorative shadow and motion, near-miss edge alignment,
-  and more — then a judgment layer covers composition, hierarchy, data-state
+  forced-colors and prefers-contrast themes (vanished focus rings and icons), WCAG text-spacing
+  overrides, and more — then a judgment layer covers composition, hierarchy, data-state
   feedback, copy, and brand coherence. Detect-first-then-judge; severity is
   computed from thresholds, not taste. The audit runs via MCP, a zero-dependency
   Chrome/CDP runner (`scripts/audit-chrome.mjs`), or Playwright; both batch runners
@@ -98,6 +102,10 @@ directories yourself.
   same name, so it never retires a worktree name. Isolation extends past the branch:
   **start** also reserves a block of ten ports per worktree through a per-user registry,
   guarded by an OS lock and IPv4/IPv6 bind checks. Python 3.10+ is required for allocation.
+  **start** also copies the gitignored files a `.worktreeinclude` names (the file Claude
+  Code, Codex and worktrunk read) and runs `git config worktree-cycle.setup` in the new
+  worktree with its path, base and port block. **finish** keeps a squashed branch's tip under
+  `refs/worktree-cycle/backup/<branch>` and prints the restore command.
   **start** lists the other active worktrees and the area each one changes, and
   **finish** warns, without blocking, when the branch changes files another active
   worktree also changes (the same check plan-graph's `overlap` runs).
@@ -399,7 +407,11 @@ is still unpublished.
    refreshed until the version changes: a commit without a bump never reaches
    installs.
    `tests/validate-plugin-manifests.py` fails the build if the manifest and
-   `skills/` disagree, so a skill cannot be published half-registered.
+   `skills/` disagree, so a skill cannot be published half-registered. CI also
+   runs it with `--base` (the pull request's base, or the commit before a push)
+   and fails when a skill's shipped files changed in that range without its
+   version and the bundle's rising. Changes only to the skill's `tests/`,
+   `evals/` or top-level `README.md` need no bump.
 3. Commit and push to `main`.
 4. [`.github/workflows/split.yml`](.github/workflows/split.yml) runs
    `git subtree split --prefix=skills/<new-skill>` and force-pushes the
@@ -414,7 +426,7 @@ Before pushing a manifest change, check it the way a user's client will:
 ```bash
 claude plugin validate .claude-plugin/marketplace.json --strict
 claude plugin validate .claude-plugin/plugin.json --strict
-python3 tests/validate-plugin-manifests.py
+python3 tests/validate-plugin-manifests.py --base origin/main
 ```
 
 The split branches are derived artifacts. Never commit to them

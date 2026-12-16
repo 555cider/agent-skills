@@ -109,11 +109,13 @@ def validate_line_endings(skill: str, skill_dir: Path, expected: list[str]) -> N
             f"{rules} != {expected}")
 
 
-# Claude Code re-attaches each invoked skill after compaction cut to 20,000 characters, so a longer
-# SKILL.md silently loses its tail for the rest of the session. Counted in characters (what is cut),
-# not bytes: a Korean line is three bytes a character and would fail far below the real limit.
-SKILL_MAX_CHARS = 20_000
-SKILL_WARN_CHARS = 16_000
+# After compaction Claude Code re-attaches each invoked skill cut to its first 5,000 tokens, so a
+# longer SKILL.md silently loses its tail for the rest of the session. CI cannot count tokens, so the
+# limit is in characters at the lowest ratio measured across this repository's SKILL.md files
+# (2.7 characters a token): 5,000 tokens is about 13,500 characters. Characters, not bytes: a Korean
+# line is three bytes a character.
+SKILL_MAX_CHARS = 13_500
+SKILL_WARN_CHARS = 10_800
 
 
 def validate_size(skill: str, skill_md: Path) -> None:
