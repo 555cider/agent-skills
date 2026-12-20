@@ -12,10 +12,15 @@ cat "$(git rev-parse --absolute-git-dir)/worktree-ports"   # run inside the work
 - **Range 20000–29999, ten ports per worktree.** The allocator probes IPv4 and
   IPv6 bind availability and imports legacy sibling reservations.
 - **Cross-repository coordination.** Python's OS file lock serializes the per-user
-  registry at `~/.cache/worktree-cycle/ports.json` (`WORKTREE_CYCLE_PORT_REGISTRY`
-  overrides it). Entries whose git-dir reservation is gone or unreadable are
-  dropped. Dead allocator processes release the OS lock automatically. A corrupt
-  registry fails closed instead of being erased.
+  registry at `~/.agents/worktree-cycle/ports.json`, locked through `ports.lock`
+  beside it (`WORKTREE_CYCLE_PORT_REGISTRY` overrides it). Older releases kept it at
+  `~/.cache/worktree-cycle/ports.json`: while no new registry exists, the first
+  allocation moves that file over under both locks and prints `port registry moved`.
+  Once both exist, only the new one is read, and every allocation reports the old one
+  still there (an older install writes it); delete it when none is left. Entries whose
+  git-dir reservation is gone or unreadable are dropped. Dead allocator processes
+  release the OS lock automatically. A corrupt registry fails closed instead of
+  being erased.
 - **Deterministic preference, not ownership.** Repository path and branch select a
   preferred block. A conflicting reservation or listener makes automatic allocation
   try another block. Unregistered older allocations in other repositories and other

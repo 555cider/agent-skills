@@ -284,6 +284,71 @@ mkdir -p "$repo/sub"
 run_in "$repo/sub" "$START" feat3 --path rel-wt
 assert_exit "start accepts a relative --path" 0
 assert_dir "relative --path resolves against the caller's cwd" "$repo/sub/rel-wt"
+assert_no_file "a --path parent outside .worktrees/ gets no .gitignore" "$repo/sub/.gitignore"
+assert_stderr_contains "a --path parent git does not ignore is warned about" "not gitignored"
+
+echo "== start-worktree: the worktree directory ignores itself =="
+
+# no_exclude_repo <name> — like new_repo, but nothing ignores .worktrees/.
+no_exclude_repo() {
+  d="$(new_repo "$1")"
+  : > "$d/.git/info/exclude"
+  printf '%s' "$d"
+}
+
+repo="$(no_exclude_repo ignore-self)"
+run_in "$repo" "$START" feat1
+assert_exit "start works where nothing ignores .worktrees/" 0
+assert_eq ".worktrees/.gitignore holds a single *" "*" "$(cat "$repo/.worktrees/.gitignore" 2>/dev/null)"
+assert_eq "the main tree status stays empty" "" "$(git -C "$repo" status --porcelain)"
+assert_stderr_not_contains "no not-gitignored warning" "not gitignored"
+run_in "$repo" "$START" feat2
+assert_eq "a second worktree leaves the file as it was" "*" "$(cat "$repo/.worktrees/.gitignore" 2>/dev/null)"
+assert_eq "the status stays empty with two worktrees" "" "$(git -C "$repo" status --porcelain)"
+commit_in "$repo/.worktrees/feat1" work.txt "one" "wip"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): one"
+assert_exit "finish lands next to the written .gitignore" 0
+assert_eq "the status stays empty after finish" "" "$(git -C "$repo" status --porcelain)"
+
+repo="$(no_exclude_repo ignore-user-file)"
+mkdir -p "$repo/.worktrees"
+printf 'notes/' > "$repo/.worktrees/.gitignore"
+run_in "$repo" "$START" feat1
+assert_exit "start keeps a user's .worktrees/.gitignore" 0
+assert_eq "only the * line is added to it, on its own line" "notes/|*|" \
+  "$(tr '\n' '|' < "$repo/.worktrees/.gitignore")"
+assert_eq "the status stays empty with the supplemented file" "" "$(git -C "$repo" status --porcelain)"
+
+repo="$(no_exclude_repo ignore-has-star)"
+mkdir -p "$repo/.worktrees"
+printf 'notes/\r\n*\r\n' > "$repo/.worktrees/.gitignore"
+run_in "$repo" "$START" feat1
+assert_eq "a file that already holds * (CRLF) is not touched" "notes/|*|" \
+  "$(tr -d '\r' < "$repo/.worktrees/.gitignore" | tr '\n' '|')"
+
+repo="$(no_exclude_repo ignore-tracked)"
+mkdir -p "$repo/.worktrees"
+printf 'notes/\n' > "$repo/.worktrees/.gitignore"
+git -C "$repo" add .worktrees/.gitignore
+git -C "$repo" commit -qm "track .worktrees/.gitignore"
+run_in "$repo" "$START" feat1
+assert_exit "start works with a tracked .worktrees/.gitignore" 0
+assert_eq "a tracked .gitignore is left alone" "notes/" "$(cat "$repo/.worktrees/.gitignore")"
+assert_stderr_contains "the still untracked worktree is warned about" "not gitignored"
+
+repo="$(no_exclude_repo ignore-claude)"
+mkdir -p "$repo/.claude/worktrees"
+run_in "$repo" "$START" feat1
+assert_exit "start uses an existing .claude/worktrees/" 0
+assert_eq ".claude/worktrees/.gitignore holds a single *" "*" "$(cat "$repo/.claude/worktrees/.gitignore" 2>/dev/null)"
+assert_eq "the status stays empty under .claude/worktrees/" "" "$(git -C "$repo" status --porcelain)"
+
+repo="$(no_exclude_repo ignore-outside)"
+mkdir -p "$WORK/outside-wts"
+run_in "$repo" "$START" feat1 --path "$WORK/outside-wts/feat1"
+assert_exit "start accepts a --path outside the repository" 0
+assert_no_file "a parent outside the repository gets no .gitignore" "$WORK/outside-wts/.gitignore"
+assert_stderr_not_contains "a worktree outside the repository is not warned about" "not gitignored"
 
 echo "== port allocation =="
 

@@ -86,13 +86,37 @@ def atomic_write(path, content):
         temporary.unlink(missing_ok=True)
 
 
+def adopt_legacy_registry(registry, legacy):
+    """Move the registry older releases kept under ~/.cache once, while holding both locks.
+
+    Called with the new lock held. Older installs still lock and write the legacy file, so it is
+    locked too while its rows are carried over; nothing is ever read from it afterwards.
+    """
+    if not legacy.exists():
+        return
+    if registry.exists():
+        print(f'warning: an old port registry remains at {legacy}; this allocator uses {registry}. '
+              'An older worktree-cycle install still writes there; delete it once none is left.',
+              file=sys.stderr)
+        return
+    with registry_lock(legacy.with_suffix('.lock')):
+        if not legacy.exists():
+            return
+        atomic_write(registry, legacy.read_text(encoding='utf-8'))
+        legacy.unlink()
+    print(f'port registry moved: {legacy} -> {registry}', file=sys.stderr)
+
+
 def reserve(args):
-    registry = Path(os.environ.get('WORKTREE_CYCLE_PORT_REGISTRY',
-                                  str(Path.home() / '.cache/worktree-cycle/ports.json'))).resolve()
+    override = os.environ.get('WORKTREE_CYCLE_PORT_REGISTRY')
+    home = Path.home()
+    registry = Path(override or home / '.agents/worktree-cycle/ports.json').resolve()
     git_dir = Path(args.git_dir).resolve(strict=True)
     if args.port_base is not None and (args.port_base % 10 or not 20000 <= args.port_base <= 29990):
         raise RuntimeError('port base must be a multiple of 10 in 20000..29990')
     with registry_lock(registry.with_suffix('.lock')):
+        if not override:
+            adopt_legacy_registry(registry, (home / '.cache/worktree-cycle/ports.json').resolve())
         rows = json.loads(registry.read_text(encoding='utf-8')) if registry.exists() else []
         rows = [row for row in rows if recorded_base(row['git_dir']) == row['base']]
         # Import legacy sibling reservations; older installs in other repositories remain
@@ -137,6 +161,9 @@ def main():
     parser.add_argument('--git-dir', required=True)
     parser.add_argument('--port-base', type=int)
     args = parser.parse_args()
+    # Registry paths can hold any character; a pipe on Windows encodes stderr with the ANSI code
+    # page, and a failed write must not turn a reservation into a failure.
+    sys.stderr.reconfigure(errors='backslashreplace')
     try:
         print(reserve(args))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:

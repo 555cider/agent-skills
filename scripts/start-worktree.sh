@@ -15,7 +15,8 @@
 #            else the branch checked out in the main worktree. The base is recorded on the new
 #            branch so finish-worktree.sh merges back into the same one.
 #   branch = worktree-<name>    (symmetric with finish-worktree.sh, which takes this name)
-#   path   = <name> under an existing .worktrees/ or .claude/worktrees/, else .worktrees/<name>
+#   path   = <name> under an existing .worktrees/ or .claude/worktrees/, else .worktrees/<name>.
+#            That directory gets a .gitignore holding `*`, so it ignores itself in every repository.
 #   ports  = a free block of 10 in 20000-29999, derived from the branch name
 #
 # A relative --path resolves against the directory you invoked the script from.
@@ -24,8 +25,8 @@
 # same default ports. Each worktree therefore also gets a reserved block of 10 ports, written
 # to <worktree git-dir>/worktree-ports as sourceable KEY=VALUE. Start only the stack you are
 # changing on those ports and leave the shared instances alone. The repository path and branch
-# name select a preferred block. A per-user registry serializes allocations across
-# repositories, and current listeners are checked before assignment.
+# name select a preferred block. A per-user registry (~/.agents/worktree-cycle/ports.json)
+# serializes allocations across repositories, and current listeners are checked before assignment.
 # The sockets are then released, so strict server binding remains mandatory.
 #
 # .worktreeinclude in the main worktree (gitignore syntax, the file Claude Code, Codex and
@@ -175,15 +176,40 @@ fi
 [ -e "$WTPATH" ] && die "already exists: $WTPATH"
 git show-ref --verify --quiet "refs/heads/$BR" && die "branch already exists: $BR"
 
-parent="$(dirname "$WTPATH")"
-if ! git check-ignore -q "$parent" 2>/dev/null && ! git check-ignore -q "$WTPATH" 2>/dev/null; then
-  echo "⚠️  $parent is not gitignored — the worktree will show up as untracked in the main tree." >&2
-  echo "    Consider adding it to .gitignore or .git/info/exclude." >&2
-fi
-
 warn_if_base_behind "$BASE" || true
 
 git worktree add "$WTPATH" -b "$BR" "refs/heads/$BASE"
+
+# The worktree directory ignores itself: a `*` line in .worktrees/.gitignore (or
+# .claude/worktrees/.gitignore) keeps every worktree there, and that file too, out of the main
+# tree's status without an entry in each repository's own .gitignore. A .gitignore the user
+# already keeps there gets only the `*` line; a tracked one is left alone, since editing it
+# would dirty the main tree. Any other parent is the caller's directory: it is not written to,
+# and a parent inside the repository that git does not ignore is warned about.
+parent="$(dirname "$WTPATH")"
+container=""
+if   [ "$parent" -ef "$MAIN/.worktrees" ];        then container=".worktrees"
+elif [ "$parent" -ef "$MAIN/.claude/worktrees" ]; then container=".claude/worktrees"; fi
+if [ -n "$container" ] && ! git ls-files --error-unmatch -- "$container/.gitignore" >/dev/null 2>&1; then
+  ign="$MAIN/$container/.gitignore"
+  if ! { [ -f "$ign" ] && grep -q '^\*[[:space:]]*$' "$ign"; }; then
+    if [ -s "$ign" ] && [ -n "$(tail -c 1 "$ign")" ]; then sep=$'\n'; else sep=""; fi
+    if printf '%s*\n' "$sep" >> "$ign"; then
+      echo "· $container/.gitignore ignores the worktrees there"
+    else
+      warn "could not write $ign; the worktree may show up as untracked in the main tree."
+    fi
+  fi
+fi
+# check-ignore exits 1 for "not ignored" and 128 for a path outside the repository (or the
+# repository root itself, given as a parent).
+ign_rc=0; ign_rc2=0
+git check-ignore -q "$parent" 2>/dev/null || ign_rc=$?
+git check-ignore -q "$WTPATH" 2>/dev/null || ign_rc2=$?
+if [ "$ign_rc2" = 1 ] && [ "$ign_rc" != 0 ]; then
+  warn "$parent is not gitignored — the worktree will show up as untracked in the main tree."
+  echo "    Add it to .gitignore or .git/info/exclude." >&2
+fi
 
 # Assert the base: the new worktree HEAD must equal the local integration branch HEAD.
 # This catches a stale base at creation time instead of at squash-merge time.
