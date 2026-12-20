@@ -122,7 +122,8 @@ suspect.
 
 **Freshness follows the app tree, not the repository's commit counter.** Committing generated
 `map.json` or `map.md` after a crawl keeps the snapshot fresh because those files do not change the
-app that was observed. Changes to application files or `config.json` make it stale. If the recorded
+app that was observed. Changes to application files or `config.json` make it stale; moving the map
+directory unchanged from the old `.screen-map/` to `.agents/screen-map/` does not. If the recorded
 commit is no longer available locally after a rebase, force-push, or shallow clone, freshness is
 `unknown` rather than guessed.
 

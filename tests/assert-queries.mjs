@@ -14,7 +14,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
   args.set(process.argv[index].replace(/^--/, ''), process.argv[index + 1]);
 }
 const appDir = args.get('app');
-const mapPath = join(appDir, '.screen-map', 'map.json');
+const mapPath = join(appDir, '.agents', 'screen-map', 'map.json');
 
 let pass = 0;
 let fail = 0;
@@ -139,7 +139,7 @@ check('verify --from walks in a real browser exactly the path route --from hands
 // ---------- verify from a start page that answers 404 ----------
 {
   const dir = mkdtempSync(join(tmpdir(), 'screen-map-gone-'));
-  const { baseUrl } = JSON.parse(readFileSync(join(appDir, '.screen-map', 'config.json'), 'utf8'));
+  const { baseUrl } = JSON.parse(readFileSync(join(appDir, '.agents', 'screen-map', 'config.json'), 'utf8'));
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ baseUrl }));
   const screen = (id, route) => ({ id, route, signature: 'h:' + id, kind: 'page', title: route, evidence: { urlSample: route } });
   writeFileSync(join(dir, 'map.json'), JSON.stringify({
@@ -167,7 +167,7 @@ check('invalidate downgrades the transition and adds nothing',
     && after.states.length === before.states.length && after.transitions.length === before.transitions.length,
   JSON.stringify({ states: after.states.length, transitions: after.transitions.length }));
 check('invalidate rewrites map.md so the human copy stops offering the step',
-  readFileSync(join(appDir, '.screen-map', 'map.md'), 'utf8').includes('selector drifted'),
+  readFileSync(join(appDir, '.agents', 'screen-map', 'map.md'), 'utf8').includes('selector drifted'),
   JSON.stringify(invalidate.json));
 
 // ---------- the shell rewrote the argument ----------
@@ -188,7 +188,7 @@ check('under Git Bash a rewritten --to and --from are turned back into routes',
 
 // ---------- staleness ----------
 
-git('add', '.screen-map/map.json', '.screen-map/map.md');
+git('add', '.agents/screen-map/map.json', '.agents/screen-map/map.md');
 git('commit', '-q', '-m', 'record screen map');
 const committedMap = cli('status');
 check('committing only generated map artifacts keeps the snapshot fresh',

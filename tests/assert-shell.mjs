@@ -6,7 +6,7 @@
  * the page's own accessible names did not match, and could not route to any screen at all
  * because every route was `/shell`.
  *
- * Run: node assert-shell.mjs --map <map.json> --cli <screen-map.mjs> --dir <.screen-map dir>
+ * Run: node assert-shell.mjs --map <map.json> --cli <screen-map.mjs> --dir <.agents/screen-map dir>
  */
 
 import { execFileSync } from 'node:child_process';
