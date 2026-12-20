@@ -1,6 +1,6 @@
 # Document kinds
 
-These are examples. The user's own list lives in `~/.html-doc/kinds.md` in this same
+These are examples. The user's own list lives in `~/.agents/html-doc/kinds.md` in this same
 format (one `##` heading per kind, then reader, section order and front matter); once
 that file exists it replaces this one, so a kind can be added, rewritten or dropped
 there without touching the skill.
