@@ -1,4 +1,4 @@
-# peer-review — profile config (`.peer-review.json`)
+# peer-review — profile config (`.agents/peer-review/config.json`)
 
 A JSON config can name multiple "profiles" — each binds a label to a CLI
 plus optional `model` / `effort`. This lets the same CLI run with different
@@ -51,9 +51,24 @@ different CLIs share a provider or model family.
 
 ## Search order
 
-1. `<repo>/.peer-review.json` (project-local override)
-2. `${XDG_CONFIG_HOME:-~/.config}/peer-review/config.json` (global)
+1. `<repo>/.agents/peer-review/config.json` (project-local override)
+2. `~/.agents/peer-review/config.json` (global)
 3. none
+
+The `.gitignore` the script keeps in `<repo>/.agents/peer-review/` ignores
+`reviews/`, `tmp/` and itself, not `config.json`: commit the project config to
+share profiles, or leave it untracked.
+
+A config at an earlier location is moved once, with a `NOTE=config moved`
+line: `<repo>/.peer-review.json` to the project path, and
+`${XDG_CONFIG_HOME:-~/.config}/peer-review/config.json` to the global path.
+A tracked `.peer-review.json` moves with `git mv` (a staged rename to commit);
+an ignored one gets a `config.json` line in `.agents/peer-review/.gitignore` so
+it stays ignored. A move that fails prints
+`WARN=config_move_failed old=<path> new=<path>`. The earlier location is never
+read. When both hold a file the new one is used
+and every run prints `NOTE=old config <path> is ignored` until the old file is
+deleted.
 
 Requires Python 3.7+ to parse (the first of `python3`, `python` that runs).
 Without it, the script logs a warning and falls back to the no-config

@@ -9,8 +9,8 @@ parentheses).
 
 ## Exit non-zero (all reviewers failed)
 
-Surface any `WARN=` lines from stdout verbatim, then show stderr inline. Do
-not invent a summary. Stop.
+Surface any `NOTE=` and `WARN=` lines from stdout verbatim, then show stderr
+inline. Do not invent a summary. Stop.
 
 ## Exit 0, single REVIEW line, content < 1000 bytes (`wc -c < <path>`)
 
@@ -23,7 +23,7 @@ issues, severity language). Report as:
 
 ```
 <reviewer> review complete -> <path relative to repo or cwd> (<source: file|chat>)   ("<reviewer> 리뷰 완료")
-[+ EXCLUDE_NOTE if present, on its own line]
+[+ for each NOTE= on stdout: the message, on its own line]
 [+ for each WARN= on stdout: show the line verbatim]
 
 Key issues:   ("주요 지적")
@@ -38,7 +38,7 @@ List every review file, then cluster material issues across reviews. Report as:
 
 ```
 Peer review complete (<source: file|chat>)   ("리뷰 완료")
-[+ EXCLUDE_NOTE if present, on its own line]
+[+ for each NOTE= on stdout: the message, on its own line]
 [+ for each WARN= on stdout: show the line verbatim]
 [+ for each ERROR= on stderr: "<reviewer> failed: <msg>" line]   ("<reviewer> 실패")
 
@@ -72,17 +72,26 @@ Used from: `SKILL.md` step 4 (Report to the user).
 ## Script output
 
 The script writes machine-readable lines to stdout. Emission order is
-`WARN=` (if any, before reviewers run), then one `REVIEW=` per successful
-reviewer, then `EXCLUDE_NOTE=` last:
+`NOTE=` and `WARN=` (if any, before reviewers run), then one `REVIEW=` per
+successful reviewer:
 
 ```
+NOTE=config moved: <old-path> -> <new-path>[ (staged as a rename; commit it)| (still ignored by git)]
+NOTE=old config <old-path> is ignored, <new-path> is used; delete the old file
+NOTE=added <lines> to <repo>/.agents/peer-review/.gitignore
 WARN=<optional machine-readable warning>
+WARN=config_move_failed old=<old-path> new=<new-path>
 WARN=reviewer_backend_overlap cli=<cli> reviewers=<profile-1,profile-2>
 WARN=effort_ignored reviewer=<profile> cli=<cli> effort=<effort>
 REVIEW=<reviewer-name> <absolute-path-to-saved-review>
 REVIEW=<reviewer-name> <absolute-path-to-saved-review>
-EXCLUDE_NOTE=<optional one-line message about .git/info/exclude update>
 ```
+
+A tracked project config is moved with `git mv`, so the rename is staged: tell
+the user to commit it. An ignored one stays ignored through a `config.json` line
+in `.agents/peer-review/.gitignore`. `WARN=config_move_failed` means the old
+file stayed and is not read: tell the user to move it by hand to `new=`.
+`list` prints its `NOTE=` and `WARN=` lines above `config:`.
 
 Failures (per reviewer) go to stderr as `ERROR=<reviewer> <message>`; a
 reviewer whose command cannot be built (CLI too old, `agy` prompt too large

@@ -10,7 +10,8 @@ compatibility: Requires Bash 4 or newer, git, Python 3.7+ for profile config, an
 Get a second opinion on an implementation/design plan, or a recommendation
 on a set of options/choices, from one or more reviewer CLIs. Supported:
 `codex`, `claude`, `opencode`, `agy`. Multiple reviewers run in
-parallel — each writes its own temporary review file under `.peer-review/`.
+parallel — each writes its own temporary review file under
+`.agents/peer-review/reviews/`, which ignores itself in git.
 The shell mechanics live in `scripts/run-peer-review.sh` next to this SKILL.md.
 
 **All user-facing prompts and reports use the user's language** — Korean
@@ -145,16 +146,18 @@ it verbatim. Self-review is a deliberate choice.
   profiles independent. Run every profile the user requested, but count an
   overlapping group as one signal when synthesizing agreement.
 
-The script prints `WARN=…` lines, one `REVIEW=<reviewer> <path>` per successful
-reviewer, then `EXCLUDE_NOTE=…`; per-reviewer failures go to stderr as
-`ERROR=<reviewer> <message>` (a timeout reads `timed out after Ns`: surface it
-as such). It exits 0 when at least one reviewer succeeded. Full contract:
+The script prints `NOTE=…` lines (a config moved from its old place, an old
+config left beside the new one, lines added to the state `.gitignore`),
+`WARN=…` lines, then one `REVIEW=<reviewer> <path>` per successful reviewer;
+per-reviewer failures go to stderr as `ERROR=<reviewer> <message>` (a timeout
+reads `timed out after Ns`: surface it as such). It exits 0 when at least one
+reviewer succeeded. Full contract:
 [references/report-format.md](references/report-format.md#script-output).
 
 ### 4. Report to the user
 
 Capture the script's stdout, stderr, and exit code. Parse stdout for
-`REVIEW=<reviewer> <path>` and `WARN=`/`EXCLUDE_NOTE=` lines; parse stderr for
+`REVIEW=<reviewer> <path>` and `NOTE=`/`WARN=` lines; parse stderr for
 `ERROR=<reviewer> <msg>` lines. Then branch on exit code and reviewer count
 and render per the templates.
 > See: references/report-format.md

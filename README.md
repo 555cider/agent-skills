@@ -53,22 +53,28 @@ this README does not restate it (copies drift). Instead:
   `references/list-output.md`.
 - **Self-review (`--reviewer=0`), host matching, and backend-overlap warnings:**
   `references/cli-adapters.md`.
-- **Profile config (`.peer-review.json` schema, search order, name rules):**
+- **Profile config (`.agents/peer-review/config.json` schema, search order,
+  move from the old locations, name rules):**
   `references/profile-config.md`.
 - **Stdout/stderr line shapes and exit codes:** `references/exit-codes.md`.
 - **Report-format templates the caller renders:** `references/report-format.md`.
 
-Whether to commit `.peer-review.json` is your call: commit it to share
-profiles with the team, or keep it local / `.gitignore`d for personal prefs.
+Whether to commit `<repo>/.agents/peer-review/config.json` is your call:
+commit it to share profiles with the team, or leave it untracked for personal
+prefs (`~/.agents/peer-review/config.json` holds the global ones).
 
 ## Implementation notes
 
-- **Output dir:** repo-local temporary state — `<repo>/.peer-review/reviews/`
-  when inside a git repo, else `./.peer-review/reviews/`. Falls back to
-  `/tmp/peer-review/` if mkdir fails.
-- **Per-clone exclude:** `.peer-review/` is added to `.git/info/exclude` (not
-  `.gitignore`), worktree-safe via `git rev-parse --git-path`. Avoids
-  committing review files while not polluting shared `.gitignore`.
+- **Output dir:** repo-local temporary state —
+  `<repo>/.agents/peer-review/reviews/` when inside a git repo, else
+  `./.agents/peer-review/reviews/`. Falls back to `/tmp/peer-review/` if mkdir
+  fails.
+- **Self-ignoring state dir:** creating anything under `.agents/peer-review/`
+  writes `.agents/peer-review/.gitignore` with `.gitignore`, `reviews/` and
+  `tmp/`, so a review leaves `git status` clean without an entry in the
+  repository's `.gitignore` or `.git/info/exclude`. An existing file keeps its
+  lines and gets only the missing ones (reported as `NOTE=added ...`).
+  `config.json` stays committable.
 - **Atomic filename claim:** `set -C` (noclobber) + retry-on-collision (5
   attempts) for safe concurrent runs. Slug derived from plan filename or
   first heading.
@@ -110,15 +116,18 @@ profiles with the team, or keep it local / `.gitignore`d for personal prefs.
   watchdog: its `timeout` signals only the MSYS process, so the watchdog walks
   the process tree and kills each member with `taskkill /T /F`. Timed-out
   reviewers report `timed out after Ns`.
-- **Path migration:** earlier versions wrote to `<repo>/docs/reviews/` or
-  `<repo>/reviews/`. Those paths are no longer used. Existing files and any
-  stale `.git/info/exclude` entries can be removed manually if desired.
+- **Path migration:** earlier versions wrote to `<repo>/.peer-review/`,
+  `<repo>/docs/reviews/` or `<repo>/reviews/`. Those paths are no longer used
+  or moved (reviews are temporary). Existing files and any stale
+  `.git/info/exclude` entries can be removed manually if desired. Config files
+  at the old places are moved once (`references/profile-config.md`).
 - **Chat-sourced plan input:** `--stdin-plan` reads the plan from stdin, stores
   it in a repo-local temporary file, builds the prompt, then deletes the temp
   plan before reviewer subprocesses run. It rejects empty stdin, positional
   plan files, and `--source=file`; reviewer/profile validation runs before
-  stdin is consumed. Temp dirs prefer the repo-local `.peer-review/` state
-  tree and fall back to local or `/tmp/peer-review/` when needed.
+  stdin is consumed. Temp dirs prefer the repo-local `.agents/peer-review/tmp/`
+  and fall back to `./.agents/peer-review/tmp/` or `/tmp/peer-review/` when
+  needed.
 - **Temp path boundary:** repo/content temp files use explicit-template
   `mktemp "$dir/..."` so paths stay under the chosen review/temp tree. Config
   parsing uses `mktemp -t` only for files consumed by the same shell process,

@@ -7,7 +7,7 @@ loaded.
 ## With a config loaded
 
 ```
-config: <repo>/.peer-review.json
+config: <repo>/.agents/peer-review/config.json
 
 Special:
   #    token        cli        status
@@ -46,6 +46,8 @@ Reviewer CLIs (no config — on-PATH numbers callable as --reviewer=N):
   by `list`; unavailable CLIs render as `-` and cannot be selected by
   number. Named selection (`--reviewer=claude`) is portable across machines.
 - `list --help` / `list -h` print the general script help.
+- `NOTE=` and `WARN=config_move_failed` lines above `config:` (a config moved
+  from its old place, or left there) are passed on to the user with the table.
 
 Used from: `SKILL.md` step 1 (Parse arguments) when handling list-shaped
 requests.

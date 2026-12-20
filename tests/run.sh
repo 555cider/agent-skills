@@ -9,6 +9,11 @@ PR="$HERE/../scripts/run-peer-review.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/peer-review-tests.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
+# The script reads and moves the user's global config: keep the real one out of reach.
+export HOME="$WORK/home"
+mkdir -p "$HOME"
+unset XDG_CONFIG_HOME
+
 PASS=0
 FAIL=0
 
@@ -69,6 +74,12 @@ new_repo() {
   mkdir -p "$1/bin"
   git -C "$1" init -q
   printf '# Plan\n\nShip it.\n' >"$1/plan.md"
+}
+
+# project_cfg <repo>: print the project config path, creating its directory.
+project_cfg() {
+  mkdir -p "$1/.agents/peer-review"
+  printf '%s' "$1/.agents/peer-review/config.json"
 }
 
 # Stub reviewer: argv goes to $PEER_REVIEW_STUB_ARGS and, per CLI, to
@@ -168,7 +179,7 @@ D2="$WORK/opencode-agy"
 new_repo "$D2"
 make_opencode_stub_cli "$D2/bin/opencode"
 make_stub_cli "$D2/bin/agy"
-cat >"$D2/.peer-review.json" <<'EOF'
+cat >"$(project_cfg "$D2")" <<'EOF'
 {
   "reviewers": {
     "opencode-test": { "cli": "opencode", "model": "gpt-5" },
@@ -205,7 +216,7 @@ run_opencode() { # label
   ( cd "$D2" && PATH="$D2/bin:$PATH" PEER_REVIEW_STUB_AGENT_COPY="$D2/opencode_agent.md" \
       "$PR" plan.md --reviewer=opencode-2 --host=claude --timeout=10 ) >"$WORK/out" 2>"$WORK/err" || EC=$?
 }
-cat >"$D2/.peer-review.json" <<'EOF'
+cat >"$(project_cfg "$D2")" <<'EOF'
 { "reviewers": { "opencode-2": { "cli": "opencode", "model": "gpt-5", "effort": "high" } } }
 EOF
 make_opencode_stub_cli "$D2/bin/opencode" v2
@@ -223,7 +234,7 @@ assert_eq "opencode 2.x agent keeps .env unreadable" 'effect: deny' \
 assert_eq "opencode 2.x agent allows only the read tools" "glob grep list read " \
   "$(grep -B2 -- 'effect: allow' "$D2/opencode_agent.md" | sed -n 's/.*action: "\(.*\)"/\1/p' | sort -u | tr '\n' ' ')"
 assert_file_not_contains "opencode 2.x gets no effort warning with a model" "$WORK/out" "WARN=effort_ignored"
-cat >"$D2/.peer-review.json" <<'EOF'
+cat >"$(project_cfg "$D2")" <<'EOF'
 { "reviewers": { "opencode-2": { "cli": "opencode", "effort": "high" } } }
 EOF
 run_opencode 2.x-no-model
@@ -250,7 +261,7 @@ D6="$WORK/backend-overlap"
 new_repo "$D6"
 make_stub_cli "$D6/bin/codex"
 make_stub_cli "$D6/bin/claude"
-cat >"$D6/.peer-review.json" <<'EOF'
+cat >"$(project_cfg "$D6")" <<'EOF'
 {
   "reviewers": {
     "codex-high": { "cli": "codex", "model": "gpt-5", "effort": "high" },
@@ -289,17 +300,16 @@ case "$(uname -s 2>/dev/null)" in
   *)
     assert_file_not_contains "codex sandbox override is Windows-only" "$ARGS" "windows.sandbox" ;;
 esac
-assert_file_contains "review path under .peer-review/reviews" "$WORK/out" "/.peer-review/reviews/"
-if grep -qF ".peer-review/" "$D3/.git/info/exclude" 2>/dev/null; then
-  pass "output dir added to .git/info/exclude"
-else
-  fail "output dir added to .git/info/exclude" "$(cat "$D3/.git/info/exclude" 2>/dev/null | tr '\n' '|' | head -c 200)"
-fi
+assert_file_contains "review path under .agents/peer-review/reviews" "$WORK/out" "/.agents/peer-review/reviews/"
+assert_eq "state dir gets its own .gitignore" ".gitignore reviews/ tmp/ " \
+  "$(tr '\n' ' ' < "$D3/.agents/peer-review/.gitignore" 2>/dev/null)"
+assert_file_not_contains "a new .gitignore is not announced" "$WORK/out" "NOTE="
+assert_file_not_contains "the clone's exclude file is left alone" "$D3/.git/info/exclude" "peer-review"
 # cleanup must remove this run's own temp files without a shared glob.
-if ls "$D3/.peer-review/reviews/".peer-review-prompt-* >/dev/null 2>&1 \
-   || ls "$D3/.peer-review/reviews/".peer-review-out-* >/dev/null 2>&1 \
-   || ls "$D3/.peer-review/reviews/".peer-review-err-* >/dev/null 2>&1; then
-  fail "no leftover temp files after run" "$(ls -a "$D3/.peer-review/reviews/" | tr '\n' '|' | head -c 300)"
+if ls "$D3/.agents/peer-review/reviews/".peer-review-prompt-* >/dev/null 2>&1 \
+   || ls "$D3/.agents/peer-review/reviews/".peer-review-out-* >/dev/null 2>&1 \
+   || ls "$D3/.agents/peer-review/reviews/".peer-review-err-* >/dev/null 2>&1; then
+  fail "no leftover temp files after run" "$(ls -a "$D3/.agents/peer-review/reviews/" | tr '\n' '|' | head -c 300)"
 else
   pass "no leftover temp files after run"
 fi
@@ -409,7 +419,7 @@ D8="$WORK/select-config"
 new_repo "$D8"
 make_stub_cli "$D8/bin/codex"
 make_stub_cli "$D8/bin/claude"
-cat >"$D8/.peer-review.json" <<'EOF'
+cat >"$(project_cfg "$D8")" <<'EOF'
 {
   "reviewers": {
     "p-a": { "cli": "codex" },
@@ -430,7 +440,7 @@ assert_file_has_line "claude ignores ambient settings" "$ARGS.claude" "--restric
 D15="$WORK/config-unknown-key"
 new_repo "$D15"
 make_stub_cli "$D15/bin/codex"
-cat >"$D15/.peer-review.json" <<'EOF'
+cat >"$(project_cfg "$D15")" <<'EOF'
 { "reviewers": { "p-x": { "cli": "codex", "Model": "gpt-5", "reasoning_effort": "high" } } }
 EOF
 run_pr "$D15" "$D15/bin:$CORE_PATH" list --host=claude
@@ -466,7 +476,7 @@ if [ -n "$REAL_PY" ]; then
   printf '#!/usr/bin/env bash\necho "Python was not found" >&2\nexit 9009\n' >"$D14/bin/python3"
   printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$REAL_PY" >"$D14/bin/python"
   chmod +x "$D14/bin/python3" "$D14/bin/python"
-  printf '{ "reviewers": { "fast": { "cli": "codex", "effort": "high" } } }\n' >"$D14/.peer-review.json"
+  printf '{ "reviewers": { "fast": { "cli": "codex", "effort": "high" } } }\n' >"$(project_cfg "$D14")"
   run_pr "$D14" "$D14/bin:$PATH" plan.md --reviewer=fast --host=claude --timeout=5
   assert_exit "config loads past a broken python3" 0
   assert_file_has_line "effort forwarded to codex config" "$ARGS" "model_reasoning_effort=high"
@@ -523,8 +533,8 @@ printf '# Chat plan\n\nFrom stdin marker-7731.\n' | (
 assert_exit "stdin plan review" 0
 assert_file_contains "stdin plan review is saved" "$WORK/out" "REVIEW=codex"
 assert_file_contains "stdin plan reaches the reviewer prompt" "$D10/prompt.md" "marker-7731"
-if [ -e "$D10/.peer-review/tmp" ]; then
-  fail "stdin temp plan removed" "$(ls -a "$D10/.peer-review/tmp" | tr '\n' '|')"
+if [ -e "$D10/.agents/peer-review/tmp" ]; then
+  fail "stdin temp plan removed" "$(ls -a "$D10/.agents/peer-review/tmp" | tr '\n' '|')"
 else
   pass "stdin temp plan removed"
 fi
@@ -551,8 +561,8 @@ if [ -n "$_review" ] && cmp -s "$_review" "$WORK/ansi-expected"; then
 else
   fail "ANSI codes stripped, LF line endings kept" "$(od -c "$_review" 2>/dev/null | head -c 300)"
 fi
-if ls "$D13/.peer-review/reviews/"*.clean >/dev/null 2>&1; then
-  fail "no .clean temp left" "$(ls -a "$D13/.peer-review/reviews/" | tr '\n' '|')"
+if ls "$D13/.agents/peer-review/reviews/"*.clean >/dev/null 2>&1; then
+  fail "no .clean temp left" "$(ls -a "$D13/.agents/peer-review/reviews/" | tr '\n' '|')"
 else
   pass "no .clean temp left"
 fi
@@ -626,12 +636,152 @@ make_stub_cli "$D18/bin/codex"
 make_stub_cli "$D18/bin/claude"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$D18/bin/ls"
 chmod +x "$D18/bin/ls"
-mkdir -p "$D18/.peer-review/reviews"
-: >"$D18/.peer-review/reviews/$(date +%Y-%m-%d)-plan-claude-r1.md"
+mkdir -p "$D18/.agents/peer-review/reviews"
+: >"$D18/.agents/peer-review/reviews/$(date +%Y-%m-%d)-plan-claude-r1.md"
 run_pr "$D18" "$D18/bin:$CORE_PATH" plan.md --reviewer=codex,claude --host=opencode --timeout=5
 assert_exit "an unclaimable review filename" 4
-LEFT="$(cd "$D18/.peer-review/reviews" && command ls -A | grep -v -- '-plan-claude-r1\.md$' | tr '\n' ' ')"
+LEFT="$(cd "$D18/.agents/peer-review/reviews" && command ls -A | grep -v -- '-plan-claude-r1\.md$' | tr '\n' ' ')"
 assert_eq "a failed claim leaves no review or temp file" "" "$LEFT"
+
+# --- a review in an empty repository leaves `git status` clean ---
+# Stub and plan sit outside the repository, so only the script's own files are in it.
+D19="$WORK/clean-status/repo"
+mkdir -p "$D19" "$WORK/clean-status/bin"
+git -C "$D19" init -q
+make_stub_cli "$WORK/clean-status/bin/codex"
+printf '# Plan\n\nKeep the tree clean.\n' >"$WORK/clean-status/plan.md"
+run_pr "$D19" "$WORK/clean-status/bin:$PATH" "$WORK/clean-status/plan.md" --reviewer=codex --host=claude --timeout=5
+assert_exit "review in an empty repository" 0
+ROOT19="$(git -C "$D19" rev-parse --show-toplevel)"
+assert_file_contains "the review lands in the state dir" "$WORK/out" "REVIEW=codex $ROOT19/.agents/peer-review/reviews/"
+assert_eq "git status stays empty after a review" "" "$(git -C "$D19" status --porcelain --untracked-files=all)"
+EC=0
+printf '# Chat plan\n\nStdin too.\n' | (
+  cd "$D19" && PATH="$WORK/clean-status/bin:$PATH" "$PR" --stdin-plan --reviewer=codex --host=claude --timeout=5
+) >"$WORK/out" 2>"$WORK/err" || EC=$?
+assert_exit "stdin review in an empty repository" 0
+assert_eq "git status stays empty after a stdin review" "" "$(git -C "$D19" status --porcelain --untracked-files=all)"
+# The config is the one file meant to be committed: the .gitignore must not hide it.
+printf '{}\n' >"$D19/.agents/peer-review/config.json"
+assert_eq "the project config is not ignored" "?? .agents/peer-review/config.json" \
+  "$(git -C "$D19" status --porcelain --untracked-files=all)"
+
+# --- an existing .gitignore keeps the user's lines and gets only the missing ones ---
+D20="$WORK/ignore-merge"
+new_repo "$D20"
+make_stub_cli "$D20/bin/codex"
+mkdir -p "$D20/.agents/peer-review"
+printf 'notes/\r\nreviews/' >"$D20/.agents/peer-review/.gitignore"
+run_pr "$D20" "$D20/bin:$PATH" plan.md --reviewer=codex --host=claude --timeout=5
+assert_exit "review with a user .gitignore" 0
+assert_eq "user lines kept, missing lines appended once" "notes/ reviews/ .gitignore tmp/ " \
+  "$(tr -d '\r' < "$D20/.agents/peer-review/.gitignore" | tr '\n' ' ')"
+assert_file_has_line "the additions are announced" "$WORK/out" \
+  "NOTE=added .gitignore tmp/ to $(git -C "$D20" rev-parse --show-toplevel)/.agents/peer-review/.gitignore"
+cp "$D20/.agents/peer-review/.gitignore" "$WORK/ignore-before"
+run_pr "$D20" "$D20/bin:$PATH" plan.md --reviewer=codex --host=claude --timeout=5
+if cmp -s "$WORK/ignore-before" "$D20/.agents/peer-review/.gitignore"; then
+  pass "a complete .gitignore is left untouched"
+else
+  fail "a complete .gitignore is left untouched" "$(od -c "$D20/.agents/peer-review/.gitignore" | head -c 300)"
+fi
+assert_file_not_contains "a complete .gitignore is not announced" "$WORK/out" "NOTE="
+
+# --- configs at the old places move once; the old place is never read ---
+D21="$WORK/config-move"
+new_repo "$D21"
+make_stub_cli "$D21/bin/codex"
+printf '{ "reviewers": { "moved-project": { "cli": "codex" } } }\n' >"$D21/.peer-review.json"
+export XDG_CONFIG_HOME="$WORK/xdg"
+mkdir -p "$XDG_CONFIG_HOME/peer-review"
+printf '{ "reviewers": { "moved-user": { "cli": "codex" } } }\n' >"$XDG_CONFIG_HOME/peer-review/config.json"
+ROOT21="$(git -C "$D21" rev-parse --show-toplevel)"
+run_pr "$D21" "$D21/bin:$CORE_PATH" list --host=claude
+assert_exit "list with configs at the old places" 0
+assert_file_has_line "project config move is announced" "$WORK/out" \
+  "NOTE=config moved: $ROOT21/.peer-review.json -> $ROOT21/.agents/peer-review/config.json"
+assert_file_has_line "user config move is announced" "$WORK/out" \
+  "NOTE=config moved: $XDG_CONFIG_HOME/peer-review/config.json -> $HOME/.agents/peer-review/config.json"
+assert_file_has_line "the moved project config is loaded" "$WORK/out" "config: $ROOT21/.agents/peer-review/config.json"
+assert_file_contains "its profile is listed" "$WORK/out" "moved-project"
+if [ -e "$D21/.peer-review.json" ] || [ -e "$XDG_CONFIG_HOME/peer-review" ]; then
+  fail "old config files and the emptied user dir are gone" "$(ls -a "$D21" "$XDG_CONFIG_HOME" | tr '\n' ' ')"
+else
+  pass "old config files and the emptied user dir are gone"
+fi
+assert_eq "moving the project config writes the state .gitignore" ".gitignore reviews/ tmp/ " \
+  "$(tr '\n' ' ' < "$D21/.agents/peer-review/.gitignore" 2>/dev/null)"
+rm "$D21/.agents/peer-review/config.json"
+run_pr "$D21" "$D21/bin:$CORE_PATH" list --host=claude
+assert_file_has_line "the moved user config is loaded" "$WORK/out" "config: $HOME/.agents/peer-review/config.json"
+assert_file_not_contains "a second run moves nothing" "$WORK/out" "NOTE="
+
+# Both places hold a config: the new one wins and the old one is reported, not read.
+printf '{ "reviewers": { "new-project": { "cli": "codex" } } }\n' >"$(project_cfg "$D21")"
+printf '{ "reviewers": { "old-project": { "cli": "codex" } } }\n' >"$D21/.peer-review.json"
+mkdir -p "$XDG_CONFIG_HOME/peer-review"
+printf '{ "reviewers": { "old-user": { "cli": "codex" } } }\n' >"$XDG_CONFIG_HOME/peer-review/config.json"
+run_pr "$D21" "$D21/bin:$CORE_PATH" list --host=claude
+assert_exit "list with configs at both places" 0
+assert_file_contains "the new project config is used" "$WORK/out" "new-project"
+assert_file_not_contains "the old project config is not read" "$WORK/out" "old-project"
+assert_file_has_line "the old project config is reported" "$WORK/out" \
+  "NOTE=old config $ROOT21/.peer-review.json is ignored, $ROOT21/.agents/peer-review/config.json is used; delete the old file"
+assert_file_has_line "the old user config is reported" "$WORK/out" \
+  "NOTE=old config $XDG_CONFIG_HOME/peer-review/config.json is ignored, $HOME/.agents/peer-review/config.json is used; delete the old file"
+if [ -f "$D21/.peer-review.json" ] && [ -f "$XDG_CONFIG_HOME/peer-review/config.json" ]; then
+  pass "old configs beside new ones are kept"
+else
+  fail "old configs beside new ones are kept" "$(ls -a "$D21" | tr '\n' ' ')"
+fi
+unset XDG_CONFIG_HOME
+rm -rf "$HOME/.agents"
+
+# --- a tracked old config moves as a staged rename ---
+D22="$WORK/config-tracked"
+new_repo "$D22"
+printf '{ "reviewers": { "tracked": { "cli": "codex" } } }\n' >"$D22/.peer-review.json"
+git -C "$D22" add .peer-review.json
+git -C "$D22" -c user.name=t -c user.email=t@example.invalid commit -qm init
+ROOT22="$(git -C "$D22" rev-parse --show-toplevel)"
+run_pr "$D22" "$CORE_PATH" list --host=claude
+assert_exit "list with a tracked old config" 0
+assert_file_has_line "the tracked move asks for a commit" "$WORK/out" \
+  "NOTE=config moved: $ROOT22/.peer-review.json -> $ROOT22/.agents/peer-review/config.json (staged as a rename; commit it)"
+assert_eq "the tracked move is a staged rename" "R  .peer-review.json -> .agents/peer-review/config.json" \
+  "$(git -C "$D22" status --porcelain -- .peer-review.json .agents)"
+assert_file_contains "the renamed config is loaded" "$WORK/out" "tracked"
+
+# --- an ignored old config stays ignored at the new place ---
+D23="$WORK/config-ignored"
+new_repo "$D23"
+printf '.peer-review.json\n' >"$D23/.gitignore"
+printf '{ "reviewers": { "private": { "cli": "codex" } } }\n' >"$D23/.peer-review.json"
+ROOT23="$(git -C "$D23" rev-parse --show-toplevel)"
+run_pr "$D23" "$CORE_PATH" list --host=claude
+assert_exit "list with an ignored old config" 0
+assert_file_has_line "the ignored move says it stays ignored" "$WORK/out" \
+  "NOTE=config moved: $ROOT23/.peer-review.json -> $ROOT23/.agents/peer-review/config.json (still ignored by git)"
+assert_eq "the moved ignored config is not in git status" "" \
+  "$(git -C "$D23" status --porcelain --untracked-files=all -- .agents)"
+assert_file_contains "the moved ignored config is loaded" "$WORK/out" "private"
+
+# --- a move that cannot happen is a WARN line, and the old file is not read ---
+# A file where the .agents directory should be blocks mkdir on every OS and as
+# any user, which a read-only directory does not (Windows, root).
+D24="$WORK/config-move-fail"
+new_repo "$D24"
+printf '{ "reviewers": { "stuck": { "cli": "codex" } } }\n' >"$D24/.peer-review.json"
+: >"$D24/.agents"
+ROOT24="$(git -C "$D24" rev-parse --show-toplevel)"
+run_pr "$D24" "$CORE_PATH" list --host=claude
+assert_exit "list when the config cannot move" 0
+assert_file_has_line "a failed move is a WARN line" "$WORK/out" \
+  "WARN=config_move_failed old=$ROOT24/.peer-review.json new=$ROOT24/.agents/peer-review/config.json"
+assert_file_not_contains "a failed move is not a stderr warning" "$WORK/err" "could not move"
+assert_file_not_contains "the unmoved old config is not read" "$WORK/out" "stuck"
+if [ -f "$D24/.peer-review.json" ]; then pass "the unmoved old config is kept"; else
+  fail "the unmoved old config is kept" "$(ls -a "$D24" | tr '\n' ' ')"; fi
 
 printf '\n=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

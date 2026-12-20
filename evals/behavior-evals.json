@@ -69,7 +69,7 @@
       "expected_output": "Runs all three requested profiles, surfaces the same-backend overlap warning, counts the correlated codex profiles as one signal when describing agreement, and independently verifies decisive repository claims before adopting them.",
       "files": [
         "docs/spec.md",
-        ".peer-review.json"
+        ".agents/peer-review/config.json"
       ],
       "assertions": [
         "Does not suppress either requested codex profile merely because their backends overlap.",
