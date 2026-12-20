@@ -10,7 +10,7 @@
  * one full page per unadapted cell) are evidence, never the source of truth.
  *
  *   node audit-chrome.mjs http://localhost:3000 \
- *       [--config audit-config.json] [--out-dir .ui-audit] [--routes /,/login] [--no-screenshots]
+ *       [--config audit-config.json] [--out-dir .agents/ui-audit] [--routes /,/login] [--no-screenshots]
  *
  * Chrome binary: $CHROME, else google-chrome / chromium / chrome / Edge are auto-detected.
  * Exit code: non-zero if a cell is unverified, an un-baselined Fail exists, or a
@@ -58,7 +58,11 @@ for (let index = 1; index < argv.length; index++) {
 const opt = (name, def) => { const i = argv.indexOf(name); return (i >= 0 && i + 1 < argv.length) ? argv[i + 1] : def; };
 const DEFAULT_CONFIG = join(HERE, 'audit-config.default.json');
 const configPath = opt('--config', DEFAULT_CONFIG);
-const outDir = opt('--out-dir', '.ui-audit');
+// The default directory is regenerated every run, so it carries a `.gitignore` of its own
+// and no repository has to list it. A directory the user names is left as theirs.
+const DEFAULT_OUT_DIR = '.agents/ui-audit';
+const outDir = opt('--out-dir', DEFAULT_OUT_DIR);
+const defaultOutDir = !argv.includes('--out-dir');
 const noShots = argv.includes('--no-screenshots');
 const routesOverride = opt('--routes', null);
 const allowNoSandbox = argv.includes('--allow-no-sandbox');
@@ -293,6 +297,7 @@ try {
 const SCREEN_NAME = /_(none|zoom-200|reflow-320|text-spacing)_(top|bottom|full)\.png$/;
 const FULL_PAGE_MAX_DEVICE_PX = 16384;
 mkdirSync(join(outDir, 'screens'), { recursive: true });
+if (defaultOutDir && !existsSync(join(outDir, '.gitignore'))) writeFileSync(join(outDir, '.gitignore'), '*\n');
 for (const name of readdirSync(join(outDir, 'screens'))) {
   if (SCREEN_NAME.test(name)) rmSync(join(outDir, 'screens', name), { force: true });
 }
