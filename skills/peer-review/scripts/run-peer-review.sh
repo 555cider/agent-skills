@@ -29,8 +29,10 @@
 # deliberately ask the same model for a fresh-context second look.
 #
 # Profiles via JSON config:
-#   <repo>/.peer-review.json (project-local, takes precedence)
-#   ${XDG_CONFIG_HOME:-~/.config}/peer-review/config.json (global)
+#   <repo>/.agents/peer-review/config.json (project-local, takes precedence)
+#   ~/.agents/peer-review/config.json (global)
+#   A config at the old place (<repo>/.peer-review.json,
+#   ${XDG_CONFIG_HOME:-~/.config}/peer-review/config.json) is moved there once.
 #   Schema: { "reviewers": { "<profile>": { "cli": "...", "model": "...", "effort": "..." } } }
 #   `cli` may be omitted iff the profile name itself is one of the known CLI names.
 #   Same CLI may back several profiles (e.g., codex-deep + codex-fast).
@@ -94,7 +96,7 @@ reviewers: <cli>, profile, index/range, all, or 0 with --host=<cli>
            (all skips host-backed reviewers when --host is given)
 focus: all, feasibility, correctness, assumptions, repo-fit, choice
 timeout: seconds per reviewer, default ${PEER_REVIEW_TIMEOUT_SECONDS:-300} (override with --timeout or PEER_REVIEW_TIMEOUT_SECONDS)
-stdout: REVIEW=<reviewer> <absolute-path>, WARN=<code> ..., EXCLUDE_NOTE=<message>
+stdout: NOTE=<message>, WARN=<code> ..., REVIEW=<reviewer> <absolute-path>
 stderr: ERROR=<reviewer> <message>
 EOF
 }
@@ -174,17 +176,57 @@ fi
 # Determine REPO_ROOT early — config search uses it.
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 
+# State lives in <repo or cwd>/.agents/peer-review: config.json (may be committed),
+# reviews/ and tmp/ (temporary). The .gitignore written there keeps the temporary
+# parts and itself out of git, so no repository ignore file has to name them.
+STATE_DIR="${REPO_ROOT:-$PWD}/.agents/peer-review"
+USER_STATE_DIR="$HOME/.agents/peer-review"
+STATE_IGNORE_LINES=(.gitignore reviews/ tmp/)
+
+note() { printf 'NOTE=%s\n' "$1"; }
+
+# ensure_state_ignore <state-dir> [extra-line...]: write <state-dir>/.gitignore, or
+# append only the lines it lacks to one that exists (the user's own lines stay as
+# they are).
+ensure_state_ignore() {
+  local file="$1/.gitignore" line
+  local -a lines=("${STATE_IGNORE_LINES[@]}" "${@:2}") missing=()
+  if ( set -C; printf '%s\n' "${lines[@]}" > "$file" ) 2>/dev/null; then
+    return 0
+  fi
+  [ -f "$file" ] || return 0
+  for line in "${lines[@]}"; do
+    tr -d '\r' < "$file" | grep -qFx -- "$line" || missing+=("$line")
+  done
+  [ ${#missing[@]} -gt 0 ] || return 0
+  if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then
+    printf '\n' >> "$file"
+  fi
+  printf '%s\n' "${missing[@]}" >> "$file" || return 0
+  note "added ${missing[*]} to $file"
+}
+
+# make_state_dir <dir>: mkdir -p; a dir inside a .agents/peer-review tree also gets
+# that tree's .gitignore.
+make_state_dir() {
+  mkdir -p "$1" 2>/dev/null || return 1
+  case "$1" in
+    */.agents/peer-review/*) ensure_state_ignore "${1%/*}" ;;
+  esac
+}
+
+STDIN_TMP_DIR=""
 stdin_tmp_dir() {
   local dir
   if [ -n "$REPO_ROOT" ]; then
-    set -- "$REPO_ROOT/.peer-review/tmp" "$PWD/.peer-review/tmp" "/tmp/peer-review/tmp"
+    set -- "$STATE_DIR/tmp" "$PWD/.agents/peer-review/tmp" "/tmp/peer-review/tmp"
   else
-    set -- "$PWD/.peer-review/tmp" "/tmp/peer-review/tmp"
+    set -- "$STATE_DIR/tmp" "/tmp/peer-review/tmp"
   fi
 
   for dir in "$@"; do
-    if mkdir -p "$dir" 2>/dev/null; then
-      printf '%s' "$dir"
+    if make_state_dir "$dir"; then
+      STDIN_TMP_DIR="$dir"
       return 0
     fi
   done
@@ -198,7 +240,8 @@ create_stdin_plan_file() {
     echo "--stdin-plan requires piped stdin (got terminal)" >&2
     exit 2
   fi
-  dir="$(stdin_tmp_dir)"
+  stdin_tmp_dir
+  dir="$STDIN_TMP_DIR"
   STDIN_PLAN_FILE="$(mktemp "$dir/peer-review-input-XXXXXX")" || {
     echo "could not create stdin plan temp file" >&2
     exit 2
@@ -378,16 +421,71 @@ PYEOF
   return 0
 }
 
+# migrate_config <old> <new> [repo]: move a config file from its location before
+# .agents/peer-review, once. The old location is never read: when both exist the
+# new one is used and the old one is reported. Inside [repo] a tracked file moves
+# with `git mv` (a staged rename) and an ignored one sets MIGRATED_IGNORED so the
+# caller keeps it ignored at the new place.
+MIGRATED_IGNORED=0
+migrate_config() {
+  local old="$1" new="$2" repo="${3:-}" rel="" tracked=0 moved=0 hint=""
+  MIGRATED_IGNORED=0
+  [ -f "$old" ] || return 1
+  if [ -e "$new" ]; then
+    note "old config $old is ignored, $new is used; delete the old file"
+    return 1
+  fi
+  if [ -n "$repo" ]; then
+    rel="${old#"$repo"/}"
+    if git -C "$repo" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
+      tracked=1
+    elif git -C "$repo" check-ignore -q -- "$rel" 2>/dev/null; then
+      MIGRATED_IGNORED=1
+    fi
+  fi
+  if mkdir -p "${new%/*}" 2>/dev/null; then
+    if [ "$tracked" -eq 1 ]; then
+      git -C "$repo" mv -- "$rel" "${new#"$repo"/}" >/dev/null 2>&1 && moved=1 hint=" (staged as a rename; commit it)"
+    else
+      mv "$old" "$new" 2>/dev/null && moved=1
+    fi
+  fi
+  if [ "$moved" -eq 0 ]; then
+    MIGRATED_IGNORED=0
+    echo "WARN=config_move_failed old=$old new=$new"
+    return 1
+  fi
+  [ "$MIGRATED_IGNORED" -eq 1 ] && hint=" (still ignored by git)"
+  note "config moved: $old -> $new$hint"
+  return 0
+}
+
+PROJECT_CFG=""
+if [ -n "$REPO_ROOT" ]; then
+  PROJECT_CFG="$STATE_DIR/config.json"
+  if migrate_config "$REPO_ROOT/.peer-review.json" "$PROJECT_CFG" "$REPO_ROOT"; then
+    if [ "$MIGRATED_IGNORED" -eq 1 ]; then
+      ensure_state_ignore "$STATE_DIR" config.json
+    else
+      ensure_state_ignore "$STATE_DIR"
+    fi
+  fi
+fi
+GLOBAL_CFG="$USER_STATE_DIR/config.json"
+OLD_GLOBAL_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/peer-review/config.json"
+if migrate_config "$OLD_GLOBAL_CFG" "$GLOBAL_CFG"; then
+  rmdir "${OLD_GLOBAL_CFG%/*}" 2>/dev/null || true
+fi
+
 # Try repo-local first, then global. Repo wins if valid; if repo invalid, fall
 # back to global (with warning); if both invalid or absent, proceed with no
 # config (defaults preserved).
-if [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/.peer-review.json" ]; then
-  if load_config_from "$REPO_ROOT/.peer-review.json"; then
-    CONFIG_PATH="$REPO_ROOT/.peer-review.json"
+if [ -n "$PROJECT_CFG" ] && [ -f "$PROJECT_CFG" ]; then
+  if load_config_from "$PROJECT_CFG"; then
+    CONFIG_PATH="$PROJECT_CFG"
   fi
 fi
 if [ -z "$CONFIG_PATH" ]; then
-  GLOBAL_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/peer-review/config.json"
   if [ -f "$GLOBAL_CFG" ]; then
     if load_config_from "$GLOBAL_CFG"; then
       CONFIG_PATH="$GLOBAL_CFG"
@@ -721,38 +819,11 @@ MULTI=0
 [ ${#REVIEWERS_LIST[@]} -gt 1 ] && MULTI=1
 
 # --- output directory (temporary, anchored to repo or cwd) ---
-if [ -n "$REPO_ROOT" ]; then
-  OUT_DIR="$REPO_ROOT/.peer-review/reviews"
-else
-  OUT_DIR="$PWD/.peer-review/reviews"
-fi
-if ! mkdir -p "$OUT_DIR" 2>/dev/null; then
+OUT_DIR="$STATE_DIR/reviews"
+if ! make_state_dir "$OUT_DIR"; then
   OUT_DIR="/tmp/peer-review"
   mkdir -p "$OUT_DIR"
   echo "output dir fallback: $OUT_DIR" >&2
-fi
-
-# --- per-clone exclude (worktree/submodule safe via git-path) ---
-EXCLUDE_NOTE=""
-if [ -n "$REPO_ROOT" ] && [ "${OUT_DIR#"$REPO_ROOT"/}" != "$OUT_DIR" ]; then
-  EXCLUDE_TARGET="$OUT_DIR"
-  case "$OUT_DIR" in
-    "$REPO_ROOT/.peer-review/"*) EXCLUDE_TARGET="$REPO_ROOT/.peer-review" ;;
-  esac
-  if command -v realpath >/dev/null 2>&1; then
-    # macOS realpath lacks --relative-to; fall back to prefix-stripping (a
-    # repo-relative path) rather than echoing the absolute path, which
-    # .git/info/exclude would not match.
-    OUT_REL="$(realpath --relative-to="$REPO_ROOT" "$EXCLUDE_TARGET" 2>/dev/null || echo "${EXCLUDE_TARGET#"$REPO_ROOT"/}")"
-  else
-    OUT_REL="${EXCLUDE_TARGET#"$REPO_ROOT"/}"
-  fi
-  EXCLUDE_FILE="$(git rev-parse --git-path info/exclude 2>/dev/null || true)"
-  if [ -n "$EXCLUDE_FILE" ] && ! grep -qFx "${OUT_REL}/" "$EXCLUDE_FILE" 2>/dev/null; then
-    mkdir -p "$(dirname "$EXCLUDE_FILE")"
-    printf '\n# peer-review outputs (per-clone, not committed)\n%s/\n' "$OUT_REL" >> "$EXCLUDE_FILE"
-    EXCLUDE_NOTE="${OUT_REL}/ added to ${EXCLUDE_FILE} (per-clone exclude, not .gitignore)"
-  fi
 fi
 
 # --- slug derivation (from plan filename or first heading) ---
@@ -1366,8 +1437,6 @@ for p in "${REVIEWERS_LIST[@]}"; do
   ANY_OK=1
   echo "REVIEW=$p ${OUT_FILES[$p]}"
 done
-
-[ -n "$EXCLUDE_NOTE" ] && echo "EXCLUDE_NOTE=$EXCLUDE_NOTE"
 
 # --- exit code ---
 if [ "$ANY_OK" -eq 1 ]; then

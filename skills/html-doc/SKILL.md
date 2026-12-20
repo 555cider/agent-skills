@@ -18,11 +18,11 @@ or CSS or copy the stylesheet: a new look means changing `assets/style.css` here
 
 ## 1. Decide the kind and gather the material
 
-The kinds are the user's list, `~/.html-doc/kinds.md`; while it does not exist, use the
-examples in [references/kinds.md](references/kinds.md). Pick the kind from what the reader
-will do (check items, follow steps, decide, choose, understand); its sections are an example
-order to adapt, not a form to fill. To add, change or drop a kind on request, copy the examples
-there first if missing, edit that file in the same format and tell the user its path. Collect
+The kinds are the user's list, `~/.agents/html-doc/kinds.md` (move an old `~/.html-doc/kinds.md`
+there once and say so); while neither exists, use [references/kinds.md](references/kinds.md).
+Pick the kind from what the reader will do (check items, follow steps, decide, choose, understand);
+its sections are an example order to adapt, not a form. To add, change or drop a kind on request,
+copy the examples there first if missing, edit that file in the same format, tell the user its path. Collect
 the material first: received text verbatim, measured numbers, real screenshots, decisions the
 user made. What it does not contain stays out; an empty section is dropped.
 

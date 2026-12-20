@@ -8,5 +8,4 @@ __pycache__/
 # local state dirs written by the skills when run from a clone
 .ui-audit/
 .playwright-mcp/
-.peer-review/
 .remember/

@@ -63,9 +63,11 @@ result, not a success.
 - The base is recorded on the new branch (`branch.<branch>.worktreeCycleBase`), so finish merges
   back into the same branch without `--base`. A branch with no recorded base (started before
   this, or by a plain `git worktree add`) needs `--base` or `worktree-cycle.base` at finish.
-- Default path: under an existing `.worktrees/` or `.claude/worktrees/`; warns when that
-  directory is not gitignored. An **empty** directory there (the residue of a locked finish) is
-  reclaimed; anything with content stops the run.
+- Default path: under an existing `.worktrees/` or `.claude/worktrees/`. That directory ignores
+  itself: start writes a `.gitignore` holding `*` there (or adds the line to an untracked one), so
+  no repository needs a `.gitignore` entry and the main tree status stays empty. A `--path`
+  elsewhere in the repository that git does not ignore is warned about. An **empty** directory
+  there (the residue of a locked finish) is reclaimed; anything with content stops the run.
 - The new worktree HEAD must equal the base HEAD. A base that trails its remote is reported,
   and the run continues.
 - Ignored files named by `.worktreeinclude` are copied, then `git config

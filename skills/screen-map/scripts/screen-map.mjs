@@ -16,7 +16,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { connectBrowser, launchBrowser, Page, SandboxRefused, sleep } from './browser.mjs';
@@ -139,6 +139,7 @@ function identityQueryField(config) {
 
 function loadConfig(configPath) {
   const absolute = isAbsolute(configPath) ? configPath : resolve(process.cwd(), configPath);
+  if (isDefaultDir(dirname(absolute))) settleDefaultDir();
   if (!existsSync(absolute)) throw new Error(`config not found: ${absolute}`);
   const parsed = JSON.parse(readFileSync(absolute, 'utf8'));
   const config = interpolateDeep(parsed);
@@ -172,6 +173,11 @@ function assertHostAllowed(baseUrl, allowHosts) {
   return url;
 }
 
+/** Where a map lives when no flag names one, relative to the working directory. */
+const DEFAULT_DIR = '.agents/screen-map';
+/** Where it lived before. Moved once by `settleDefaultDir`, never read. */
+const LEGACY_DIR = '.screen-map';
+
 const gitLines = output => String(output || '').split('\n').map(line => line.trim()).filter(Boolean);
 const gitPath = (root, path) => relative(root, path).split('\\').join('/');
 
@@ -179,6 +185,29 @@ function runGit(dir, args) {
   return execFileSync('git', ['-C', dir, ...args], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
   }).trim();
+}
+
+/**
+ * The directory a map sat in before `.agents/screen-map/`, when `mapDir` is that default
+ * shape; null for a directory the user named. Moving it is not an app change.
+ */
+function legacyDirOf(mapDir) {
+  return /[\\/]\.agents[\\/]screen-map$/.test(mapDir) ? join(mapDir, '..', '..', LEGACY_DIR) : null;
+}
+
+/**
+ * Changed paths from `git diff --name-status -M`, minus what this tool writes. A file moved
+ * unchanged from the old map directory to the new one (`git mv .screen-map …`) is the same
+ * config at a new address, so it does not make the app look changed.
+ */
+function appChanges(info, args) {
+  return gitLines(runGit(info.root, ['diff', '--name-status', '-M', ...args])).flatMap(line => {
+    const [status, ...paths] = line.split('\t');
+    if (paths.every(path => info.generated.has(path))) return [];
+    if (status === 'R100' && info.moved && paths[0].startsWith(info.moved.from + '/')
+      && paths[1] === info.moved.to + paths[0].slice(info.moved.from.length)) return [];
+    return [paths[paths.length - 1]];
+  });
 }
 
 /**
@@ -191,20 +220,22 @@ function gitInfo(mapPath) {
     const start = dirname(mapPath);
     const root = runGit(start, ['rev-parse', '--show-toplevel']);
     const commit = runGit(root, ['rev-parse', '--short', 'HEAD']);
+    const legacy = legacyDirOf(start);
     const generated = new Set([
       mapPath,
-      join(dirname(mapPath), 'map.md'),
-      join(dirname(mapPath), 'storage-state.json'),
-      join(dirname(mapPath), '.gitignore'),
+      ...['map.md', 'storage-state.json', '.gitignore'].map(name => join(start, name)),
+      ...(legacy ? ['map.json', 'map.md', 'storage-state.json', '.gitignore'].map(name => join(legacy, name)) : []),
     ].map(path => gitPath(root, path)));
+    const moved = legacy ? { from: gitPath(root, legacy), to: gitPath(root, start) } : null;
+    const info = { root, commit, generated, moved };
     const changed = [
-      ...gitLines(runGit(root, ['diff', '--name-only'])),
-      ...gitLines(runGit(root, ['diff', '--cached', '--name-only'])),
-      ...gitLines(runGit(root, ['ls-files', '--others', '--exclude-standard'])),
-    ].filter(path => !generated.has(path));
-    return { root, commit, dirty: changed.length > 0, changed, generated };
+      ...appChanges(info, []),
+      ...appChanges(info, ['--cached']),
+      ...gitLines(runGit(root, ['ls-files', '--others', '--exclude-standard'])).filter(path => !generated.has(path)),
+    ];
+    return { ...info, dirty: changed.length > 0, changed };
   } catch {
-    return { root: null, commit: null, dirty: false, changed: [], generated: new Set() };
+    return { root: null, commit: null, dirty: false, changed: [], generated: new Set(), moved: null };
   }
 }
 
@@ -214,22 +245,89 @@ function gitCommitExists(root, commit) {
 }
 
 function committedAppChanges(info, fromCommit, toCommit) {
-  return gitLines(runGit(info.root, ['diff', '--name-only', fromCommit, toCommit]))
-    .filter(path => !info.generated.has(path));
+  return appChanges(info, [fromCommit, toCommit]);
 }
 
 // ---------- map file ----------
 
+let settled = false;
+
+/**
+ * Whether `dir` is the default map directory of the working directory. A `--config` given as
+ * an absolute path arrives in whatever spelling the shell used (`C:/…` from Git Bash, another
+ * drive-letter case, a path through a link), so the comparison is on resolved real paths.
+ */
+function isDefaultDir(dir) {
+  const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const absolute = resolve(dir);
+  if (same(absolute, resolve(process.cwd(), DEFAULT_DIR))) return true;
+  if (!legacyDirOf(absolute)) return false;
+  try { return same(realpathSync(resolve(absolute, '..', '..')), realpathSync(process.cwd())); }
+  catch { return false; }
+}
+
+/**
+ * The live session must stay out of a commit at the new place too. An early version told
+ * users to ignore `.screen-map/storage-state.json` in the repository's own `.gitignore`,
+ * which no longer matches once the directory moves.
+ */
+function ignoreStorageState(dir) {
+  const ignore = join(dir, '.gitignore');
+  const ignoreText = gitignoreWith(existsSync(ignore) ? readFileSync(ignore, 'utf8') : null, 'storage-state.json');
+  if (ignoreText !== null) writeFileSync(ignore, ignoreText);
+  return ignoreText !== null;
+}
+
+/**
+ * Maps used to live in `.screen-map/`. The first command that reaches for the default
+ * directory moves that one into `.agents/screen-map/` — with `git mv` when git tracks it, so
+ * the map's history follows — and nothing ever reads the old place. When both exist the new
+ * one wins and the leftover is named, never merged.
+ */
+function settleDefaultDir() {
+  if (settled) return;
+  settled = true;
+  const cwd = process.cwd();
+  const legacy = resolve(cwd, LEGACY_DIR);
+  const target = resolve(cwd, DEFAULT_DIR);
+  if (!existsSync(legacy)) return;
+  if (existsSync(target)) {
+    process.stderr.write(`screen-map: using ${DEFAULT_DIR}/; ${LEGACY_DIR}/ is left over and no longer read, delete it\n`);
+    return;
+  }
+  let tracked = false;
+  try { tracked = runGit(cwd, ['ls-files', '--', LEGACY_DIR]) !== ''; } catch { /* not a git work tree */ }
+  // A repository that ignores the whole directory would see the new one as untracked, and
+  // an untracked config reads as an app change: the map would go stale on the spot.
+  let ignored = false;
+  try { runGit(cwd, ['check-ignore', LEGACY_DIR, `${LEGACY_DIR}/map.json`]); ignored = true; } catch { /* not ignored */ }
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    if (tracked) runGit(cwd, ['mv', LEGACY_DIR, DEFAULT_DIR]);
+    else renameSync(legacy, target);
+  } catch (error) {
+    fail(EXIT_ERROR, `could not move ${LEGACY_DIR}/ to ${DEFAULT_DIR}/: ${error.message}`,
+      { hint: `move it yourself (${tracked ? 'git mv' : 'mv'} ${LEGACY_DIR} ${DEFAULT_DIR}) and re-run` });
+  }
+  const session = existsSync(join(target, 'storage-state.json')) && ignoreStorageState(target);
+  process.stderr.write(`screen-map: moved ${LEGACY_DIR}/ to ${DEFAULT_DIR}/${tracked ? ' with git mv (staged, commit it)' : ''}`
+    + `${session ? `; storage-state.json added to ${DEFAULT_DIR}/.gitignore` : ''}\n`);
+  if (ignored) {
+    process.stderr.write(`screen-map: the repository .gitignore ignores ${LEGACY_DIR}; change that rule to ${DEFAULT_DIR}, or the map reads stale\n`);
+  }
+}
+
 function mapPathFrom(options) {
   if (options.map) return isAbsolute(options.map) ? options.map : resolve(process.cwd(), options.map);
-  const dir = options.dir ? resolve(process.cwd(), options.dir) : resolve(process.cwd(), '.screen-map');
-  return join(dir, 'map.json');
+  if (options.dir) return join(resolve(process.cwd(), options.dir), 'map.json');
+  settleDefaultDir();
+  return join(resolve(process.cwd(), DEFAULT_DIR), 'map.json');
 }
 
 function loadMap(options) {
   const path = mapPathFrom(options);
   if (!existsSync(path)) {
-    fail(EXIT_NO_ANSWER, `no map at ${path}`, { hint: 'run: screen-map crawl --config .screen-map/config.json' });
+    fail(EXIT_NO_ANSWER, `no map at ${path}`, { hint: `run: screen-map crawl --config ${DEFAULT_DIR}/config.json` });
   }
   const map = migrateMap(JSON.parse(readFileSync(path, 'utf8')));
   if (map.schema !== SCHEMA_VERSION) {
@@ -1020,9 +1118,7 @@ async function commandRecord(options) {
  */
 function writeStorageState(dir, state) {
   mkdirSync(dir, { recursive: true });
-  const ignore = join(dir, '.gitignore');
-  const ignoreText = gitignoreWith(existsSync(ignore) ? readFileSync(ignore, 'utf8') : null, 'storage-state.json');
-  if (ignoreText !== null) writeFileSync(ignore, ignoreText);
+  ignoreStorageState(dir);
   writeFileSync(join(dir, 'storage-state.json'), JSON.stringify(state, null, 2));
 }
 

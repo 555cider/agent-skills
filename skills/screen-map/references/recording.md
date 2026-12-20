@@ -8,15 +8,15 @@ reach into the same map.
 ```bash
 # open a browser and watch it — the endpoint is printed, and written to --endpoint-file if given
 node /path/to/skills/screen-map/scripts/screen-map.mjs record \
-  --config .screen-map/config.json --launch --port 9222
+  --config .agents/screen-map/config.json --launch --port 9222
 
 # or attach to one that is already running with --remote-debugging-port
-node .../screen-map.mjs record --config .screen-map/config.json --port 9222
+node .../screen-map.mjs record --config .agents/screen-map/config.json --port 9222
 ```
 
 Then drive that browser with anything: `chromium.connectOverCDP('http://127.0.0.1:9222')`, a
 Playwright MCP server pointed at the same endpoint, dom-picker's `--port`, or your own hands.
-Everything walked lands in `.screen-map/map.json` as `observed` edges, beside whatever a crawl
+Everything walked lands in `.agents/screen-map/map.json` as `observed` edges, beside whatever a crawl
 already found. Controls that were on screen but never pressed are recorded `unexplored`, so the map
 still says what else is there.
 

@@ -55,7 +55,7 @@ directories yourself.
 - [`skills/peer-review/`](skills/peer-review/) — second-opinion review of
   plans, specs, or design choices via one or more reviewer CLIs (`codex`,
   `claude`, `opencode`, `agy`). Multiple reviewers run in
-  parallel; saves each review to `<repo>/.peer-review/reviews/`. Invoked by
+  parallel; saves each review to `<repo>/.agents/peer-review/reviews/`. Invoked by
   `/peer-review` in Claude Code or natural-language ask in Codex.
 - [`skills/ui-audit/`](skills/ui-audit/) - visual QA gate for frontend work,
   built on **measure-don't-eyeball**: a deterministic browser-injected audit
@@ -100,8 +100,10 @@ directories yourself.
   cannot delete the directory — measured to defeat both retry and rename during the
   run. That empty residue exits zero and is reclaimed by the next **start** under the
   same name, so it never retires a worktree name. Isolation extends past the branch:
-  **start** also reserves a block of ten ports per worktree through a per-user registry,
-  guarded by an OS lock and IPv4/IPv6 bind checks. Python 3.10+ is required for allocation.
+  **start** also reserves a block of ten ports per worktree through a per-user registry
+  (`~/.agents/worktree-cycle/ports.json`, moved once from the older `~/.cache/worktree-cycle/`),
+  guarded by an OS lock and IPv4/IPv6 bind checks. The `.worktrees/` directory ignores itself
+  (start writes a `.gitignore` holding `*` there), so no repository needs a `.gitignore` entry. Python 3.10+ is required for allocation.
   **start** also copies the gitignored files a `.worktreeinclude` names (the file Claude
   Code, Codex and worktrunk read) and runs `git config worktree-cycle.setup` in the new
   worktree with its path, base and port block. **finish** keeps a squashed branch's tip under
@@ -115,7 +117,7 @@ directories yourself.
   isolation buys nothing while every worktree's dev server fights for :5173. Never pushes.
 - [`skills/screen-map/`](skills/screen-map/README.md) — an agent-readable map of a web
   app: which screens exist and the concrete action that moves between any two. Two
-  things write it (`.screen-map/map.json`): `crawl` walks the app itself, and `record`
+  things write it (`.agents/screen-map/map.json`): `crawl` walks the app itself, and `record`
   **attaches to a browser somebody else is driving** — Playwright over CDP, dom-picker,
   a person — and files what they reach. Recording is how the screens behind a login or a
   form submit get mapped at all, since a crawl refuses to press them. Every entry carries

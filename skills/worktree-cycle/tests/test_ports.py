@@ -116,5 +116,86 @@ class PortReservations(unittest.TestCase):
         self.assertFalse((self.root / 'one' / 'worktree-ports').exists())
 
 
+class DefaultRegistryLocation(unittest.TestCase):
+    """The registry without WORKTREE_CYCLE_PORT_REGISTRY, under a throwaway home."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='port-registry-home-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.home = self.root / 'home'
+        self.home.mkdir()
+        env = {k: v for k, v in os.environ.items() if k != 'WORKTREE_CYCLE_PORT_REGISTRY'}
+        self.env = {**env, 'HOME': str(self.home), 'USERPROFILE': str(self.home)}
+        # These tests write to the default location. Refuse to run unless that is the fake home,
+        # or they would move the developer's real registry.
+        seen = subprocess.run([sys.executable, '-c', 'from pathlib import Path; print(Path.home().resolve())'],
+                              env=self.env, capture_output=True, text=True).stdout.strip()
+        if Path(seen) != self.home:
+            self.fail(f'Path.home() is {seen}, not the test home; refusing to touch it')
+        self.registry = self.home / '.agents' / 'worktree-cycle' / 'ports.json'
+        self.legacy = self.home / '.cache' / 'worktree-cycle' / 'ports.json'
+
+    def reserve(self, name, env=None):
+        git_dir = self.root / name
+        git_dir.mkdir(exist_ok=True)
+        return subprocess.run([sys.executable, str(SCRIPT), '--repo', str(git_dir), '--branch', 'feature',
+                               '--git-dir', str(git_dir)], env=env or self.env, capture_output=True, text=True)
+
+    def reserved_row(self, name, base):
+        git_dir = self.root / name
+        git_dir.mkdir()
+        (git_dir / 'worktree-ports').write_text(f'WORKTREE_PORT_BASE={base}\n', encoding='utf-8')
+        return {'git_dir': str(git_dir), 'base': base}
+
+    def write(self, path, rows):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rows), encoding='utf-8')
+
+    def bases(self, path):
+        return sorted(row['base'] for row in json.loads(path.read_text(encoding='utf-8')))
+
+    def test_registry_lives_under_agents(self):
+        result = self.reserve('one')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.bases(self.registry), [int(result.stdout)])
+        self.assertTrue(self.registry.with_suffix('.lock').exists())
+        self.assertFalse((self.home / '.cache').exists())
+        self.assertEqual(result.stderr, '')
+
+    def test_legacy_registry_is_moved_once(self):
+        self.write(self.legacy, [self.reserved_row('old', 29990)])
+        first = self.reserve('one')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn('port registry moved', first.stderr)
+        self.assertFalse(self.legacy.exists())
+        self.assertEqual(self.bases(self.registry), sorted([29990, int(first.stdout)]))
+        second = self.reserve('two')
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(second.stderr, '')
+        self.assertEqual(len(self.bases(self.registry)), 3)
+
+    def test_both_registries_use_the_new_one_and_report_the_old(self):
+        self.write(self.registry, [self.reserved_row('new', 29980)])
+        self.write(self.legacy, [self.reserved_row('old', 29990)])
+        before = self.legacy.read_bytes()
+        result = self.reserve('one')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('old port registry remains', result.stderr)
+        self.assertEqual(self.legacy.read_bytes(), before)
+        self.assertEqual(self.bases(self.registry), sorted([29980, int(result.stdout)]))
+
+    def test_override_leaves_the_legacy_registry_alone(self):
+        self.write(self.legacy, [self.reserved_row('old', 29990)])
+        before = self.legacy.read_bytes()
+        override = self.root / 'override.json'
+        result = self.reserve('one', {**self.env, 'WORKTREE_CYCLE_PORT_REGISTRY': str(override)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, '')
+        self.assertEqual(self.legacy.read_bytes(), before)
+        self.assertTrue(override.exists())
+        self.assertFalse(self.registry.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,11 +1,11 @@
 # Building a map
 
-How to write `.screen-map/config.json` and run `crawl`. Read it before the first crawl of an
+How to write `.agents/screen-map/config.json` and run `crawl`. Read it before the first crawl of an
 app, or when a crawl runs out of budget, cannot get past a login or overlay, or maps an editor
 as one screen.
 
 1. Confirm the target is a disposable local environment with data the user is willing to lose.
-2. Write `.screen-map/config.json` in the app repository:
+2. Write `.agents/screen-map/config.json` in the app repository:
 
    ```jsonc
    {
@@ -87,8 +87,8 @@ as one screen.
 4. Crawl:
 
    ```bash
-   node /path/to/skills/screen-map/scripts/screen-map.mjs crawl --config .screen-map/config.json
-   node /path/to/skills/screen-map/scripts/screen-map.mjs crawl --config .screen-map/config.json --allow-mutating
+   node /path/to/skills/screen-map/scripts/screen-map.mjs crawl --config .agents/screen-map/config.json
+   node /path/to/skills/screen-map/scripts/screen-map.mjs crawl --config .agents/screen-map/config.json --allow-mutating
    ```
 
    `crawl` writes `map.json` and `map.md` next to the `--config` file, not into the working

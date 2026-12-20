@@ -521,6 +521,41 @@ else
   fail "full-page screenshot is captured, stale runner screenshots are cleared, other files are kept" "$(head -c 300 "$WORK/err")"
 fi
 
+# ---- default output directory: .agents/ui-audit with a .gitignore of its own ----
+# Run from a fresh repository with no --out-dir: the artifacts land in .agents/ui-audit and
+# git sees nothing, so no repository has to list the directory itself.
+DEFAULT_REPO="$WORK/default-out"
+mkdir -p "$DEFAULT_REPO"
+git -C "$DEFAULT_REPO" init -q
+OUT_CFG="$(config_file "{\"routes\":[\"/clean.html\"],\"viewports\":[$M_VP],$BASE_CFG}")"
+(cd "$DEFAULT_REPO" && node "$RUNNER" "http://127.0.0.1:$PORT" --config "$OUT_CFG" --no-screenshots >"$WORK/out" 2>"$WORK/err")
+EC=$?
+assert_exit "an audit without --out-dir completes" 0
+if [ -s "$DEFAULT_REPO/.agents/ui-audit/findings.json" ] \
+  && [ "$(cat "$DEFAULT_REPO/.agents/ui-audit/.gitignore")" = "*" ] \
+  && [ -z "$(git -C "$DEFAULT_REPO" status --porcelain --untracked-files=all)" ]; then
+  pass "default out-dir is .agents/ui-audit, ignores itself, and leaves git status empty"
+else
+  fail "default out-dir is .agents/ui-audit, ignores itself, and leaves git status empty" \
+    "$(ls -a "$DEFAULT_REPO/.agents/ui-audit" 2>&1 | tr '\n' ' '; git -C "$DEFAULT_REPO" status --porcelain --untracked-files=all)"
+fi
+# A .gitignore the user already keeps there is theirs.
+printf 'findings.json\n' >"$DEFAULT_REPO/.agents/ui-audit/.gitignore"
+(cd "$DEFAULT_REPO" && node "$RUNNER" "http://127.0.0.1:$PORT" --config "$OUT_CFG" --no-screenshots >"$WORK/out" 2>"$WORK/err")
+EC=$?
+if [ "$EC" = 0 ] && [ "$(cat "$DEFAULT_REPO/.agents/ui-audit/.gitignore")" = "findings.json" ]; then
+  pass "an existing .gitignore in the default out-dir is kept as it is"
+else
+  fail "an existing .gitignore in the default out-dir is kept as it is" "exit $EC: $(cat "$DEFAULT_REPO/.agents/ui-audit/.gitignore")"
+fi
+# A directory the user names is theirs: no .gitignore is written into it.
+audit named-out "$OUT_CFG"
+if [ "$EC" = 0 ] && [ -s "$WORK/named-out/findings.json" ] && [ ! -e "$WORK/named-out/.gitignore" ]; then
+  pass "an explicit --out-dir gets no .gitignore"
+else
+  fail "an explicit --out-dir gets no .gitignore" "exit $EC: $(ls -a "$WORK/named-out" 2>&1 | tr '\n' ' ')"
+fi
+
 PROFILES_AFTER=""
 for _attempt in 1 2 3 4 5 6 7 8 9 10; do
   PROFILES_AFTER="$(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'ui-audit-profile-*' | wc -l)"

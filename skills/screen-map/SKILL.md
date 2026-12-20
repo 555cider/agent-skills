@@ -17,7 +17,7 @@ Use the user's language in reports.
 
 ## Non-negotiable rules
 
-- **Read before crawling.** If `.screen-map/map.json` exists, answer from `route`, `state`, and
+- **Read before crawling.** If `.agents/screen-map/map.json` exists, answer from `route`, `state`, and
   `actions`. Crawling is expensive and changes data; do not re-crawl to answer a question the map
   already answers.
 - **Never crawl a host outside `allowHosts`.** The default is `localhost` and `127.0.0.1`. Widening
@@ -42,8 +42,8 @@ Use the user's language in reports.
 ## Answering "how do I get to X"
 
 **Run from the app repository, calling the script by absolute path.** The script lives in this
-skill directory but resolves `.screen-map/` against the working directory, and freshness is judged
-by the git commit of the directory holding the map — so a command run from the skill directory
+skill directory but resolves `.agents/screen-map/` against the working directory, and freshness is
+judged by the git commit of the directory holding the map — so a command run from the skill directory
 looks for a map that is not there and exits `1 no map at …`.
 
 ```bash
@@ -53,9 +53,17 @@ node /path/to/skills/screen-map/scripts/screen-map.mjs route --to '/announcement
 ```
 
 If changing directory is not an option, point every command at the map instead: `--dir <path>`
-names the `.screen-map` directory, `--map <path>` names `map.json` outright. Both accept relative
-paths, resolved against the working directory. `crawl` takes neither — it writes beside its
-`--config` file.
+names the map directory (default `.agents/screen-map`), `--map <path>` names `map.json`
+outright. Both accept relative paths, resolved against the working directory. `crawl` takes
+neither — it writes beside its `--config` file.
+
+A map from an older version sits in `.screen-map/`. The first command that uses the default
+moves it to `.agents/screen-map/` (`git mv` when tracked, so the move is staged: commit it) and
+says so on stderr; the old place is never read. When both exist the new one is used and the
+leftover is named: delete it. `storage-state.json` is added to the moved directory's
+`.gitignore`. The move does not make the map stale, unless the repository `.gitignore` ignores
+`.screen-map` as a whole: the new place then reads as untracked, so change that rule to
+`.agents/screen-map` as the stderr line says.
 
 `route` returns the ordered steps, a pasteable Playwright snippet, `confidence`, and `evidence`.
 Execute those steps with whatever browser tooling is at hand. If a step fails, stop trusting the

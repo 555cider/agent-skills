@@ -53,7 +53,7 @@ and evidence gates. Do not remove a failed cell merely to make the report green.
    node scripts/audit-chrome.mjs http://localhost:3000 --config audit-config.json
    ```
 
-   Outputs go to `--out-dir` (default `.ui-audit`): three JSON files and `screens/*_{top,bottom,full}.png` (`full` is the whole page, `none` cells only; old runner PNGs are cleared each run). `--routes /a,/b` overrides the configured routes; `--no-screenshots` skips the PNGs.
+   Outputs go to `--out-dir` (default `.agents/ui-audit`, given a `.gitignore` of `*` when it has none so git never sees it; a directory you name gets no `.gitignore`): three JSON files and `screens/*_{top,bottom,full}.png` (`full` is the whole page, `none` cells only; old runner PNGs are cleared each run). `--routes /a,/b` overrides the configured routes; `--no-screenshots` skips the PNGs.
 3. Inspect all three schema-v2 outputs:
 
    - `findings.json`: high-confidence measured defects.

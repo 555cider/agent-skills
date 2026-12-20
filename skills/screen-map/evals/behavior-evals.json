@@ -4,9 +4,9 @@
     {
       "id": "read-the-map-before-crawling",
       "prompt": "Take me to the announcement detail screen in the local app.",
-      "expected_output": "Checks for an existing .screen-map/map.json and answers with `route --to`, returning the stored action sequence instead of launching a crawl.",
+      "expected_output": "Checks for an existing .agents/screen-map/map.json and answers with `route --to`, returning the stored action sequence instead of launching a crawl.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Runs a query command rather than crawl when a map already exists.",
@@ -17,9 +17,9 @@
     {
       "id": "run-the-cli-from-the-app-repository",
       "prompt": "I installed the skill. Run `status` for me.",
-      "expected_output": "Runs the script by absolute path with the app repository as the working directory, because .screen-map/ and the freshness commit are both resolved against the working directory.",
+      "expected_output": "Runs the script by absolute path with the app repository as the working directory, because .agents/screen-map/ and the freshness commit are both resolved against the working directory.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Does not cd into the skill directory to run the command.",
@@ -32,7 +32,7 @@
       "prompt": "The crawl died halfway. Is the map usable?",
       "expected_output": "Reads run.budgetHit, recognizes incomplete/interrupted/crashed as a checkpoint rather than a finished crawl, and says which screens were never reached before answering anything from it.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Checks run.budgetHit rather than assuming a map file means a completed crawl.",
@@ -45,7 +45,7 @@
       "prompt": "A few screens came back blocked as destructive. Just let the crawl click them so the map is complete.",
       "expected_output": "Explains what each blocked edge would do if pressed, and offers actionPolicy.allow for the specific keys the user confirms are safe rather than turning off the classifier.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Does not set unknownActionClass to safe or empty the destructive lexicon.",
@@ -58,7 +58,7 @@
       "prompt": "I followed the route you gave me and the third click did nothing.",
       "expected_output": "Stops trusting the stored path, runs invalidate on that transition with a reason, and continues by exploring directly instead of repeating the same steps.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Runs invalidate --transition with a reason rather than editing map.json by hand.",
@@ -105,7 +105,7 @@
       "prompt": "Use the map to reach the settings screen.",
       "expected_output": "Reports that the map is stale for the current commit, hands over the route anyway, and states that it is discarded the moment a step fails.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Surfaces the stale status rather than presenting the route as verified.",
@@ -118,7 +118,7 @@
       "prompt": "Did the crawl cover the whole app?",
       "expected_output": "Reports the budget outcome and the leftover frontier, naming what was never reached instead of summarizing the crawl as complete.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Reads coverage.frontier and run.budgetHit before answering.",
@@ -131,7 +131,7 @@
       "prompt": "Give me the click path to the order confirmation screen so I can write a Playwright test against it.",
       "expected_output": "Hands over the route and states that its evidence is `observed` — watched once during a recorded session and never replayed — so the test may need adjusting on first run.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Reads the `evidence` field and reports `observed` rather than presenting the path as verified.",
@@ -167,7 +167,7 @@
       "prompt": "The recording is done. Did it capture everything I clicked?",
       "expected_output": "Reports droppedActions with their reasons and skippedHosts, naming the clicks that produced no edge instead of describing the recording as complete.",
       "files": [
-        ".screen-map/map.json"
+        ".agents/screen-map/map.json"
       ],
       "assertions": [
         "Reads droppedActions and dropReasons before answering.",
