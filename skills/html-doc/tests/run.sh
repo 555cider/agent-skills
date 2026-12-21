@@ -228,6 +228,10 @@ printf ':::tabs{.toggle}\n+++ 가\n가.\n+++ 나\n나.\n+++ 다\n다.\n+++ 라\n
 expect_error tabs-toggle-many ":::tabs{.toggle} is for two or three"
 printf ':::tabs{.toggle}\n+++ 하나\n하나.\n:::\n' | doc tabs-toggle-one
 expect_error tabs-toggle-one ":::tabs{.toggle} is for two or three"
+printf ':::tabs{.pages}\n+++ 결과\n### 요약\n본문.\n+++ 방법\n### 기준\n본문.\n:::\n' | doc tabs-pages
+expect_markup ":::tabs{.pages} draws page tabs" tabs-pages 'class="tabs pages"' 1
+printf -- '---\ntitle: 발표\nlayout: slides\n---\n\n## 첫 장 {icon=flag}\n\n:::tabs{.pages}\n+++ 가\n가.\n+++ 나\n나.\n:::\n' >"$WORK/pages-deck.md"
+expect_error pages-deck ":::tabs{.pages} is for a document"
 printf ':::tabs{.toggle}\n+++ 지금\n:::arch\n+++ 화면 | 앱\n+++ 저장소 | 표\n- 앱 -> 표\n:::\n+++ 계획\n:::arch\n+++ 화면 | 앱\n+++ 저장소 | 새 표:new\n- 앱 -> 새 표 | new\n:::\n:::\n' | doc tabs-nested-arch
 expect_markup ":::arch layers inside a tab stay in the figure" tabs-nested-arch 'role="tab"' 2
 

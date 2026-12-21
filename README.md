@@ -195,7 +195,8 @@ directories yourself.
   request or console errors, and in the printed layout on a page that starts with a rule,
   a heading left at a page end or a short block split over pages, so the agent reads
   what the reader will see before handing over.
-  Parallel parts (options, platforms, results) go into tabs inside the page. The
+  Parallel parts (options, platforms, results) go into tabs inside the page, and long
+  material read topic by topic can become page tabs whose bar stays on screen. The
   same source with `layout: slides` becomes an HTML slide deck (arrow keys, swipe,
   overview, speaker notes, full screen, one slide per PDF page), and the renderer fails
   on any slide whose content does not fit. Not for application UI, product mockups,

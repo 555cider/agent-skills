@@ -123,6 +123,9 @@ layout: slides
 끝
 `);
   execFileSync(py, [join(ROOT, 'scripts/build.py'), join(work, 'deck.md'), '-o', join(work, 'deck.html'), '--strict'], { stdio: 'inherit' });
+  const filler = Array.from({ length: 60 }, (_, i) => `문단 ${i + 1}.`).join('\n\n');
+  writeFileSync(join(work, 'pages.md'), `---\ntitle: 페이지 탭 시험\ntoc: off\n---\n\n:::tabs{.pages}\n+++ 결과\n### 요약\n\n${filler}\n+++ 방법\n### 기준\n\n${filler}\n:::\n`);
+  execFileSync(py, [join(ROOT, 'scripts/build.py'), join(work, 'pages.md'), '-o', join(work, 'pages.html'), '--strict'], { stdio: 'inherit' });
 
   chrome = await launchChrome({ args: ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions'], profilePrefix: 'html-doc-interact-', timeoutMs: 45000 });
   cdp = await CDP.connect(chrome.wsUrl);
@@ -291,6 +294,13 @@ layout: slides
     await sleep(60);
   };
   const at = () => js(`return [document.querySelector('.deck-ui .count').textContent, location.hash, document.querySelector('.slide.on').id]`);
+  await open(pathToFileURL(join(work, 'pages.html')).href);
+  await js(`window.scrollTo({ top: 2500, behavior: 'instant' })`);
+  await sleep(100);
+  check('page tab bar stays at the top while scrolling', await js(`return Math.abs(document.querySelector('.tabs.pages>[role=tablist]').getBoundingClientRect().top) < 2`));
+  await js(`document.querySelectorAll('.tabs.pages [role=tab]')[1].click()`);
+  await sleep(100);
+  check('switching a page from far down shows its start', await js(`const r = document.querySelector('.tabs.pages').getBoundingClientRect(); return r.top > -2 && r.top < 40 && !document.querySelectorAll('.tabs.pages>[role=tabpanel]')[1].hidden`));
   await open(deck);
   check('deck opens on the cover', (await at()).join('|') === '1 / 5||s1' || (await at()).join('|') === '1 / 5|#1|s1', JSON.stringify(await at()));
   check('previous is disabled on the first slide', await js(`return document.querySelector('[data-act=prev]').disabled`));

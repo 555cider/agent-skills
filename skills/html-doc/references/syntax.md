@@ -116,6 +116,12 @@ tab strip, which reads as open-ended; use it where the reader compares those vie
 as every section's opening. A box around each tab set shows how far the tabs reach (not in slides).
 A nested container (a figure, table, fold) inside a tab keeps its own `+++` lines.
 
+`:::tabs{.pages}` turns the whole document into pages: put it at the top level after the
+introduction, one `+++ label` per page (결과 · 영역별 상세 · 방법), `###` headings inside. The tab
+bar stays at the top of the window while the reader scrolls, switching a page from further
+down jumps back to its start, and print starts each page on a new sheet under its label. Set
+`toc: off` (the tab bar is the contents). Not in slides.
+
 ```
 :::cards
 - 9 | 반영 | 1~6, 8, 10, 12번 | ok

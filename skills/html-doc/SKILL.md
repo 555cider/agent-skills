@@ -49,7 +49,7 @@ variants with one outline go in one section's tabs, their comparison above.
 
 Answer first: a decision you need goes in `ask:` at the top; the first section shows
 the answer itself (that first visual), not a description or index of it. Say each fact once.
-A document is one scrolling page with contents; `layout: slides` (section 5) only when presented.
+A document is one scrolling page with contents; long material read topic by topic (결과 · 영역별 상세 · 방법) may instead be page tabs, `:::tabs{.pages}`, whose bar stays on screen. `layout: slides` (section 5) only when presented.
 
 ## 3. Write the source
 
