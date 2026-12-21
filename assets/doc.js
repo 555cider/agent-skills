@@ -64,8 +64,13 @@ $('.tabs').forEach((box, n) => {
     if (focus) tabs[i].focus();
     if (store && box.dataset.group) store.setItem('share-doc:tab:' + box.dataset.group, tabs[i].textContent.trim());
   };
+  const pages = box.classList.contains('pages');
   tabs.forEach((t, i) => {
-    t.addEventListener('click', () => pick(i));
+    t.addEventListener('click', () => {
+      pick(i);
+      // 페이지 탭: 내려 읽던 자리에서 바꾸면 새 페이지의 처음부터 보이게 탭 줄 위치로 올림.
+      if (pages && box.getBoundingClientRect().top < 0) box.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
     t.addEventListener('keydown', e => {
       const d = { ArrowRight: 1, ArrowLeft: -1, Home: -i, End: tabs.length - 1 - i }[e.key];
       if (d !== undefined) { e.preventDefault(); pick((i + d + tabs.length) % tabs.length, true); }

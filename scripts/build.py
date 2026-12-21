@@ -879,7 +879,10 @@ def container(doc, name, label, attrs, lines, base):
                          f'<div class="print-label">{inline(doc, lb)}</div>{blocks(doc, body, base)}</div>'
                          for k, (lb, body) in enumerate(parts))
         group = f' data-group="{html.escape(attrs["group"])}"' if attrs.get("group") else ""
-        cls = "tabs toggle" if "toggle" in attrs.get("class", []) else "tabs"
+        klass = attrs.get("class", [])
+        cls = "tabs toggle" if "toggle" in klass else "tabs pages" if "pages" in klass else "tabs"
+        if cls == "tabs pages" and doc.slides:
+            doc.err(":::tabs{.pages} is for a document; a deck already has one slide per ## section")
         if cls == "tabs toggle" and not 2 <= len(parts) <= 3:
             doc.err(":::tabs{.toggle} is for two or three mutually exclusive views; use plain tabs")
         return f'<div class="{cls}"{group}><div role="tablist">{tabs}</div>{panels}</div>'
