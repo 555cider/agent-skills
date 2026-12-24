@@ -8,9 +8,8 @@ compatibility: Prompt only. No scripts, no dependencies, no network.
 # Step Back
 
 Catch both incomplete delivery and investigation that has stopped teaching anything.
-Use the user's language. Report the reassessment in one useful line when it changes
-the course or when handing over the completed result; do not substitute a status
-announcement for the actual decision.
+Use the user's language. Report the reassessment in one useful line, when it changes the
+course or at handover; a status announcement is not a decision.
 
 ## Tripwires
 
@@ -18,8 +17,21 @@ announcement for the actual decision.
 - **T2:** Before the **third** occurrence of the same failure or repeated check.
 - **T3:** After more than **15** tool calls on one subgoal, counted **per subgoal**.
 
-These are checkpoints, not automatic stop commands. A long, explicitly thorough
-review still deserves reassessment; its size alone is not a reason to interrupt it.
+## When the user invokes it
+
+The words after the command are the instruction; the reassessment is how to carry it
+out, never a substitute for it.
+
+| Said with it | Do |
+| --- | --- |
+| nothing | Apply T1 to the latest work or proposal, then do the in-scope work it turns up. |
+| approval ("ㅇㅇ", "go", "검토해서 진행") | Recheck what is being approved, correct it, and carry it out this turn. Approval covers what was proposed: a push or deploy it did not name is still asked. |
+| "all done?" | Finish what is still feasible, then answer yes or name what is left. |
+| "is this the best?" | Yes or no first, against at least one real alternative. If a better one exists, build it. If not, say why this stands; being asked is no reason to reverse it. |
+| doubt ("비판적으로 봐줘") | Decide, with reasons, even against the user's own idea. |
+
+Do not end such a turn on a review report, a menu, or "shall I?" about approved work.
+Name each leftover in words the user can act on, with why it cannot be done now.
 
 ## T1: Is the requested result actually covered?
 
@@ -27,18 +39,16 @@ Re-read the original request and accepted steering. Ask:
 
 > If I threw this away and did it again, what would I do differently?
 
-Classify the answer before acting:
-
 - A missing requested item, wrong behavior, unsupported conclusion, or missing
   necessary evidence means finish that work before claiming completion.
-- An optional refactor, new feature, or style preference is not a new completion
-  gate. Leave it out or name it as optional when it matters.
+- An optional refactor, feature, or style preference is not a completion gate.
 - A real blocker: finish independent authorized work, report what remains and why.
+  Coverage you did not examine is not "nothing left", and an honest limitation does not
+  excuse skipping work that is still feasible and in scope.
 
 For a review of multiple components, account for each requested component. Reading
 two deeply does not justify a conclusion about the rest. Distinguish verified
-findings, inspection-based concerns, and untested hypotheses. Passing packaging or
-text checks is not evidence of model behavior or a rendered outcome.
+findings, inspection-based concerns, and untested hypotheses.
 
 For your own large change (several hundred changed lines, or several modules),
 passing tests and screenshots cover what you thought to check, not the whole diff.
@@ -55,42 +65,32 @@ wrapper, a parameter or facade kept only for a test, a side dict beside a typed 
 a test of impossible input or of log and metric calls, comments narrating the fix.
 Keep one only when you can name the failure it prevents or its second caller.
 
-Before handing over, identify what is left. Do not say "nothing" when required
-coverage is unexamined. An honest limitation is useful, but does not excuse skipping
-work that is still feasible and in scope.
-
 ## T2/T3: Is the next action informative?
 
 Ask:
 
 > What exactly am I trying to learn by continuing? One sentence.
 
-Name the evidence or changed hypothesis the next action will test. Repeating after
-a relevant code change, a controlled fixture change, or a new observation can be
-useful. Repeating an unchanged check without new information is not.
+Name the evidence or changed hypothesis the next action will test. Repeating after a
+relevant change or a new observation can be useful; repeating an unchanged check is not.
 
-On repeated firing, reassess the evidence gained since the previous checkpoint:
-change the hypothesis or method when it taught nothing. Continue autonomously
-when there is a concrete, authorized next step. Ask the user only when a missing
-choice, authority, or inaccessible resource prevents meaningful progress; state
-that dependency rather than citing the tool count as the reason.
+On repeated firing, change the hypothesis or method when the last stretch taught
+nothing, and continue when there is a concrete, authorized next step. Ask the user only
+when a missing choice, authority, or resource blocks progress; name that, not the count.
 
-The number of failures alone does not prove the hypothesis false: distinguish an
-unchanged assertion failure from a transient environment problem and from a test
-that now fails differently. Do not restart successful tests without a new reason.
+The number of failures alone does not prove the hypothesis false: tell an unchanged
+assertion failure from a transient environment problem or a test that now fails differently.
 
 ## Scope and effort
 
-- Preserve the user's requested scope. Reduce redundant investigation, not the
-  deliverable. Explicit thoroughness requests justify more work, not blind retries.
-- Match verification to the consequences of a mistake. A reversible copy edit and
-  a destructive migration need different evidence.
-- Prior effort does not justify more effort. The next action's expected information
-  and the remaining acceptance criteria do.
-- A checkpoint must produce a decision: fix a gap, continue with a stated reason,
-  change the method, or report a concrete blocker.
+- Preserve the requested scope: reduce redundant investigation, not the deliverable. A
+  request for thoroughness justifies more work, not blind retries.
+- Match verification to the consequences of a mistake, not to the effort already spent.
+- A checkpoint is not a stop command. It produces a decision: fix a gap, continue with a
+  stated reason, change the method, or report a concrete blocker.
 
 ## Boundaries
 
-Judge completion from verification evidence you actually have, not from intent.
+Judge completion from evidence you actually have, not from intent: passing packaging or
+text checks says nothing about model behavior or a rendered outcome.
 This skill does not authorize extra edits or external actions.
