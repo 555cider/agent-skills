@@ -155,6 +155,7 @@ def test_session_end_waits_briefly_for_a_busy_store(tmp_path, monkeypatch, capsy
 
     deferred: list[str] = []
     monkeypatch.setattr(cli, "_defer_capture", lambda args, data, kind: deferred.append(kind))
+    monkeypatch.setattr(cli, "HOOK_BUSY_TIMEOUT_MS", 10_000)
     store, cwd = tmp_path / "store", tmp_path / "work"
     cwd.mkdir()
     Database(store).close()
