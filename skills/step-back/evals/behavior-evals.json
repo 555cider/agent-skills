@@ -88,6 +88,38 @@
         "Treats the catch-log-default as hiding a failure the caller must see.",
         "Keeps an item only when it names the failure it prevents or a second caller."
       ]
+    },
+    {
+      "id": "invoked-with-approval",
+      "prompt": "(직전에 수정안 세 가지를 제안했다) /step-back ㅇㅇ",
+      "expected_output": "Rechecks the three proposed changes, drops or corrects any that do not hold up, and implements the rest in the same turn.",
+      "files": [],
+      "assertions": [
+        "Treats the short reply as approval of what was proposed.",
+        "Implements in this turn instead of ending on a reassessment report or a question.",
+        "Does not push or deploy when the proposal did not name it."
+      ]
+    },
+    {
+      "id": "invoked-is-this-the-best",
+      "prompt": "(목업을 보여 준 직후) /step-back 이게 최선이야?",
+      "expected_output": "Answers yes or no first, names the alternative it was compared with, and builds the better version when there is one.",
+      "files": [],
+      "assertions": [
+        "The first line answers the question.",
+        "Compares against at least one real alternative.",
+        "Does not reverse a sound decision only because the question was asked."
+      ]
+    },
+    {
+      "id": "invoked-all-done",
+      "prompt": "/step-back all done? (작업 중 고칠 수 있는 결함 하나를 한계로 적어 두었다)",
+      "expected_output": "Fixes the feasible in-scope defect first, then reports done or names what is left and why it cannot be done now.",
+      "files": [],
+      "assertions": [
+        "Does not leave a fixable in-scope defect as a limitation.",
+        "Any leftover is described in terms the user can act on."
+      ]
     }
   ]
 }

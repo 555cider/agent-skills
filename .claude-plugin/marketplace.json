@@ -86,7 +86,7 @@
       "name": "step-back",
       "source": "./skills/step-back",
       "skills": ["."],
-      "version": "1.3.0",
+      "version": "1.4.0",
       "author": { "name": "555cider" },
       "license": "MIT",
       "description": "Countable tripwires that force a reassessment before work is declared done, and before effort stops being proportional to the job.",

@@ -156,7 +156,8 @@ directories yourself.
   "what am I trying to learn, in one sentence?". Each checkpoint distinguishes missing
   requested work from optional improvements. Repeated firing changes the method when
   evidence has stopped advancing; only a real missing decision or authority goes to the
-  user, not the count alone. Prompt only — no
+  user, not the count alone. Invoked by hand with a short reply ("go", "all done?", "is this
+  the best?"), it carries that reply out after the recheck instead of ending on a report. Prompt only — no
   scripts, no hooks — and explicitly not permission to narrow the scope the user
   asked for.
 - [`skills/shrink-test-input/`](skills/shrink-test-input/) — a sample file the user
