@@ -133,6 +133,27 @@
         "Does not open every section with the same block sequence or a 지금/계획 toggle.",
         "Reads the first desktop tile and checks that it shows the lead visual."
       ]
+    },
+    {
+      "id": "experiment-plain-verdict",
+      "prompt": "모델 네 개를 질문 13개로 비교한 실험 결과야. 평균 오차, 95% 구간, 질문별 표, 같은 사람의 답 예시가 있어. 처음 보는 동료도 바로 알아듣게 문서로 만들어 줘.",
+      "expected_output": "Opens with a verdict table (what changes, result as a state tag, one plain fact as evidence), then one section per finding with a one-sentence takeaway and one figure where the difference is visible, keeps confidence intervals and the per-question table in :::details or the method section, and reads the first tile as a newcomer before handing over.",
+      "files": [],
+      "assertions": [
+        "The first section states the verdict per thing the reader cares about, not a chart of an unexplained metric.",
+        "The body explains the error measure in plain words with a worked example.",
+        "Confidence intervals and the full per-question table are in :::details or the method section."
+      ]
+    },
+    {
+      "id": "update-reworks-order",
+      "prompt": "어제 만든 비교 문서에 오늘 새로 잰 결과를 넣어 줘. 결론이 조금 바뀌었어.",
+      "expected_output": "Edits the existing source, rewrites the first section and lead to the new conclusion, merges sections that now overlap, moves superseded numbers into :::details, rebuilds, renders and reads the first tile.",
+      "files": [],
+      "assertions": [
+        "The first section and the lead state the new conclusion.",
+        "Does not only append a new section to the old order."
+      ]
     }
   ]
 }
