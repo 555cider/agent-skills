@@ -47,6 +47,14 @@ ancestor:
 <skill-dir>/bin/plan-graph tree checkout-recovery
 ```
 
+- Write a piece down to its implementation steps in the pass that creates it. A
+  piece that is only a title still has to be designed by whoever picks it up.
+- A piece is small enough when one session can finish it and land it as one
+  change: about seven steps at most, with a command or an observable result
+  under Acceptance.
+- Stop splitting once three or more pieces are `Ready` and unclaimed, and
+  implement those first. Plans written far ahead go stale before anyone starts
+  them.
 - A parent stays `waiting` while any child is active and cannot be closed,
   dropped, or abandoned until its children are done (`active_children`). Close
   the pieces, then fill and close the parent.
