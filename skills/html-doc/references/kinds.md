@@ -63,10 +63,14 @@ Use `review: on`. `meta` may add status (초안·검토 중·확정·폐기) and
 Reader: someone choosing. Lead with the recommendation.
 
 1. 추천 `check-circle`: recommendation and the one or two facts it rests on. (This is
-   the reader's answer, not a habit "결론" at the end.)
+   the reader's answer, not a habit "결론" at the end.) When the question is whether to switch
+   or change something: a table `달라지는 것 | 결과 | 근거`, one row per thing the reader cares
+   about, 결과 as a state tag (좋아짐·그대로·나빠짐), 근거 as one plain fact.
 2. 비교표 `table`: candidates as rows, criteria as columns; measured values right-aligned
    with units; each claim tagged 측정·가정·미정 where it matters.
-3. One section per deciding criterion with the evidence (charts as `:::bars`); the
+3. One section per deciding criterion: one sentence with the finding, then one figure that shows
+   it. For an experiment pick the cases where the difference is visible, with the reference value
+   marked (`| info`), and say they were picked; all cases go in `:::details` (charts as `:::bars`); the
    candidates on the two criteria that matter most as a `:::quadrant`.
 4. 조사 방법 `search`: sample, sources, date, baseline.
 

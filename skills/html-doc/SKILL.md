@@ -49,6 +49,7 @@ variants with one outline go in one section's tabs, their comparison above.
 
 Answer first: a decision you need goes in `ask:` at the top; the first section shows
 the answer itself (that first visual), not a description or index of it. Say each fact once.
+A chart of a metric the reader must first learn is evidence: the verdict (`정확도 그대로, 말투 좋아짐`) goes above it.
 A document is one scrolling page with contents; long material read topic by topic (결과 · 영역별 상세 · 방법) may instead be page tabs, `:::tabs{.pages}`, whose bar stays on screen. `layout: slides` (section 5) only when presented.
 
 ## 3. Write the source
@@ -66,6 +67,8 @@ Writing rules, which the build partly checks:
   catchphrase, no forced line break. The lead states the result in plain words.
 - **Topics, not sentences, as headings.** `## 설치`, not `## 설치하는 방법을 알아봅니다`.
   No habit sections (개요, 한계, 확인 방법, 결론, 마치며) unless the reader needs them.
+- **Plain words in the body.** `실제와 빗나간 크기` with one worked example, not `평균 거리`; `우연으로도 생기는 차이`
+  in the body, the confidence interval and per-item tables in `:::details` or the method section.
 - **Short and factual.** Bulleted facts ending in nouns or `~함/~임` style, one claim per
   line. Reasons and edge cases go into `:::notes` or `:::details`, not into the steps.
 - **Procedures:** one action per step, what appears afterwards as `->`, branches as
@@ -73,7 +76,7 @@ Writing rules, which the build partly checks:
 - **Numbers and dates:** measured values with units, right-aligned table columns,
   `YYYY-MM-DD`. Mark unmeasured claims as such instead of rounding them into fact;
   a value the material does not give stays out or is tagged `:off[미확인]`.
-- **Colour is data.** State tags only for states someone can act on; no coloured cell
+- **Colour is data.** State tags only for verdicts and states someone can act on; no coloured cell
   backgrounds for magnitude (use `:::bars` or sort the table).
 - **Screenshots show the part you talk about.** Crop to that region so its text is
   readable at the column width (about 820 px); a whole page shrunk into the column is
@@ -81,9 +84,8 @@ Writing rules, which the build partly checks:
 
 ## 4. Use the page, not just the paper
 
-Add interaction where it lets the reader do something a printout cannot. Every
-interactive element still prints sensibly; never make content reachable only by
-interaction that print cannot show.
+Add interaction where it lets the reader do something a printout cannot; never make
+content reachable only by interaction that print cannot show.
 
 | Reader need | Use |
 |---|---|
@@ -96,18 +98,14 @@ A relationship no directive shows: inline SVG in a raw HTML block; no external l
 
 ## 5. Slides
 
-`layout: slides` turns the same source into a deck: a cover from the front matter, one
-slide per `##`, and a top-level `---` inside a section for a continuation slide. The
-reader flips with arrow keys, Space, swipe or the bar, `O` shows every slide, `N` the
-speaker notes (`:::speaker`), `F` full screen; the address keeps the slide (`#4`); the
-PDF has one slide per page. Same components, same look.
+`layout: slides` turns the same source into a deck: a cover from the front matter, one slide per `##`, and a
+top-level `---` inside a section for a continuation slide. Arrow keys, Space, swipe or the bar flip, `O` shows every slide,
+`N` the speaker notes (`:::speaker`), `F` full screen; the address keeps the slide (`#4`); the PDF has one slide per page.
 
-- One message per slide, the title says it. At most about five bullets; detail goes to
-  `:::speaker` or a following slide.
+- One message per slide, the title says it. At most about five bullets; detail goes to `:::speaker` or a following slide.
 - A slide is a fixed 960×540 canvas: content that does not fit is cut, and
   `render.mjs` fails with `slideOverflow`. Split the slide instead of shrinking text.
-- Use a document, not slides, when the reader reads alone and needs search, long
-  tables or memos.
+- Use a document, not slides, when the reader reads alone and needs search, long tables or memos.
 
 ## 6. Build, render, look
 
@@ -122,7 +120,8 @@ node <skill-dir>/scripts/render.mjs doc.html --shots <scratch-dir> [--pdf]
 - Read the tiles: the first desktop tile (does it show that one thing?), every tile with a component you used, the
   phone tiles, one dark tile; for slides, every `slide-k` image. When stderr says
   tiles were cut, rerun with `--max-tiles N` for the part you still need to see. Look for what a
-  reader trips on: a column too narrow for the longest text, a heading that does not
+  reader trips on: a first tile that does not tell a newcomer what was found and what to do (passing checks
+  do not show this), bars that all look alike, the main finding only in prose, a column too narrow for the longest text, a heading that does not
   say what follows, text that belongs in another section, a tag nobody can act on. Fix the source, rebuild, look again.
 - PDF: always for guides and whenever the user mentions print, PDF or sending it. `--pdf` also
   checks the A4 print layout: `lineBreaks` in state `print`, `pageBreaks` (a rule at a page top, a
@@ -133,4 +132,5 @@ node <skill-dir>/scripts/render.mjs doc.html --shots <scratch-dir> [--pdf]
 
 Give absolute paths to the HTML (and PDF), expanded (`C:\Users\…`, not `%TEMP%`), and keep the
 `.md` beside it so the next change is an edit and rebuild. To update a document, edit its source
-and rebuild; when only an old hand-made HTML exists, port it to a source first.
+and rebuild; when only an old hand-made HTML exists, port it to a source first. New findings: redo the
+first section and the order (section 2) and merge repeats instead of appending one more section.
