@@ -17,7 +17,6 @@ from .util import user_home as default_user_home
 
 
 INTEGRATION_MARKER = "agent-memory-v2-managed"
-LEGACY_INTEGRATION_MARKER = "agent-memory-managed"
 MANAGED_LAUNCHER_MARKER = "agent-memory-managed-launcher"
 OPENCODE_MARKER = "AGENT_MEMORY_OPENCODE_ADAPTER_V2"
 KNOWN_CONFLICT_TOKENS = ("remember-codex-bridge", "remember@")
@@ -192,10 +191,7 @@ def _is_managed_entry(value: Any) -> bool:
         return False
     return any(
         isinstance(item, dict)
-        and any(
-            marker in str(item.get("statusMessage", ""))
-            for marker in (INTEGRATION_MARKER, LEGACY_INTEGRATION_MARKER)
-        )
+        and INTEGRATION_MARKER in str(item.get("statusMessage", ""))
         and _is_agent_memory_hook_command(str(item.get("command", "")))
         for item in value["hooks"]
     )

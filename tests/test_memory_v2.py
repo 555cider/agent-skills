@@ -662,23 +662,24 @@ def test_harness_event_parity_and_safe_integration(tmp_path, monkeypatch):
     assert MemoryService.normalize_hook_kind("session.idle") == "session_end"
     merged = merge_hooks({"hooks": {"Stop": [{"hooks": [{"command": "other"}]}]}}, "claude", True)
     assert merged["hooks"]["Stop"][0]["hooks"][0]["command"] == "other"
-    legacy = {
+    existing = {
         "hooks": {
             "UserPromptSubmit": [
                 {
                     "hooks": [
                         {
                             "command": "python3 memory.py hook --harness claude",
-                            "statusMessage": "old (agent-memory-managed)",
+                            "statusMessage": "old (agent-memory-v2-managed)",
                         }
                     ]
                 }
             ]
         }
     }
-    replaced = merge_hooks(legacy, "claude", True)
+    replaced = merge_hooks(existing, "claude", True)
     assert len(replaced["hooks"]["UserPromptSubmit"]) == 1
-    assert "agent-memory-v2-managed" in replaced["hooks"]["UserPromptSubmit"][0]["hooks"][0]["statusMessage"]
+    message = replaced["hooks"]["UserPromptSubmit"][0]["hooks"][0]["statusMessage"]
+    assert "agent-memory-v2-managed" in message and not message.startswith("old")
 
     user_home = tmp_path / "home"
     (user_home / ".claude").mkdir(parents=True)
