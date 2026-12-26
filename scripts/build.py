@@ -676,7 +676,16 @@ def table(doc, rows, attrs=None):
         cls.append("keycol")  # short row labels stay on one line
     if doc.in_grid:
         cls.append("grid")
-    return (f'<div class="tbl"{" data-filter" if filt else ""}><table class="{" ".join(cls)}"><thead><tr>{th}</tr></thead>'
+    cols = ""
+    if (attrs or {}).get("cols"):
+        widths = attrs["cols"].split(",")
+        if len(widths) == len(head) and all(re.fullmatch(r"[1-9]\d*", w) for w in widths):
+            total = sum(map(int, widths))
+            cols = "<colgroup>" + "".join(f'<col style="width:{int(w) * 100 / total:.2f}%">' for w in widths) + "</colgroup>"
+            cls.append("fixed")
+        else:
+            doc.err(f"table cols={attrs['cols']} needs {len(head)} whole numbers separated by commas")
+    return (f'<div class="tbl"{" data-filter" if filt else ""}><table class="{" ".join(cls)}">{cols}<thead><tr>{th}</tr></thead>'
             f'<tbody>{"".join(body)}</tbody></table></div>')
 
 

@@ -73,6 +73,9 @@ across lines; `%` and Korean counters (`7개`) are written attached.
   - 10+ rows: search box, plus state chips when cells hold state tags.
   - Override with an attribute line right above the table: `{.sort}` `{.nosort}`
     `{.filter}` `{.nofilter}` `{.nostack}`.
+  - `{cols=11,20,33,36}` fixes the column widths as shares of the table (one whole number per
+    column). Give tables of the same shape in one document the same numbers so their
+    columns line up; widen a column whose words wrap badly.
 - Raw HTML block (a line starting with a block tag such as `<svg>`, `<div>`,
   `<table>`, `<figure>`, `<details>`, `<img>` or `<video>`, up to the next blank line)
   for inline SVG diagrams. A line starting with an inline tag (`<kbd>`, `<mark>`…) is
