@@ -1,5 +1,4 @@
 import html
-import re
 
 
 def render(api, label, attrs, lines):
