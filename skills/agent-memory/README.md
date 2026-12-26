@@ -9,19 +9,9 @@ SQLite is authoritative. FTS5 and trigram search always work locally;
 sqlite-vec and a model provider are optional enhancements. Harness hooks fail
 open, so memory cannot block a prompt or tool run.
 
-## Breaking install
+## Install
 
-v2 has no v1 migration or compatibility layer. If the installer finds the v1
-Markdown/index layout, it stops before changing anything:
-
-```bash
-./install.sh --local agent-memory --shadow --discard-v1
-```
-
-`--discard-v1` explicitly deletes the recognized v1 store without a backup. It
-refuses to run when a v2 DB already exists or the resolved target is unsafe.
-
-For a new installation, start in shadow mode:
+Start in shadow mode:
 
 ```bash
 ./install.sh --local agent-memory --shadow

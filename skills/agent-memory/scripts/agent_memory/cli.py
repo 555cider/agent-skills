@@ -531,11 +531,6 @@ def command_doctor(args: argparse.Namespace) -> int:
             row["state"]: row["count"]
             for row in db.conn.execute("SELECT state,count(*) AS count FROM memories GROUP BY state")
         }
-        v1_paths = [
-            db.home / ".index" / "memory.sqlite3",
-            db.home / "global" / "MEMORY.md",
-            db.home / "projects",
-        ]
         integrity = db.integrity()
         output = {
             "healthy": integrity == "ok",
@@ -574,7 +569,6 @@ def command_doctor(args: argparse.Namespace) -> int:
             "memories": memories,
             "trust": service.trust_list(),
             "integrations": integration_status(),
-            "v1_artifacts": [str(path) for path in v1_paths if path.exists()],
             "rekey_pending": _rekey_pending(db, _cwd(args)),
         }
         _emit(output, args.format)
