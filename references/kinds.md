@@ -39,8 +39,8 @@ Rust RFC separates the user-facing and implementation views.
   an indented `-` list). `meta:` the code version and what was and was not measured.
 
 1. The proposal itself, named after it (`새 설정 화면`, `중복 묶음 기준`), in the form the
-   change takes: new screens large next to the current ones; a changed number as
-   `:::cards` (before → after); a changed flow as `:::flow` with a 지금 and a 계획 row;
+   change takes: new screens large next to the current ones; changed numbers as a
+   table (before, after); a changed flow as `:::flow` with a 지금 and a 계획 row;
    a choice between designs as the options side by side. Not a table listing the
    sections below.
 2. One section per part the change touches, each in the shape of its content: a
@@ -102,7 +102,7 @@ a `:::warn`.
 Reader: a manager reading for 30 seconds. Progress, plans, problems.
 
 1. 현황 `gauge`: one overall state tag (never better than the worst area) and
-   `:::cards` for the key numbers.
+   the key numbers in a table (`:::cards` only for counts of one kind).
 2. 완료 `check-circle`: 3 to 5 items.
 3. 다음 할 일 `calendar`: table `할 일 | 담당 | 기한`.
 4. 막힌 곳·요청 `alert-triangle`: what is needed from whom.

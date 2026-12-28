@@ -22,7 +22,7 @@ build warns when one type follows itself.
 | Where is each kind of data kept? | items across storage places | `:::grid` | [syntax.md](syntax.md#containers) |
 | What does each part of this screen do? | numbered parts of a screenshot | `:::callout` | [figs/callout.md](figs/callout.md) |
 | How do the counts compare? | quantity per category | `:::bars` | [syntax.md](syntax.md#containers) |
-| What are the key numbers, before and after? | a few headline values | `:::cards` | [syntax.md](syntax.md#containers) |
+| How do a few counts of one kind split? | headline counts | `:::cards` | [syntax.md](syntax.md#containers) |
 | What changed on this screen? | the same screen twice | `:::compare` | [syntax.md](syntax.md#containers) |
 
 Change marks (`keep chg new del ask hold`) work in every diagram that has boxes or
