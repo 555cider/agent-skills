@@ -160,6 +160,10 @@ try {
   check('a report of short sections prints without page or line break findings or a page over a third empty',
     report14.status === 0 && report14.report?.pageBreaks?.length === 0 && report14.report?.pageGaps?.length === 0 && report14.report?.pdf?.pages > 3,
     JSON.stringify([report14.report?.pageBreaks, report14.report?.pageGaps, report14.report?.lineBreaks, report14.report?.pdf]).slice(0, 1200));
+  writeFileSync(join(work, 'tab-pages.md'), '---\ntitle: 쪽 탭\n---\n\n:::tabs{.pages}\n+++ 결과\n### 요약\n본문.\n+++ 방법\n### 기준\n본문.\n:::\n');
+  execFileSync(py, [join(dirname(RENDER), 'build.py'), join(work, 'tab-pages.md'), '-o', join(work, 'tab-pages.html')], { stdio: 'ignore' });
+  const tabPages = render([join(work, 'tab-pages.html'), '--pdf', join(work, 'tab-pages.pdf')]);
+  check('page tabs print the first page under the title, the next on a new sheet', tabPages.report?.pdf?.pages === 2, JSON.stringify(tabPages.report?.pdf));
   const figDir = join(dirname(RENDER), '..', 'tests', 'figs');
   for (const f of existsSync(figDir) ? readdirSync(figDir).filter(n => n.endsWith('.md')).sort() : []) {
     const stem = f.slice(0, -3);

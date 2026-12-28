@@ -847,6 +847,8 @@ def container(doc, name, label, attrs, lines, base):
                 doc.err(f"card state '{state}' is not one of {', '.join(STATES)}")
             num, title = parts[0], parts[1] if len(parts) > 1 else ""
             sub = parts[2] if len(parts) > 2 else ""
+            if not re.search(r"\d", num):
+                doc.warn(f"card '{num}' has no digit; write a word or a state as a sentence or a table row")
             was, arrow, now = num.partition("→")
             if arrow and not (was.strip() and now.strip()):
                 doc.err(f"card number '{num}' needs a value on both sides of →")

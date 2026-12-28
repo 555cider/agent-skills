@@ -28,12 +28,12 @@ user made. What it does not contain stays out; an empty section is dropped.
 
 ## 2. Choose the form and the reading path
 
-Start from the material, not the kind: the one thing this reader must see first is the
-first and largest visual. Changed screens large, the current next to the new; a result in
-numbers as `:::cards` or a table; a choice as the options side by side; an order in time
-as a flow; parts and calls as a map. No 한눈에 or summary section that only lists the
-sections below. Readers scan pictures, but a part gets a figure only when it shows a
-relationship; each part takes the shape of its own content:
+Start from the material, not the kind: the one thing this reader must see first is the first
+and largest visual. Changed screens large, the current next to the new; results in numbers as a
+table; a choice as the options side by side; an order in time as a flow; parts and calls as a map.
+Never enlarge facts to fill a layout: `:::cards` only for counts of one kind (반영 9 · 일부 2), not a
+word (`나옴`) or unlike facts gathered into three boxes. No 한눈에 or summary section that only lists
+the sections below. A part gets a figure only when it shows a relationship; each part takes the shape of its content:
 
 | The part is | Shape |
 |---|---|

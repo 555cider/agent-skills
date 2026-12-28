@@ -384,7 +384,7 @@ body.theme-soft .mg-dst li.bin{border-radius:16px}
  .print-label{display:block;font-weight:700;font-size:10pt;color:var(--mute);margin:8px 0 4px}
  .tabs.pages>[role=tablist]{position:static}
  .tabs.pages>[role=tabpanel]>.print-label{font-size:16pt;color:var(--ink);margin:18pt 0 8pt;break-before:page}
- .tabs.pages>[role=tabpanel]:first-of-type>.print-label{break-before:auto}
+ .tabs.pages>[role=tablist]+[role=tabpanel]>.print-label{break-before:auto}
  .tabs.pages>[role=tabpanel] h3{margin-top:18pt;padding-top:10pt}
  .tbl{overflow:visible}
  /* A4 is narrow: content under a section title starts at the title's edge, and a table split

@@ -389,6 +389,8 @@ expect_error merge-empty ":::merge needs"
 printf ':::flow\n지금\n- 녹음 | 30초\n계획\n:::\n' | doc flow-empty-row
 expect_error flow-empty-row ":::flow row '계획' has no"
 
+printf ':::cards\n- 나옴 | 문장 시각\n- 9 | 반영\n:::\n' | doc card-word
+expect_warning card-word "card '나옴' has no digit"
 printf ':::cards\n- 79 → | 회의 표 칸\n:::\n' | doc card-arrow-half
 expect_error card-arrow-half "card number '79 →' needs a value"
 

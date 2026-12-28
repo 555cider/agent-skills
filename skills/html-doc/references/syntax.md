@@ -130,7 +130,8 @@ down jumps back to its start, and print starts each page on a new sheet under it
 - 9 | 반영 | 1~6, 8, 10, 12번 | ok
 :::
 ```
-Summary numbers as one band of large figures: `number | label | detail | state`.
+Counts of one kind as one band of large figures: `number | label | detail | state`. A
+card without a digit is a build warning: a word or a state goes in a sentence or a table.
 `79 → 49` shows the old value small and struck through before the new one.
 
 ```
