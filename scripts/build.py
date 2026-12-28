@@ -589,12 +589,12 @@ def item_body(doc, it, base, steps=False):
         return cond + inline(doc, first)
     body = blocks(doc, lines, base) if rest else f"<p>{inline(doc, first)}</p>"
     for k, t in enumerate(later):
-        body = body.replace(f"<p>\x02{k}\x02</p>", f'<p class="then">{doc.icon("corner-down-right", 14)}{inline(doc, t)}</p>')
+        body = body.replace(f"<p>\x02{k}\x02</p>", f'<p class="then">{doc.icon("corner-down-right", 14)}<span>{inline(doc, t)}</span></p>')
     if cond:
         body = cond + body
     for t in then:
-        body = body.replace("</p>", f'</p><p class="then">{doc.icon("corner-down-right", 14)}{inline(doc, t)}</p>', 1) \
-            if not rest else body + f'<p class="then">{doc.icon("corner-down-right", 14)}{inline(doc, t)}</p>'
+        body = body.replace("</p>", f'</p><p class="then">{doc.icon("corner-down-right", 14)}<span>{inline(doc, t)}</span></p>', 1) \
+            if not rest else body + f'<p class="then">{doc.icon("corner-down-right", 14)}<span>{inline(doc, t)}</span></p>'
     return body
 
 

@@ -323,6 +323,8 @@ expect_error deck-bad "layout 'foo' is not doc or slides"
 printf ':::steps\n1. 내려받음\n\n   ```bash\n   git clone x\n   ```\n\n   -> 폴더가 생김\n2. 다음\n:::\n' | doc then-after-code
 expect_markup "'->' after a code block in a step is the result line" then-after-code '<p class="then">' 1
 expect_markup "'->' after a code block is not left as text" then-after-code '-&gt;' 0
+printf ':::steps\n1. 확인\n   -> `Grp` 값이 같은 카드\n:::\n' | doc then-code
+expect_markup "inline code in a result line stays inside one text item" then-code '<span><code>Grp</code> 값이 같은 카드</span></p>' 1
 printf '```text Claude Code\n/plugin install x\n```\n\n```text\nplain\n```\n' | doc fence-label
 expect_markup "fence name after the language becomes the corner label" fence-label '<span class="lang">Claude Code</span>' 1
 expect_markup "text fence shows no label" fence-label 'class="lang"' 1
