@@ -30,6 +30,8 @@ A frontend worktree often links `node_modules` to the main tree's. Never delete 
 (`Remove-Item -Recurse`, `rm -rf`) — that destroys the original; unlink first
 (`cmd //c rmdir <junction>`), then `git worktree prune`. With the link in place, `pnpm run` may
 also decide to reinstall and purge the shared directory, so call binaries from `node_modules/.bin`.
+Finish drops such links itself; a plain `git worktree remove` follows a junction and empties the
+original.
 
 An own `pnpm install` in the worktree avoids both: it costs little (hardlinks into the global
 store) and its leftovers are cleaned as described in [finish.md](finish.md).

@@ -76,7 +76,7 @@
       "name": "worktree-cycle",
       "source": "./skills/worktree-cycle",
       "skills": ["."],
-      "version": "1.7.0",
+      "version": "1.8.0",
       "author": { "name": "555cider" },
       "license": "MIT",
       "description": "Git worktree lifecycle as two guarded scripts: start branches from the local integration branch, reserves a dev-server port block and lists the other active worktrees with the area each changes; finish warns when another active worktree changes the same files and, once the user approves, lands the branch as a squash, merge commit or fast-forward — or, in pull-request repositories, cleans up once the server merged the PR. Never pushes.",

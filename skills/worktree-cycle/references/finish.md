@@ -16,9 +16,41 @@ Any violation stops the run before anything is modified:
   leaves them in the stash and fails the run.
 - The target branch exists, has commits beyond base, and shares a common ancestor with it.
 - The merge would not conflict (squash and merge; see below).
-- The target worktree is clean, so nothing uncommitted is lost; a `git status` that fails there
+- The target worktree is clean (untracked files count, whatever `status.showUntrackedFiles`
+  says), so nothing uncommitted is lost; a `git status` that fails there
   counts as not clean. A branch whose worktree is already gone (even a directory deleted by
   hand, whose stale registration is dropped) still merges and gets deleted.
+- No plan document that git ignores exists only in the target worktree (next section).
+
+## Ignored plan documents
+
+`git status` does not show ignored files, and no commit or backup ref holds them, so a plan kept
+in an ignored `.plans/` would vanish with the worktree. Before the merge (also under `--dry-run`
+and `--strategy pr`) finish lists the ignored files in `.agents/plans`, `.plans`, `docs/plans`
+and every `git config plan-graph.dir` value, and compares each with the same path in the main
+worktree:
+
+- Byte-identical there → nothing would be lost, the run goes on.
+- Missing there → the run stops and prints the paths. Copy the ones worth keeping to the same path
+  in the main worktree, then re-run.
+- Different there → listed separately. Compare first: the script cannot tell which side is newer
+  (a plan copied in by `.worktreeinclude` and edited in the main worktree since lands here too).
+- Below a link → not counted, the original lives elsewhere (see [Links](#links-in-the-worktree)).
+- `--discard-ignored-plans` skips the check. Pass it only after the user, shown the paths, said
+  they can go.
+- The list cannot be read → the run stops.
+
+Other ignored files (`node_modules`, build output) are removed with the worktree without asking,
+and `.gitignore`, `.DS_Store`, `Thumbs.db` and `desktop.ini` in a plan directory do not count. A plan
+directory that is a git repository of its own always stops the run: git lists it as one entry.
+
+## Links in the worktree
+
+`git worktree remove --force` follows a Windows junction and deletes what it points to: with a
+`node_modules` linked to the main worktree's, that one is emptied. Right before removing the
+worktree, finish therefore removes every link up to four levels deep (not inside a real
+`node_modules`), and only the link. If one cannot be removed, the worktree stays and the run
+reports an incomplete cleanup.
 
 ## One finish at a time
 
