@@ -151,6 +151,11 @@ if [ "${1:-}" = "-C" ] && [ "${3:-}" = "status" ] && [ "${WTC_STUB_MODE:-}" = "s
   echo "fatal: status failed" >&2
   exit 128
 fi
+if [ "${WTC_STUB_MODE:-}" = "ignored-list-fail" ]; then
+  for arg in "$@"; do
+    [ "$arg" = "--ignored" ] && { echo "fatal: ls-files failed" >&2; exit 128; }
+  done
+fi
 if [ "${1:-}" = "branch" ] && [ "${2:-}" = "-D" ] && [ "${WTC_STUB_MODE:-}" = "branch-fail" ]; then
   echo "error: cannot delete branch" >&2
   exit 1
@@ -448,6 +453,100 @@ git -C "$repo" config worktree-cycle.setup "git rev-parse --show-toplevel > \"$W
 ( bash -c "$retry" ) >/dev/null 2>&1
 assert_eq "the printed retry reruns the setup in the worktree" \
   "$(git -C "$wt" rev-parse --show-toplevel)" "$(cat "$WORK/setup-retry" 2>/dev/null)"
+
+echo "== finish-worktree: ignored plan documents =="
+
+repo="$(new_repo finish-ignored-plans)"
+printf '.plans/\nnode_modules/\nnotes/\n설계/\n' >> "$repo/.git/info/exclude"
+run_in "$repo" "$START" feat1
+wt="$repo/.worktrees/feat1"
+commit_in "$wt" work.txt "one" "wip"
+mkdir -p "$wt/node_modules/dep"
+printf 'x\n' > "$wt/node_modules/dep/index.js"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): title" --dry-run
+assert_exit "ignored files outside the plan directories do not stop finish" 0
+
+mkdir -p "$wt/.plans" "$wt/notes" "$wt/설계"
+printf 'next\n' > "$wt/.plans/다음 할 일.md"
+printf 'a\n' > "$wt/notes/a.md"
+printf 'b\n' > "$wt/설계/b.md"
+git -C "$repo" config --add plan-graph.dir notes
+git -C "$repo" config --add plan-graph.dir '설계/'
+git -C "$repo" config --add plan-graph.dir ../outside
+git -C "$repo" config --add plan-graph.dir ./
+printf '*\n' > "$wt/.plans/.gitignore"
+head_before="$(head_of "$repo" dev)"
+for extra in "" --dry-run; do
+  run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): title" $extra
+  assert_exit_nonzero "an ignored plan only in the worktree stops finish $extra"
+  assert_stderr_contains "the stop names a Korean path with spaces $extra" ".plans/다음 할 일.md"
+done
+assert_stderr_contains "the first configured plan directory is searched" "notes/a.md"
+assert_stderr_contains "every configured plan directory is searched" "설계/b.md"
+assert_stderr_not_contains "other ignored files are not listed" "node_modules"
+assert_stderr_not_contains "a .gitignore is no plan" ".plans/.gitignore"
+assert_eq "the stop leaves base alone" "$head_before" "$(head_of "$repo" dev)"
+assert_dir "the stop keeps the worktree" "$wt"
+if branch_exists "$repo" worktree-feat1; then pass "the stop keeps the branch"; else fail "the stop keeps the branch" "branch is gone"; fi
+
+make_git_stub
+with_git_stub ignored-list-fail "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): title"
+assert_exit_nonzero "an unreadable ignored-file list stops finish"
+assert_stderr_contains "the stop says the list could not be read" "could not list the ignored files"
+assert_dir "an unreadable ignored-file list keeps the worktree" "$wt"
+
+mkdir -p "$repo/.plans" "$repo/notes" "$repo/설계"
+cp "$wt/.plans/다음 할 일.md" "$repo/.plans/"
+cp "$wt/notes/a.md" "$repo/notes/"
+printf 'older\n' > "$repo/설계/b.md"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): title"
+assert_exit_nonzero "a plan that differs from the main worktree's copy stops finish"
+assert_stderr_contains "a differing plan is told apart from a missing one" "the main copy may be the newer one"
+assert_stderr_contains "the differing plan is named" "설계/b.md"
+assert_stderr_not_contains "identical copies are not listed" "notes/a.md"
+cp "$wt/설계/b.md" "$repo/설계/"
+run_in "$repo" "$FINISH" -b worktree-feat1 -m "feat(x): title"
+assert_exit "identical copies in the main worktree let finish land" 0
+assert_no_dir "identical copies let finish remove the worktree" "$wt"
+
+run_in "$repo" "$START" feat2
+wt="$repo/.worktrees/feat2"
+commit_in "$wt" two.txt "two" "wip"
+mkdir -p "$wt/.plans"
+printf 'drop\n' > "$wt/.plans/drop.md"
+git -C "$repo" merge -q --squash worktree-feat2 >/dev/null
+git -C "$repo" commit -qm "feat(x): two"
+run_in "$repo" "$FINISH" -b worktree-feat2 --strategy pr
+assert_exit_nonzero "an ignored plan stops --strategy pr too"
+assert_stderr_contains "the pr stop names the plan" ".plans/drop.md"
+run_in "$repo" "$FINISH" -b worktree-feat2 --strategy pr --discard-ignored-plans
+assert_exit "--discard-ignored-plans lets finish clean up" 0
+assert_no_dir "--discard-ignored-plans removes the worktree" "$wt"
+
+# Directories linked to the main worktree's: removing the worktree must not empty the originals.
+run_in "$repo" "$START" feat3
+wt="$repo/.worktrees/feat3"
+commit_in "$wt" three.txt "three" "wip"
+printf '.plans\nnode_modules\n' >> "$repo/.git/info/exclude"
+mkdir -p "$repo/node_modules/dep" "$wt/web app"
+printf 'x\n' > "$repo/node_modules/dep/index.js"
+make_dir_link "$wt/.plans" "$repo/.plans"
+make_dir_link "$wt/web app/node_modules" "$repo/node_modules"
+run_in "$repo" "$FINISH" -b worktree-feat3 -m "feat(x): three"
+assert_exit "links in the worktree do not stop finish" 0
+assert_no_dir "a worktree with links is removed" "$wt"
+if [ -f "$repo/.plans/다음 할 일.md" ]; then pass "a linked plan directory keeps its originals"
+else fail "a linked plan directory keeps its originals" "the main worktree's plan is gone"; fi
+if [ -f "$repo/node_modules/dep/index.js" ]; then pass "a linked node_modules keeps its originals"
+else fail "a linked node_modules keeps its originals" "the main worktree's node_modules was emptied"; fi
+
+run_in "$repo" "$START" feat4
+wt="$repo/.worktrees/feat4"
+commit_in "$wt" four.txt "four" "wip"
+printf 'new\n' > "$wt/untracked.txt"
+git -C "$repo" config status.showUntrackedFiles no
+run_in "$repo" "$FINISH" -b worktree-feat4 -m "feat(x): four"
+assert_exit_nonzero "an untracked file stops finish even when status hides untracked files"
 
 echo "== finish-worktree: happy path =="
 

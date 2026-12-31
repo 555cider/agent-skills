@@ -123,7 +123,9 @@ yours:
 Guards stop the run **before anything is modified**: the caller stands inside the worktree;
 the main worktree is off base or has tracked changes (`--autostash-tracked` parks them
 instead; `pr` skips this); the branch has nothing beyond base or no common ancestor; the
-worktree has uncommitted changes (a failing `git status` counts). A branch whose worktree is
+worktree has uncommitted changes (a failing `git status` counts); a plan document git ignores
+(`.plans/`, …) is missing from the main worktree or differs there — copy or reconcile it; pass
+`--discard-ignored-plans` only after the user said it can go. A branch whose worktree is
 already gone still merges and gets deleted. Each guard's reason: [references/finish.md](references/finish.md#guards).
 
 Once the merge starts:

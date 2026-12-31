@@ -8,6 +8,11 @@
 #   - The worktree base must be the local integration branch HEAD (see start-worktree.sh).
 #     A stale base surfaces as a merge conflict; the main worktree is restored and the
 #     script stops rather than leaving a half-merged index behind.
+#   - Plan documents git ignores (.plans/, an ignored .agents/plans/, ...) do not show in the
+#     worktree's status and are in no commit, so removing the worktree would lose them silently.
+#     Any that the main worktree does not already hold byte for byte stop the run;
+#     --discard-ignored-plans drops them, and is only for when the user said they may go.
+#     Other ignored files (node_modules, build output) go with the worktree as before.
 #   - A squash merge is not recorded as a merge, so deleting the branch needs -D, not -d.
 #   - The main worktree must be clean (tracked files) before merging, so the new commit
 #     cannot swallow unrelated staged work and conflict recovery cannot destroy it. pr merges
@@ -31,6 +36,7 @@
 #   finish-worktree.sh -b <branch> -m "<conventional commit message>" [-m "<body>" ...]
 #                      [-w <worktree-path>] [--base <branch>] [--strategy squash|merge|ff|pr]
 #                      [--dry-run] [--no-autostash] [--autostash-tracked]
+#                      [--discard-ignored-plans]
 #
 # A relative -w resolves against the directory you invoked the script from.
 #
@@ -67,6 +73,7 @@ WT=""
 DRY=0
 AUTOSTASH=1
 AUTOSTASH_TRACKED=0
+DISCARD_PLANS=0
 PWD0="$PWD"   # captured before we move to the main worktree
 
 die()   { echo "‼️  $*" >&2; exit 1; }
@@ -136,6 +143,7 @@ while [ $# -gt 0 ]; do
     --dry-run)     DRY=1; shift;;
     --no-autostash)       AUTOSTASH=0; shift;;
     --autostash-tracked)  AUTOSTASH_TRACKED=1; shift;;
+    --discard-ignored-plans) DISCARD_PLANS=1; shift;;
     -h|--help)     usage; exit 0;;
     *) die "unknown argument: $1";;
   esac
@@ -347,9 +355,67 @@ fi
 
 # D. The worktree itself is clean, so nothing uncommitted is lost when it is removed.
 if [ -n "$WT" ] && [ -d "$WT" ]; then
-  wt_status="$(git -C "$WT" status --porcelain)" \
+  wt_status="$(git -C "$WT" status --porcelain --untracked-files=normal)" \
     || die "could not read the status of the worktree ($WT), so it cannot be proven clean. Nothing was changed"
   [ -z "$wt_status" ] || die "the worktree ($WT) has uncommitted changes. Commit them first"
+fi
+
+# D2. Ignored plan documents that exist only in this worktree. The status above cannot show them.
+#     Looked for in the plan directories plan-graph reads: its defaults plus every configured one.
+if [ -n "$WT" ] && [ -d "$WT" ]; then
+  rc=0; plan_config="$(git -C "$WT" config --get-all plan-graph.dir)" || rc=$?
+  [ "$rc" -le 1 ] || die "could not read git config plan-graph.dir, so ignored plans cannot be ruled out. Nothing was changed"
+  PLAN_DIRS=(.agents/plans .plans docs/plans)
+  while read -r dir; do   # default IFS: plan-graph trims these values too
+    dir="$(printf '%s' "$dir" | tr '\\' '/' | sed 's|/*$||')"
+    # The values plan-graph itself rejects: not a directory below the repository root.
+    case "/$dir/" in //*|/./|*/../*|/[A-Za-z]:*) continue ;; esac
+    PLAN_DIRS+=("$dir")
+  done <<EOF
+$plan_config
+EOF
+  ignored_plans="$(git -C "$WT" --literal-pathspecs ls-files -z --others --ignored --exclude-standard \
+                     -- "${PLAN_DIRS[@]}" | tr '\0' '\n')" \
+    || die "could not list the ignored files in the plan directories of $WT. Nothing was changed"
+  plans_missing=""; plans_differ=""; plans_both=""; last_dir=""; in_link=0
+  while IFS= read -r path; do
+    case "$path" in
+      ""|.gitignore|*/.gitignore|*/.DS_Store|*/Thumbs.db|*/desktop.ini) continue ;;
+    esac
+    # A link, or a file listed below one (git looks through Windows junctions): the original lives
+    # elsewhere, and step 3 drops the link without touching it.
+    [ ! -L "$WT/$path" ] || continue
+    dir="${path%/*}"
+    if [ "$dir" != "$last_dir" ]; then
+      last_dir="$dir"; in_link=0
+      while :; do
+        if [ -L "$WT/$dir" ]; then in_link=1; break; fi
+        case "$dir" in */*) dir="${dir%/*}" ;; *) break ;; esac
+      done
+    fi
+    [ "$in_link" = "0" ] || continue
+    if [ -f "$MAIN/$path" ]; then plans_both="$plans_both$path"$'\n'
+    else plans_missing="$plans_missing      $path"$'\n'; fi
+  done <<EOF
+$ignored_plans
+EOF
+  if [ -n "$plans_both" ] && [ "$DISCARD_PLANS" = "0" ]; then
+    # Two git calls for all files; a compare process per file takes minutes on Windows.
+    hashes="$(printf '%s' "$plans_both" | git -C "$WT" hash-object --no-filters --stdin-paths)" \
+      && main_hashes="$(printf '%s' "$plans_both" | git -C "$MAIN" hash-object --no-filters --stdin-paths)" \
+      || die "could not compare the ignored plans of $WT with the main worktree. Nothing was changed"
+    plans_differ="$(printf '%s\n%s\n%s' "$hashes" "$main_hashes" "$plans_both" | awk '
+      { line[NR] = $0 }
+      END { n = NR / 3; for (i = 1; i <= n; i++) if (line[i] != line[n + i]) print "      " line[2 * n + i] }')"
+  fi
+  if [ "$DISCARD_PLANS" = "0" ] && [ -n "$plans_missing$plans_differ" ]; then
+    die "git ignores the plan files below, so removing the worktree ($WT) would delete them for good. Nothing was changed.${plans_missing:+
+    Only in the worktree — copy the ones worth keeping to the same path in $MAIN:
+${plans_missing%?}}${plans_differ:+
+    Different in $MAIN — compare before copying, the main copy may be the newer one:
+$plans_differ}
+    Then re-run. Only if the user confirmed they can go: --discard-ignored-plans."
+  fi
 fi
 
 # E. Untracked files in the main worktree that the merge would overwrite. Guard B deliberately
@@ -621,10 +687,12 @@ if [ "$TSTASHED" = "1" ]; then
   restore_tracked_stash || tracked_restore_failed=1
 fi
 
-# 3) Remove the worktree. --force is safe here because guard D proved it clean.
-#    A worktree whose node_modules is a junction/symlink can still refuse to go; that is
-#    reported below rather than worked around, because deleting through a junction destroys
-#    the original directory.
+# 3) Remove the worktree. --force is safe here because guard D proved it clean and D2 found no
+#    ignored plan that exists only there.
+#    Links go first: `git worktree remove` follows a Windows junction and empties the original
+#    (measured with git 2.53: a node_modules linked to the main worktree's). Four levels cover
+#    linked node_modules, .plans and the like; a real node_modules is skipped, its links point
+#    inside itself. A worktree that still refuses to go is reported below, not worked around.
 cleanup_failed="$tracked_restore_failed"
 WT_LEFTOVER=""          # directory that survived; decides which recovery advice applies
 WT_REGISTERED=0         # 1 = git still considers it a worktree (the junction case)
@@ -633,7 +701,17 @@ BRANCH_LEFTOVER=0
 WT_GONE=0               # 1 = the directory was already missing (deleted by hand), registration stale
 if [ -n "$WT" ] && [ ! -e "$WT" ]; then WT_GONE=1; fi
 if [ -n "$WT" ] && [ -d "$WT" ]; then
-  if git worktree remove --force "$WT"; then
+  unlinked=1
+  links="$(cd "$WT" && find . -maxdepth 4 -name node_modules -type d -prune -o -type l -print)" || unlinked=0
+  while IFS= read -r link; do
+    [ -z "$link" ] || rm -f -- "$WT/$link" || unlinked=0   # no -r: only ever the link itself
+  done <<EOF
+$links
+EOF
+  if [ "$unlinked" = "0" ]; then
+    cleanup_failed=1; WT_LEFTOVER="$WT"; WT_REGISTERED=1
+    echo "⚠️  could not remove every link in the worktree, so it was left in place: $WT" >&2
+  elif git worktree remove --force "$WT"; then
     info "worktree removed: $WT"
   elif [ ! -d "$WT" ]; then
     info "worktree removed: $WT"
