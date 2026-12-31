@@ -548,6 +548,36 @@ git -C "$repo" config status.showUntrackedFiles no
 run_in "$repo" "$FINISH" -b worktree-feat4 -m "feat(x): four"
 assert_exit_nonzero "an untracked file stops finish even when status hides untracked files"
 
+run_in "$repo" "$START" feat5
+wt="$repo/.worktrees/feat5"
+commit_in "$wt" five.txt "five" "wip"
+git -C "$repo" worktree lock --reason "usb disk" "$wt"
+head_before="$(head_of "$repo" dev)"
+run_in "$repo" "$FINISH" -b worktree-feat5 -m "feat(x): five"
+assert_exit_nonzero "a locked worktree stops finish"
+assert_stderr_contains "the refusal names the lock reason" "is locked (usb disk)"
+assert_eq "and base is untouched" "$head_before" "$(head_of "$repo" dev)"
+git -C "$repo" worktree unlock "$wt"
+
+# git that deregisters the worktree and exits 0 but leaves a file behind.
+mkdir -p "$WORK/git-bin"
+cat > "$WORK/git-bin/git" <<EOF
+#!/usr/bin/env bash
+if [ "\$1 \$2" = "worktree remove" ]; then
+  "$(command -v git)" "\$@" || exit \$?
+  for last in "\$@"; do :; done
+  mkdir -p "\$last" && printf 'held' > "\$last/held.txt"
+  exit 0
+fi
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$WORK/git-bin/git"
+old_path="$PATH"; PATH="$WORK/git-bin:$PATH"
+run_in "$repo" "$FINISH" -b worktree-feat5 -m "feat(x): five"
+PATH="$old_path"
+assert_exit_nonzero "a directory that survives an exit 0 is not reported as removed"
+assert_stderr_contains "and the advice says git let go of it" "git already deregistered this worktree"
+
 echo "== finish-worktree: happy path =="
 
 repo="$(new_repo finish-happy)"

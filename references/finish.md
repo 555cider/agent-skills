@@ -20,6 +20,8 @@ Any violation stops the run before anything is modified:
   says), so nothing uncommitted is lost; a `git status` that fails there
   counts as not clean. A branch whose worktree is already gone (even a directory deleted by
   hand, whose stale registration is dropped) still merges and gets deleted.
+- The target worktree is not locked (`git worktree lock`): git refuses to remove a locked one, so
+  the merge would land and the cleanup fail. The message shows the lock reason and the unlock command.
 - No plan document that git ignores exists only in the target worktree (next section).
 
 ## Ignored plan documents
