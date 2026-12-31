@@ -358,6 +358,13 @@ if [ -n "$WT" ] && [ -d "$WT" ]; then
   wt_status="$(git -C "$WT" status --porcelain --untracked-files=normal)" \
     || die "could not read the status of the worktree ($WT), so it cannot be proven clean. Nothing was changed"
   [ -z "$wt_status" ] || die "the worktree ($WT) has uncommitted changes. Commit them first"
+  # A locked worktree refuses a single --force, so step 3 would fail after the merge landed.
+  # Someone locked it on purpose; unlocking is theirs to decide.
+  wt_lock="$(git -C "$WT" rev-parse --absolute-git-dir)/locked"
+  if [ -e "$wt_lock" ]; then
+    wt_lock_reason="$(cat "$wt_lock" 2>/dev/null)" || wt_lock_reason=""
+    die "the worktree ($WT) is locked${wt_lock_reason:+ ($wt_lock_reason)}, so it could not be removed after the merge. Nothing was changed. If it may go: git -C \"$MAIN\" worktree unlock \"$WT\""
+  fi
 fi
 
 # D2. Ignored plan documents that exist only in this worktree. The status above cannot show them.
@@ -702,6 +709,7 @@ WT_GONE=0               # 1 = the directory was already missing (deleted by hand
 if [ -n "$WT" ] && [ ! -e "$WT" ]; then WT_GONE=1; fi
 if [ -n "$WT" ] && [ -d "$WT" ]; then
   unlinked=1
+  git_removed=0
   links="$(cd "$WT" && find . -maxdepth 4 -name node_modules -type d -prune -o -type l -print)" || unlinked=0
   while IFS= read -r link; do
     [ -z "$link" ] || rm -f -- "$WT/$link" || unlinked=0   # no -r: only ever the link itself
@@ -711,7 +719,7 @@ EOF
   if [ "$unlinked" = "0" ]; then
     cleanup_failed=1; WT_LEFTOVER="$WT"; WT_REGISTERED=1
     echo "⚠️  could not remove every link in the worktree, so it was left in place: $WT" >&2
-  elif git worktree remove --force "$WT"; then
+  elif git worktree remove --force "$WT" && git_removed=1 && [ ! -d "$WT" ]; then
     info "worktree removed: $WT"
   elif [ ! -d "$WT" ]; then
     info "worktree removed: $WT"
@@ -741,7 +749,9 @@ EOF
     cleanup_failed=1; WT_LEFTOVER="$WT"
     # A linked worktree always carries a .git file; its presence separates "git could not touch
     # this at all" from "git emptied it but the directory survived".
-    [ -e "$WT/.git" ] && WT_REGISTERED=1
+    # git can also exit 0 with the directory still there (seen on Windows): it is
+    # deregistered then, whatever is left inside.
+    [ "$git_removed" = "0" ] && [ -e "$WT/.git" ] && WT_REGISTERED=1
     echo "⚠️  could not remove the worktree: $WT" >&2
   fi
 fi
