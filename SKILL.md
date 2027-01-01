@@ -77,7 +77,7 @@ Writing rules, which the build partly checks:
   `YYYY-MM-DD`. Mark unmeasured claims as such instead of rounding them into fact;
   a value the material does not give stays out or is tagged `:off[미확인]`.
 - **Colour is data.** State tags only for verdicts and states someone can act on; no coloured cell
-  backgrounds for magnitude (use `:::bars` or sort the table).
+  backgrounds for magnitude (use `:::bars` or sort the table). `<mark>` only on the one or two phrases a page turns on; in most rows it marks nothing.
 - **Screenshots show the part you talk about.** Crop to that region so its text is
   readable at the column width (about 820 px); a whole page shrunk into the column is
   unreadable. Phone shots taken at 2x get `{width=390}`.
@@ -133,4 +133,4 @@ node <skill-dir>/scripts/render.mjs doc.html --shots <scratch-dir> [--pdf]
 Give absolute paths to the HTML (and PDF), expanded (`C:\Users\…`, not `%TEMP%`), and keep the
 `.md` beside it so the next change is an edit and rebuild. To update a document, edit its source
 and rebuild; when only an old hand-made HTML exists, port it to a source first. New findings: redo the
-first section and the order (section 2) and merge repeats instead of appending one more section.
+first section and the order (section 2) and merge repeats instead of appending one more section; a detail asked for later joins the table it belongs to.
