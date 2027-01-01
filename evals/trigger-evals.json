@@ -32,6 +32,10 @@
     "should_trigger": true
   },
   {
+    "query": "agy, codex 한테 이름 아이디어 받아.",
+    "should_trigger": true
+  },
+  {
     "query": "/peer-review 목록 보여줘",
     "should_trigger": true
   },
