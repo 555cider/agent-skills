@@ -540,6 +540,21 @@ else fail "a linked plan directory keeps its originals" "the main worktree's pla
 if [ -f "$repo/node_modules/dep/index.js" ]; then pass "a linked node_modules keeps its originals"
 else fail "a linked node_modules keeps its originals" "the main worktree's node_modules was emptied"; fi
 
+# pnpm's layout: a real node_modules whose packages are junctions into its own store. git cannot
+# delete one on Windows. The link out of the worktree must not be followed.
+run_in "$repo" "$START" own-modules
+wt="$repo/.worktrees/own-modules"
+commit_in "$wt" own.txt "own" "wip"
+mkdir -p "$wt/web & app/node_modules/.pnpm/dep@1/node_modules/dep"
+printf 'x\n' > "$wt/web & app/node_modules/.pnpm/dep@1/node_modules/dep/index.js"
+make_dir_link "$wt/web & app/node_modules/dep" "$wt/web & app/node_modules/.pnpm/dep@1/node_modules/dep"
+make_dir_link "$wt/web & app/node_modules/outside" "$repo/node_modules/dep"
+run_in "$repo" "$FINISH" -b worktree-own-modules -m "feat(x): own"
+assert_exit "a worktree with its own linked-up node_modules is cleaned up" 0
+assert_no_dir "and its directory is gone" "$wt"
+if [ -f "$repo/node_modules/dep/index.js" ]; then pass "a link inside its node_modules is not followed"
+else fail "a link inside its node_modules is not followed" "the target outside the worktree was emptied"; fi
+
 run_in "$repo" "$START" feat4
 wt="$repo/.worktrees/feat4"
 commit_in "$wt" four.txt "four" "wip"
@@ -657,6 +672,83 @@ assert_no_dir "ff removes the worktree" "$wt"
 assert_eq "ff keeps no backup: the branch is in base" "" \
   "$(git -C "$repo" for-each-ref refs/worktree-cycle/backup)"
 assert_stderr_not_contains "ff prints no restore command" "refs/worktree-cycle/backup"
+
+# ff makes no commit, so uncommitted changes to other files stay where they are.
+run_in "$repo" "$START" ff-dirty
+commit_in "$repo/.worktrees/ff-dirty" work.txt "ff over dirty" "feat(x): over dirty"
+printf 'staged\n' > "$repo/file.txt"
+git -C "$repo" add file.txt
+printf 'edited\n' >> "$repo/file.txt"
+status_before="$(git -C "$repo" status --porcelain)"
+tip="$(head_of "$repo" worktree-ff-dirty)"
+run_in "$repo" "$FINISH" -b worktree-ff-dirty --strategy ff
+assert_exit "ff lands over uncommitted changes to other files" 0
+assert_eq "and base is the branch tip" "$tip" "$(head_of "$repo" dev)"
+assert_eq "the uncommitted changes keep their staged and unstaged parts" \
+  "$status_before" "$(git -C "$repo" status --porcelain)"
+git -C "$repo" reset -q --hard
+
+run_in "$repo" "$START" ff-clash
+commit_in "$repo/.worktrees/ff-clash" work.txt "branch side" "feat(x): clash"
+printf 'main side\n' > "$repo/work.txt"
+head_before="$(head_of "$repo" dev)"
+run_in "$repo" "$FINISH" -b worktree-ff-clash --strategy ff
+assert_exit_nonzero "ff refuses uncommitted changes to a file the branch changes"
+assert_stderr_contains "the refusal lists that file" "      work.txt"
+assert_eq "a refused ff keeps the edit" "main side" "$(cat "$repo/work.txt")"
+assert_eq "and leaves base alone" "$head_before" "$(head_of "$repo" dev)"
+git -C "$repo" checkout -q -- work.txt
+
+# A staged new file is lost when the same name arrives as a directory: git does not refuse that.
+run_in "$repo" "$START" ff-dir
+mkdir -p "$repo/.worktrees/ff-dir/newdir"
+commit_in "$repo/.worktrees/ff-dir" newdir/inner.txt "inner" "feat(x): dir"
+printf 'only copy\n' > "$repo/newdir"
+git -C "$repo" add newdir
+run_in "$repo" "$FINISH" -b worktree-ff-dir --strategy ff
+assert_exit_nonzero "ff refuses a staged file where the branch brings a directory"
+assert_eq "and the staged file is kept" "only copy" "$(cat "$repo/newdir" 2>/dev/null)"
+git -C "$repo" reset -q --hard
+
+# A staged edit undone on disk lives only in the index, and merge.autoStash would drop it.
+git -C "$repo" config merge.autoStash true
+run_in "$repo" "$START" ff-index
+commit_in "$repo/.worktrees/ff-index" work.txt "branch again" "feat(x): index"
+work_before="$(cat "$repo/work.txt")"
+printf 'index only\n' > "$repo/work.txt"
+git -C "$repo" add work.txt
+printf '%s\n' "$work_before" > "$repo/work.txt"
+run_in "$repo" "$FINISH" -b worktree-ff-index --strategy ff
+assert_exit_nonzero "ff refuses an edit that is only staged"
+assert_stderr_contains "the refusal lists the staged file" "      work.txt"
+assert_eq "and the staged edit is kept" "index only" "$(git -C "$repo" show :work.txt)"
+git -C "$repo" reset -q --hard
+
+printf 'staged\n' > "$repo/file.txt"
+git -C "$repo" add file.txt
+printf 'edited\n' >> "$repo/file.txt"
+status_before="$(git -C "$repo" status --porcelain)"
+run_in "$repo" "$FINISH" -b worktree-ff-index --strategy ff
+assert_exit "ff lands over other files with merge.autoStash on" 0
+assert_eq "and the staged part is still staged" "$status_before" "$(git -C "$repo" status --porcelain)"
+git -C "$repo" reset -q --hard
+git -C "$repo" config --unset merge.autoStash
+
+# A conflict another merge left in the main worktree is not this run's to reset.
+run_in "$repo" "$START" ff-midmerge
+commit_in "$repo/.worktrees/ff-midmerge" work.txt "ff mid merge" "feat(x): mid merge"
+git -C "$repo" branch other-side
+git -C "$repo" worktree add -q "$WORK/other-side" other-side
+commit_in "$WORK/other-side" file.txt "theirs" "other side"
+blob="$(printf 'ours\n' | git -C "$repo" hash-object -w --stdin)"
+printf '100644 %s 2\tfile.txt\n100644 %s 3\tfile.txt\n' "$blob" "$(git -C "$repo" rev-parse other-side:file.txt)" \
+  | { git -C "$repo" rm -q --cached file.txt; git -C "$repo" update-index --index-info; }
+printf 'half resolved\n' > "$repo/file.txt"
+run_in "$repo" "$FINISH" -b worktree-ff-midmerge --strategy ff
+assert_exit_nonzero "ff refuses while the main worktree has unresolved conflicts"
+assert_eq "and the half-resolved file is kept" "half resolved" "$(cat "$repo/file.txt")"
+git -C "$repo" reset -q --hard
+git -C "$repo" worktree remove --force "$WORK/other-side"
 
 # ff refuses when base moved on, and changes nothing.
 run_in "$repo" "$START" feat2

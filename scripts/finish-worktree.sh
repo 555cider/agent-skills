@@ -24,7 +24,8 @@
 #     committed from the worktree). Those files are stashed automatically — never deleted,
 #     never moved aside invisibly — and the stash ref is reported.
 #   - Tracked changes in the main worktree stay a hard stop unless --autostash-tracked is
-#     given, in which case they are parked and put back after the merge.
+#     given, in which case they are parked and put back after the merge. ff makes no commit
+#     that could swallow them, so there only changes to the branch's own files stop it.
 #   - A base that trails its remote counterpart is reported, never blocked: this skill works
 #     off the LOCAL branch by design. Nothing here touches the network.
 #   - A branch whose tip is not in the landed result (squash, squash/rebase PR) is kept under
@@ -249,13 +250,41 @@ fi
 #    from destroying it. Untracked scratch files (screenshots, plans) are fine.
 #    pr merges nothing into the main worktree, so neither condition applies to it.
 TRACKED_DIRTY=0
+FF_OVER_DIRTY=0
+
+# ff_overlap_guard — stop when the fast-forward would touch an uncommitted path. The index is
+# compared as well as the files (a staged edit can be undone on disk), and a file on one side
+# that is a directory on the other counts: git replaces a staged new `x` with an incoming `x/y`.
+ff_overlap_guard() {
+  local dirty staged incoming both
+  dirty="$(git diff -z --no-renames --name-only HEAD | tr '\0' '\n')" \
+    && staged="$(git diff -z --no-renames --cached --name-only | tr '\0' '\n')" \
+    && incoming="$(git diff -z --no-renames --name-only "$BASE" "$BRANCH" | tr '\0' '\n')" \
+    || die "could not compare the main worktree's uncommitted changes with '$BRANCH'. Nothing was changed"
+  both="$( { printf '%s\n' "$dirty" "$staged" | sed 's/^/D\t/'; printf '%s\n' "$incoming" | sed 's/^/I\t/'; } \
+    | awk -F'\t' '
+        $2=="" { next }
+        $1=="D" { d[$2]; p=$2; while (sub(/\/[^\/]*$/, "", p)) under[p]; next }
+        { hit=($2 in d) || ($2 in under); p=$2
+          while (!hit && sub(/\/[^\/]*$/, "", p)) hit=(p in d)
+          if (hit) print "      " $2 }')"
+  [ -z "$both" ] || die "the main worktree has uncommitted changes to files '$BRANCH' also changes — nothing was changed:
+$both
+    Commit or stash those first, or pass --autostash-tracked to park them across the fast-forward."
+}
+
 if [ "$STRATEGY" != "pr" ]; then
 cur="$(git rev-parse --abbrev-ref HEAD)"
 [ "$cur" = "$BASE" ] || die "the main worktree is on '$cur', not '$BASE'. Switch to '$BASE' first"
+! git rev-parse -q --verify MERGE_HEAD >/dev/null \
+  || die "the main worktree is in the middle of a merge — commit or abort it first. Nothing was changed"
 if ! { git diff --quiet && git diff --cached --quiet; }; then
-  [ "$AUTOSTASH_TRACKED" = "1" ] \
-    || die "the main worktree has uncommitted changes to tracked files — commit or stash them first, or pass --autostash-tracked to park them across the merge (untracked scratch files are fine)"
-  TRACKED_DIRTY=1
+  [ -z "$(git ls-files -u)" ] \
+    || die "the main worktree has unresolved merge conflicts — finish or abort that merge first. Nothing was changed"
+  if [ "$AUTOSTASH_TRACKED" = "1" ]; then TRACKED_DIRTY=1
+  elif [ "$STRATEGY" = "ff" ]; then FF_OVER_DIRTY=1
+  else die "the main worktree has uncommitted changes to tracked files — commit or stash them first, or pass --autostash-tracked to park them across the merge (untracked scratch files are fine; --strategy ff also leaves changes to other files alone)"
+  fi
 fi
 fi
 
@@ -334,6 +363,10 @@ else
     die "fast-forward impossible — nothing was changed. '$BASE' has commits that '$BRANCH' does not.
     Rebase the branch onto '$BASE' inside its worktree (git -C \"${WT:-<worktree>}\" rebase $BASE),
     verify again, then re-run."
+  fi
+  if [ "$FF_OVER_DIRTY" = "1" ]; then
+    ff_overlap_guard
+    info "the main worktree's uncommitted changes touch none of the incoming files; the fast-forward leaves them as they are"
   fi
   # A merge that would conflict is refused here, in memory, before the main worktree is touched.
   # git older than 2.38 has no --write-tree; the conflict recovery after the merge still applies.
@@ -538,8 +571,9 @@ else
 # Guard B again, now that the lock is held. The first check ran before the lock existed, so
 # anything another session staged in between is only visible now.
 if [ "$TRACKED_DIRTY" = "0" ] && ! { git diff --quiet && git diff --cached --quiet; }; then
-  die "the main worktree gained uncommitted tracked changes while this run was starting —
+  [ "$STRATEGY" = "ff" ] || die "the main worktree gained uncommitted tracked changes while this run was starting —
     another session is probably mid-merge. Nothing was changed; re-run once it settles."
+  ff_overlap_guard
 fi
 
 # 0) Park the colliding untracked files in a stash. Nothing is deleted: a stash is recoverable
@@ -631,7 +665,8 @@ restore_all_stashes() {
 case "$STRATEGY" in
   squash) merge_cmd=(git merge --squash "$BRANCH") ;;
   merge)  merge_cmd=(git merge --no-ff --no-commit "$BRANCH") ;;
-  ff)     merge_cmd=(git merge --ff-only "$BRANCH") ;;
+  # merge.autoStash would re-apply uncommitted changes without their staged part.
+  ff)     merge_cmd=(git -c merge.autoStash=false merge --ff-only "$BRANCH") ;;
 esac
 if ! "${merge_cmd[@]}"; then
   # (ff divergence was refused in guard C; an ff failure here is the generic refusal below.)
@@ -641,7 +676,8 @@ if ! "${merge_cmd[@]}"; then
   # conflicted squash records no MERGE_HEAD, so `git merge --abort` cannot be used ("no merge
   # to abort"); `reset --hard` is the recovery for both strategies — it also clears SQUASH_MSG,
   # and MERGE_HEAD for a real merge.
-  if [ -n "$(git ls-files -u)" ]; then
+  # A fast-forward leaves no conflicts: unmerged entries there belong to someone else's merge.
+  if [ "$STRATEGY" != "ff" ] && [ -n "$(git ls-files -u)" ]; then
     git reset --hard HEAD
     restore_all_stashes
     die "$STRATEGY merge conflicted → main worktree restored, nothing committed. The branch content overlaps changes already on '$BASE'; check that '$BRANCH' was branched from '$BASE' HEAD, then merge by hand"
@@ -698,8 +734,10 @@ fi
 #    ignored plan that exists only there.
 #    Links go first: `git worktree remove` follows a Windows junction and empties the original
 #    (measured with git 2.53: a node_modules linked to the main worktree's). Four levels cover
-#    linked node_modules, .plans and the like; a real node_modules is skipped, its links point
-#    inside itself. A worktree that still refuses to go is reported below, not worked around.
+#    linked node_modules, .plans and the like. A real node_modules is skipped there and, on
+#    Windows, removed whole by `rmdir /s`: git stops at the first junction inside it (pnpm's
+#    layout) with "Directory not empty". cmd gets no path argument, since it would parse an `&`.
+#    A worktree that still refuses to go is reported below, not worked around.
 cleanup_failed="$tracked_restore_failed"
 WT_LEFTOVER=""          # directory that survived; decides which recovery advice applies
 WT_REGISTERED=0         # 1 = git still considers it a worktree (the junction case)
@@ -716,6 +754,14 @@ if [ -n "$WT" ] && [ -d "$WT" ]; then
   done <<EOF
 $links
 EOF
+  if [ "$unlinked" = "1" ] && command -v cygpath >/dev/null 2>&1; then
+    modules="$(cd "$WT" && find . -maxdepth 4 -name node_modules -type d -prune -print)" || modules=""
+    while IFS= read -r dir; do
+      [ -z "$dir" ] || ( cd "$WT/${dir%/*}" && MSYS_NO_PATHCONV=1 cmd /c "rmdir /s /q node_modules" ) </dev/null || true
+    done <<EOF
+$modules
+EOF
+  fi
   if [ "$unlinked" = "0" ]; then
     cleanup_failed=1; WT_LEFTOVER="$WT"; WT_REGISTERED=1
     echo "⚠️  could not remove every link in the worktree, so it was left in place: $WT" >&2
