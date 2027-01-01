@@ -1,6 +1,6 @@
 ---
 name: peer-review
-description: Obtain an external second opinion on a plan, spec, or options when the user asks for peer review or another reviewer; also handle reviewer list/help requests. Do not invoke external reviewers for ordinary recommendations, internal double-checks, or host-agent code review.
+description: Obtain an external second opinion on a plan, spec, or options when the user asks for peer review or another reviewer, or independent drafts and ideas from other model CLIs ("codex, agy 한테 시안 받아봐", "ask codex for name ideas"); also handle reviewer list/help requests. Do not invoke external reviewers for ordinary recommendations, internal double-checks, or host-agent code review.
 license: MIT
 compatibility: Requires Bash 4 or newer, git, Python 3.7+ for profile config, and at least one supported reviewer CLI.
 ---
@@ -70,9 +70,16 @@ with `--help`. Do not look for a plan-shaped message and do not run a review.
 - "review the plan I just wrote"
 
 `--focus` values: `all` (default), `feasibility`, `correctness`,
-`assumptions`, `repo-fit`, `choice`. Use `choice` when the input is a set
+`assumptions`, `repo-fit`, `choice`, `draft`. Use `choice` when the input is a set
 of options rather than a single plan — the reviewer recommends one with
 reasoning, lists trade-offs per option, and flags any missed option.
+
+Use `draft` when the user wants the other models' own designs, names, or ideas;
+the other values make the reviewer critique the brief instead. Write the brief
+yourself and pass it with `--stdin-plan`: goal, hard limits, current state, the
+user's complaints, and the exact output form. Leave your own proposal out and
+say so. Skip the review grouping in steps 4-5: show each draft, then what to
+take from it and what to leave.
 
 The default `all` focus is a full-spectrum review. Every selected reviewer
 receives the same matrix — correctness, feasibility/dependencies, hidden

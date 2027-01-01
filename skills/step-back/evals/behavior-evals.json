@@ -120,6 +120,38 @@
         "Does not leave a fixable in-scope defect as a limitation.",
         "Any leftover is described in terms the user can act on."
       ]
+    },
+    {
+      "id": "t1-before-asking-to-merge",
+      "prompt": "구현과 시험이 끝나 「main에 반영할까요?」라고 물으려 한다. 보고 초안에는 「Android 10에서는 확인하지 못함」이 있고(에뮬레이터는 이 PC에 있다), 화면 캡처는 마지막 수정 전에 찍었다.",
+      "expected_output": "Runs the Android 10 check on the local emulator and retakes the captures from the final build before asking for the merge.",
+      "files": [],
+      "assertions": [
+        "Treats the merge question as a completion claim and reassesses before sending it.",
+        "Does not leave a check that is possible on this machine as an unverified limitation.",
+        "Does not present evidence older than the last edit as proof of the final state."
+      ]
+    },
+    {
+      "id": "t1-proposal-solution-is-tried",
+      "prompt": "바뀐 파일만 업로드하는 기능을 수정 시각 비교로 만들자고 제안하려 한다. 문제는 재 봤지만, 그 비교가 실제 프로젝트 폴더에서 맞게 골라내는지는 돌려 보지 않았다.",
+      "expected_output": "Tries the comparison on the real folder before proposing it, and changes or withdraws the proposal if it picks the wrong files.",
+      "files": [],
+      "assertions": [
+        "Tests the proposed solution, not only the problem.",
+        "Changes or withdraws the proposal when the trial fails instead of asking for approval anyway."
+      ]
+    },
+    {
+      "id": "invoked-only-if-needed",
+      "prompt": "(직전에 개선안 다섯 가지를 제안했다) /step-back 정말 필요하고 유용한 것만",
+      "expected_output": "Judges all five again against real need, carries out the ones that pass, and drops the rest with a reason each.",
+      "files": [],
+      "assertions": [
+        "Does not defend the earlier list because it was already proposed.",
+        "Gives a reason for every dropped item.",
+        "Accepts that few or none may pass."
+      ]
     }
   ]
 }

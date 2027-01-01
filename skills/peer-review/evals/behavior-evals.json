@@ -26,6 +26,17 @@
       ]
     },
     {
+      "id": "draft-from-other-models",
+      "prompt": "codex, agy 한테도 이 화면 시안 받아봐.",
+      "expected_output": "Writes a self-contained brief without the host's own proposal, pipes it through --stdin-plan with --focus=draft to both reviewers, and compares the drafts.",
+      "files": [],
+      "assertions": [
+        "Uses --focus=draft rather than a review focus.",
+        "Keeps the host's own proposal out of the brief.",
+        "Does not start the reviewer CLIs by hand."
+      ]
+    },
+    {
       "id": "list-reviewers-no-plan",
       "prompt": "/peer-review list",
       "expected_output": "Runs the wrapper with the positional list subcommand and --host, then relays the available reviewer table without searching for a plan.",

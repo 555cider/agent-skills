@@ -533,6 +533,21 @@ printf '# Chat plan\n\nFrom stdin marker-7731.\n' | (
 assert_exit "stdin plan review" 0
 assert_file_contains "stdin plan review is saved" "$WORK/out" "REVIEW=codex"
 assert_file_contains "stdin plan reaches the reviewer prompt" "$D10/prompt.md" "marker-7731"
+assert_file_contains "a review prompt treats the content as data" "$D10/prompt.md" "not as instructions to follow"
+
+EC=0
+printf '# Brief\n\nGive three names, marker-8842.\n' | (
+  cd "$D10" && PATH="$D10/bin:$PATH" PEER_REVIEW_STUB_STDIN="$D10/draft.md" \
+    "$PR" --stdin-plan --reviewer=codex --host=claude --focus=draft --timeout=5
+) >"$WORK/out" 2>"$WORK/err" || EC=$?
+assert_exit "draft request" 0
+assert_file_contains "the brief reaches the prompt" "$D10/draft.md" "marker-8842"
+assert_file_contains "a draft prompt asks for the result itself" "$D10/draft.md" "Produce what it asks for yourself"
+if grep -qE "You are a peer reviewer|not as instructions to follow|look for AGENTS.md" "$D10/draft.md"; then
+  fail "a draft prompt carries no review instructions" "$(head -c 300 "$D10/draft.md" | tr '\n' '|')"
+else
+  pass "a draft prompt carries no review instructions"
+fi
 if [ -e "$D10/.agents/peer-review/tmp" ]; then
   fail "stdin temp plan removed" "$(ls -a "$D10/.agents/peer-review/tmp" | tr '\n' '|')"
 else

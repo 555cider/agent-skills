@@ -13,7 +13,10 @@ Any violation stops the run before anything is modified:
   files are allowed; `pr` merges nothing locally and skips this. The merge then cannot swallow
   unrelated staged work, and conflict recovery cannot destroy it. `--autostash-tracked` trades
   this stop for parking those changes and putting them back after the merge; a pop conflict
-  leaves them in the stash and fails the run.
+  leaves them in the stash and fails the run. `ff` makes no commit and needs no conflict
+  recovery, so it runs over uncommitted changes, staged or not, as long as the branch changes
+  none of those files; otherwise it lists them and stops. A merge in progress there (unresolved
+  conflicts, or resolved but not committed) stops every strategy but `pr`.
 - The target branch exists, has commits beyond base, and shares a common ancestor with it.
 - The merge would not conflict (squash and merge; see below).
 - The target worktree is clean (untracked files count, whatever `status.showUntrackedFiles`
@@ -53,6 +56,12 @@ directory that is a git repository of its own always stops the run: git lists it
 worktree, finish therefore removes every link up to four levels deep (not inside a real
 `node_modules`), and only the link. If one cannot be removed, the worktree stays and the run
 reports an incomplete cleanup.
+
+A real `node_modules` laid out by pnpm is full of junctions, and git on Windows either follows one
+out of the worktree or stops at it with `Directory not empty`, leaving the worktree half deleted.
+There finish first removes each `node_modules` up to four levels deep with `rmdir /s`, which drops
+junctions without following them. A deeper one, or a file some process holds open, still ends in
+the recipe under [When cleanup fails](#when-cleanup-fails).
 
 ## One finish at a time
 
@@ -165,7 +174,7 @@ Two different leftovers get two different remedies:
   tree"; the directory itself has to go. Finish handles the common form of this itself: if the
   leftover is empty it is simply `rmdir`-ed and the run succeeds.
 - **git deregistered it but reports `Directory not empty`** → ignored content survived, usually
-  the worktree's own `node_modules`. Finish prints this recipe with the path filled in: confirm
+  because a process holds a file there. Finish prints this recipe with the path filled in: confirm
   every reparse point in it targets a path inside the worktree
   (`Get-ChildItem -Force <path> -Recurse -Depth 2 -Attributes ReparsePoint | % Target`), stop
   anything you started there, then delete it once from outside with

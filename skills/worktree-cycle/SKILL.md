@@ -122,7 +122,7 @@ yours:
 
 Guards stop the run **before anything is modified**: the caller stands inside the worktree;
 the main worktree is off base or has tracked changes (`--autostash-tracked` parks them
-instead; `pr` skips this); the branch has nothing beyond base or no common ancestor; the
+instead; `ff` stops only for files the branch also changes; `pr` skips this); the branch has nothing beyond base or no common ancestor; the
 worktree has uncommitted changes (a failing `git status` counts) or is locked (`git worktree
 lock`); a plan document git ignores
 (`.plans/`, …) is missing from the main worktree or differs there — copy or reconcile it; pass
